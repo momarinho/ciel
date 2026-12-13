@@ -33,3 +33,22 @@ func TestAllVisualizerModesRenderExactHeight(t *testing.T) {
 		v.NextMode()
 	}
 }
+
+func TestBuiltinThemesCountAndUniqueness(t *testing.T) {
+	if len(Themes) != 23 {
+		t.Fatalf("expected 23 built-in themes, got %d", len(Themes))
+	}
+	if Themes[0].Name != "default" {
+		t.Fatalf("expected first theme to be 'default', got %q", Themes[0].Name)
+	}
+	seen := make(map[string]bool, len(Themes))
+	for _, th := range Themes {
+		if seen[th.Name] {
+			t.Fatalf("duplicate theme name: %q", th.Name)
+		}
+		seen[th.Name] = true
+	}
+	if got := NextTheme(Themes[len(Themes)-1].Name); got.Name != "default" {
+		t.Fatalf("expected NextTheme to wrap to 'default', got %q", got.Name)
+	}
+}
