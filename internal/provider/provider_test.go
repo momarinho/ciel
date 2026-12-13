@@ -105,3 +105,15 @@ func TestParseRSSAndDurations(t *testing.T) {
 		t.Fatalf("duration parser mismatch")
 	}
 }
+
+func TestYouTubeBaseArgsAndErrFormat(t *testing.T) {
+	yt := NewYouTubeProvider("firefox")
+	withCookies := yt.baseArgs(true)
+	if len(withCookies) != 3 || withCookies[1] != "--cookies-from-browser" || withCookies[2] != "firefox" {
+		t.Fatalf("unexpected args with cookies: %v", withCookies)
+	}
+	noCookies := yt.baseArgs(false)
+	if len(noCookies) != 1 || noCookies[0] != "--no-warnings" {
+		t.Fatalf("unexpected args without cookies: %v", noCookies)
+	}
+}

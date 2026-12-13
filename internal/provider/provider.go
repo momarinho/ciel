@@ -25,15 +25,10 @@ func NewResolver(yt *YouTubeProvider) *Resolver {
 	return &Resolver{YouTube: yt}
 }
 
-func (r *Resolver) ResolveStream(ctx context.Context, item db.MediaItem) (string, error) {
+func (r *Resolver) ResolveStream(_ context.Context, item db.MediaItem) (string, error) {
 	switch item.SourceType {
-	case "local", "rss":
+	case "local", "rss", "youtube":
 		return item.SourceURI, nil
-	case "youtube":
-		if r.YouTube == nil {
-			return "", fmt.Errorf("youtube provider not configured")
-		}
-		return r.YouTube.ResolveStream(ctx, item.SourceURI)
 	default:
 		return "", fmt.Errorf("unsupported source type: %q", item.SourceType)
 	}

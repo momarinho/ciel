@@ -9,7 +9,7 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 |  Go TUI & Audio Engine (Zero-CGo)                                 |
 |  bubbletea · lipgloss · oto/v3 · modernc.org/sqlite · godbus/dbus |
 |  - 60 FPS radix-2 FFT + 5 Unicode Braille/half-block visualizers  |
-|  - ffmpeg PCM decoder (atempo speed, -ss seek, Setpgid cleanup)   |
+|  - ffmpeg PCM decoder (local/RSS) & yt-dlp -o - | ffmpeg (YouTube)|
 |  - parec @DEFAULT_MONITOR@ cava-style system audio monitor        |
 |  - Local scanner (ffprobe), YouTube (yt-dlp), RSS 2.0, MPRIS      |
 +---------------------------------+---------------------------------+
@@ -30,32 +30,25 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 
 ## Key Features
 
-- **Standalone Resilience:** The Go player runs at 60 FPS even if the Python sidecar or Ollama is offline.
-- **5 Signature Visualizers (`v` cycle, `V` fullscreen):** `Arc-en-Ciel`, `Bebop`, `Hyperspace`, `Driver's High`, `Podcast Scope`, plus `ciel --monitor --fullscreen --vis hyperspace` for second-screen ricing.
+- **Standalone Resilience:** The Go player stays at 60 FPS and 100% functional even if the Python sidecar or Ollama is offline.
+- **5 Signature Visualizers (`v` cycle, `V` fullscreen):** `Arc-en-Ciel`, `Bebop`, `Hyperspace`, `Driver's High`, and `Podcast Scope`, plus `ciel --monitor --fullscreen --vis hyperspace` for second-screen ricing.
+- **23 Built-in Themes (`t` live-preview picker, `T` cycle):** Starts with `default` (ANSI terminal colors) plus `btop-emerald`, `ciel-dark`, `bebop-noir`, `tokyo-night`, `catppuccin`, `gruvbox`, `nord`, `dracula`, `rose-pine`, `kanagawa`, and more.
+- **Compact & Cockpit Layouts (`p`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
 - **Hybrid RAG Search (`/`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
 - **Live Synced Lyrics & Transcripts (`l`):** Auto-follows playback position across timestamped chunks.
-- **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with clickable `[MM:SS]` citations) through deterministic SQLite guardrails, with live Braille latency sparklines in Cockpit (`p`) and Telemetry (`d`) views.
+- **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with jumpable `[MM:SS]` citations) through deterministic SQLite guardrails, with live observability in `d` and Cockpit.
 
-## Keybindings
+## Requirements
 
-| Key | Action |
-| :--- | :--- |
-| `Enter` / `Space` | Play selected track / Pause-Resume |
-| `←` / `→` | Seek -10s / +10s |
-| `[` / `]` | Playback speed -0.25x / +0.25x |
-| `v` / `V` | Cycle visualizer / Fullscreen visualizer |
-| `m` | Toggle PipeWire/PulseAudio system monitor |
-| `p` | Toggle Compact / Cockpit (`btop`-style) layout |
-| `t` / `T` | Live-preview Theme Picker / Cycle theme |
-| `R` / `u` | Scan local `music_dirs` / Import YouTube or RSS URL |
-| `i` | Enqueue track for RAG ingestion (live SSE progress) |
-| `/` | Hybrid RAG Search (jump to timestamp) |
-| `l` | Live Synced Lyrics / Transcript follower |
-| `a` / `d` | AI Copilot / Telemetry & Guardrails |
+- **Go:** 1.24+ (zero-CGo; uses `modernc.org/sqlite`)
+- **Python:** 3.12+ / 3.13 with [`uv`](https://docs.astral.sh/uv/)
+- **Media tools:** `ffmpeg`, `ffprobe`, `yt-dlp`
+- **Optional:**
+  - `parec` (PipeWire / PulseAudio) for `--monitor` / `m` system-audio visualizer mode
+  - [Ollama](https://ollama.com/) (`qwen2.5:3b` + `nomic-embed-text`) for local embeddings & local Copilot
+  - `CIEL_CLOUD_API_KEY` env var for OpenAI-compatible cloud escalation
 
 ## Quickstart
-
-**Requirements:** Go 1.24+, Python 3.12+/3.13 + `uv`, `ffmpeg`, `ffprobe`, `yt-dlp`, and optionally `parec` (PipeWire/PulseAudio) and Ollama (`qwen2.5:3b` + `nomic-embed-text`).
 
 ```bash
 cd sidecar && uv sync && cd ..
@@ -64,11 +57,99 @@ make build
 ./bin/ciel --scan
 ```
 
-Second-screen system audio visualizer:
+Enable local AI models with Ollama (optional):
+
+```bash
+ollama pull qwen2.5:3b
+ollama pull nomic-embed-text
+```
+
+Second-screen system audio visualizer (`cava` mode):
 
 ```bash
 ./bin/ciel --monitor --fullscreen --vis hyperspace
 ```
+
+## CLI Flags
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--scan` | `false` | Scan configured `music_dirs` on startup |
+| `--add <url>` | `""` | Import a YouTube playlist/video or RSS podcast URL on startup |
+| `--monitor` | `false` | Start in PipeWire/PulseAudio system audio monitor mode |
+| `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
+| `--vis <mode>` | `arc-en-ciel` | Initial visualizer (`arc-en-ciel`, `bebop`, `hyperspace`, `drivers-high`, `scope`) |
+| `--theme <name>` | `""` | Override theme from `config.toml` |
+
+## Keybindings
+
+### Main TUI & Fullscreen
+
+| Key | Action |
+| :--- | :--- |
+| `Enter` / `Space` | Play selected track / Pause-Resume |
+| `n` / `N` | Next / Previous track |
+| `←` / `→` | Seek -10s / +10s |
+| `[` / `]` | Playback speed -0.25x / +0.25x (`0.5x`–`2.0x`) |
+| `-` / `+` | Volume -5% / +5% |
+| `z` / `r` | Toggle shuffle / Cycle repeat (`off` → `all` → `one`) |
+| `A` | Add selected track to Play-Next queue |
+| `v` / `V` | Cycle visualizer / Toggle fullscreen visualizer |
+| `m` | Toggle PipeWire/PulseAudio system monitor |
+| `p` | Toggle Compact / Cockpit layout |
+| `t` / `T` | Live-preview Theme Picker / Cycle theme |
+| `R` / `u` | Scan local `music_dirs` / Import YouTube or RSS URL |
+| `i` | Enqueue selected track for RAG ingestion (live SSE progress) |
+| `/` | Hybrid RAG Search |
+| `l` | Live Synced Lyrics / Transcript follower |
+| `a` / `d` | AI Copilot / Telemetry & Guardrails |
+| `q` / `Ctrl+C` | Quit |
+
+### Overlays
+
+- **Hybrid Search (`/`):** Type query, `Enter` to search, `Tab` to cycle `ALL`/`MUSIC`/`SPOKEN`, `↑`/`↓` to select hit, `Enter` to play & seek to `start_sec`, `Esc` to close.
+- **Lyrics / Transcript (`l`):** `↑`/`↓` or `j`/`k` for manual scroll, `f` or `g` to resume `[FOLLOW]`, `l`/`Esc` to close.
+- **AI Copilot (`a`):** Type prompt, `Enter` to run, `↑`/`↓` to select citation, `Enter` on a citation to jump & seek, `Esc` to close.
+- **Telemetry (`d`):** `r` to refresh, `↑`/`↓` to scroll, `d`/`Esc` to close.
+- **Theme Picker (`t`):** `↑`/`↓` for live preview, `/` to filter, `Enter` to save to `config.toml`, `Esc` to revert.
+
+## Configuration
+
+Ciel auto-generates `~/.config/ciel/config.toml` on first run:
+
+```toml
+[player]
+  music_dirs = ["~/Music"]
+  shuffle = false
+  repeat = "off"
+  theme = "ciel-dark"
+  fps = 60
+
+[youtube]
+  cookies_from = "" # set e.g. "firefox" or "chromium" only if you need private playlists
+
+[sidecar]
+  enabled = true
+  host = "127.0.0.1"
+  port = 8421
+  whisper_model = "base"
+
+[llm]
+  [llm.local]
+    base_url = "http://127.0.0.1:11434/v1"
+    api_key = "ollama"
+    chat_model = "qwen2.5:3b"
+    embed_model = "nomic-embed-text"
+    embed_dims = 768
+
+  [llm.cloud]
+    enabled = true
+    base_url = "https://api.openai.com/v1"
+    api_key_env = "CIEL_CLOUD_API_KEY"
+    chat_model = "gpt-4o-mini"
+```
+
+**Environment Variables:** `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CIEL_CONFIG_PATH`, `CIEL_DB_PATH`, `CIEL_CLOUD_API_KEY`.
 
 ## Automated Evals
 
@@ -81,3 +162,15 @@ Measured deterministically on the fixture corpus (`sidecar/evals/`):
 | **Retrieval (Hybrid RRF, k=60)** | Recall@5 / MRR / Top-1 TS | `1.000` / `0.958` / `0.917` |
 | **Deterministic Guardrails** | Adversarial Rejection / Valid Accept | `12/12 (100%)` / `3/3 (100%)` |
 | **Agent Tool-Calling & Repair** | Schema Valid / DB-Grounded / Tier Match | `10/10` / `10/10` / `10/10` |
+
+Reproduce evals with printed metrics:
+
+```bash
+cd sidecar && uv run pytest -v -s evals/
+```
+
+## Development & Troubleshooting
+
+- **Targets:** `make build`, `make run`, `make test` (`go test -v -race ./...`), `make test-py`, `make lint-py`, `make test-all`.
+- **YouTube private playlists:** Set `cookies_from = "firefox"` (or `"chromium"`) in `config.toml`; public videos/playlists work with `cookies_from = ""` and automatically fall back if cookie extraction fails.
+- **Ollama offline:** Search gracefully degrades to FTS5 BM25, and Copilot falls back to deterministic RAG matches (or cloud escalation if `CIEL_CLOUD_API_KEY` is set).

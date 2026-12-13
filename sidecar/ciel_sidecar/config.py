@@ -41,7 +41,7 @@ class CloudLLMSettings:
 
 @dataclass
 class YouTubeSettings:
-    cookies_from: str = "firefox"
+    cookies_from: str = ""
 
 
 @dataclass

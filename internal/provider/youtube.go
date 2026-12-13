@@ -33,12 +33,38 @@ func NewYouTubeProvider(cookiesFrom string) *YouTubeProvider {
 	}
 }
 
-func (y *YouTubeProvider) baseArgs() []string {
+func (y *YouTubeProvider) baseArgs(useCookies bool) []string {
 	args := []string{"--no-warnings"}
-	if y.CookiesFrom != "" {
+	if useCookies && y.CookiesFrom != "" {
 		args = append(args, "--cookies-from-browser", y.CookiesFrom)
 	}
 	return args
+}
+
+func formatYTDLPErr(err error) error {
+	if ee, ok := err.(*exec.ExitError); ok {
+		for _, ln := range strings.Split(string(ee.Stderr), "\n") {
+			if s := strings.TrimSpace(ln); s != "" {
+				return fmt.Errorf("%s", s)
+			}
+		}
+	}
+	return err
+}
+
+func (y *YouTubeProvider) runYTDLP(ctx context.Context, extraArgs ...string) ([]byte, error) {
+	args := append(y.baseArgs(true), extraArgs...)
+	out, err := exec.CommandContext(ctx, "yt-dlp", args...).Output()
+	if err == nil {
+		return out, nil
+	}
+	if y.CookiesFrom != "" {
+		fallbackArgs := append(y.baseArgs(false), extraArgs...)
+		if out2, err2 := exec.CommandContext(ctx, "yt-dlp", fallbackArgs...).Output(); err2 == nil {
+			return out2, nil
+		}
+	}
+	return nil, formatYTDLPErr(err)
 }
 
 // FetchURL imports a YouTube playlist or single video URL into MediaItems using --flat-playlist.
@@ -46,8 +72,7 @@ func (y *YouTubeProvider) FetchURL(ctx context.Context, rawURL string) ([]db.Med
 	fetchCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
-	args := append(y.baseArgs(), "--flat-playlist", "--dump-single-json", rawURL)
-	out, err := exec.CommandContext(fetchCtx, "yt-dlp", args...).Output()
+	out, err := y.runYTDLP(fetchCtx, "--flat-playlist", "--dump-single-json", rawURL)
 	if err != nil {
 		return nil, fmt.Errorf("yt-dlp fetch playlist: %w", err)
 	}
@@ -71,13 +96,12 @@ func (y *YouTubeProvider) ResolveStream(ctx context.Context, videoURL string) (s
 		}
 
 		resolveCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		args := append(y.baseArgs(),
+		out, err := y.runYTDLP(resolveCtx,
 			"-f", "bestaudio[ext=m4a]/bestaudio/best",
 			"--no-playlist",
 			"-g",
 			videoURL,
 		)
-		out, err := exec.CommandContext(resolveCtx, "yt-dlp", args...).Output()
 		cancel()
 
 		if err != nil {

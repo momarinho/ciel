@@ -312,7 +312,7 @@ func (t *tapReader) Read(p []byte) (int, error) {
 		t.bytesRead.Add(int64(n))
 		t.tap.WritePCM(p[:n])
 	}
-	if err == io.EOF {
+	if err == io.EOF && t.bytesRead.Load() > 0 {
 		t.eofOnce.Do(func() {
 			if t.onEOF != nil {
 				t.onEOF()

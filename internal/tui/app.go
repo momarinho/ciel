@@ -442,6 +442,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case streamResolvedMsg:
 		a.loading = false
+		if a.playingIdx < 0 || a.playingIdx >= len(a.items) || a.items[a.playingIdx].ID != msg.item.ID {
+			return a, nil
+		}
 		if msg.err != nil {
 			a.statusNotice = "stream error: " + msg.err.Error()
 			return a, nil

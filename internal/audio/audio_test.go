@@ -8,6 +8,7 @@ import (
 	"math"
 	"os/exec"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -106,5 +107,34 @@ func TestDecoderCleanCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("decoder did not exit promptly after context cancel")
+	}
+}
+
+func TestBuildFFmpegPipeArgs(t *testing.T) {
+	args := buildFFmpegPipeArgs(30, 1.25)
+	if !slices.Contains(args, "pipe:0") || !slices.Contains(args, "-ss") || !slices.Contains(args, "30") {
+		t.Fatalf("expected pipe:0 and -ss 30 in pipe args: %v", args)
+	}
+	if !slices.Contains(args, "atempo=1.25") {
+		t.Fatalf("expected atempo=1.25 in pipe args: %v", args)
+	}
+}
+
+func TestTapReaderZeroBytesNoTrackEnd(t *testing.T) {
+	var called atomic.Bool
+	var bytesRead atomic.Int64
+	tr := &tapReader{
+		src:       bytes.NewReader(nil),
+		tap:       NewSampleTap(64),
+		bytesRead: &bytesRead,
+		onEOF:     func() { called.Store(true) },
+	}
+	buf := make([]byte, 16)
+	_, err := tr.Read(buf)
+	if err != io.EOF {
+		t.Fatalf("expected io.EOF, got %v", err)
+	}
+	if called.Load() {
+		t.Fatalf("onEOF should not fire when 0 bytes were read")
 	}
 }

@@ -100,7 +100,7 @@ def _pick_vtt_file(directory: Path) -> Path | None:
 async def fetch_youtube_captions(url: str, cookies_from: str = "") -> list[TimedSegment]:
     with tempfile.TemporaryDirectory(prefix="ciel_subs_") as tmp:
         out_tpl = str(Path(tmp) / "%(id)s.%(ext)s")
-        cmd = [
+        base_cmd = [
             "yt-dlp",
             "--skip-download",
             "--write-sub",
@@ -114,12 +114,12 @@ async def fetch_youtube_captions(url: str, cookies_from: str = "") -> list[Timed
             "-o",
             out_tpl,
         ]
-        if cookies_from.strip():
-            cmd.extend(["--cookies-from-browser", cookies_from.strip()])
-        cmd.append(url)
+        cmd = [*base_cmd, "--cookies-from-browser", cookies_from.strip(), url] if cookies_from.strip() else [*base_cmd, url]
 
         try:
             rc = await _run_subprocess(cmd, timeout_sec=45.0)
+            if rc != 0 and cookies_from.strip():
+                rc = await _run_subprocess([*base_cmd, url], timeout_sec=45.0)
         except (TimeoutError, FileNotFoundError):
             return []
 
@@ -172,7 +172,7 @@ async def transcribe_with_whisper(
 
         if source_type == "youtube":
             out_tpl = str(Path(tmp) / "%(id)s.%(ext)s")
-            cmd = [
+            base_cmd = [
                 "yt-dlp",
                 "-f",
                 "bestaudio[ext=m4a]/bestaudio/best",
@@ -181,10 +181,10 @@ async def transcribe_with_whisper(
                 "-o",
                 out_tpl,
             ]
-            if cookies_from.strip():
-                cmd.extend(["--cookies-from-browser", cookies_from.strip()])
-            cmd.append(source_uri)
+            cmd = [*base_cmd, "--cookies-from-browser", cookies_from.strip(), source_uri] if cookies_from.strip() else [*base_cmd, source_uri]
             rc = await _run_subprocess(cmd, timeout_sec=120.0)
+            if rc != 0 and cookies_from.strip():
+                rc = await _run_subprocess([*base_cmd, source_uri], timeout_sec=120.0)
             if rc != 0:
                 raise RuntimeError(f"yt-dlp audio download failed with exit code {rc}")
             audio_files = [p for p in Path(tmp).iterdir() if p.is_file()]

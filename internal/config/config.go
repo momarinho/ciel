@@ -65,7 +65,7 @@ func Default() Config {
 			FPS:       60,
 		},
 		YouTube: YouTubeConfig{
-			CookiesFrom: "firefox",
+			CookiesFrom: "",
 		},
 		Sidecar: SidecarConfig{
 			Enabled:      true,
