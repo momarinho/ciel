@@ -73,3 +73,46 @@ func TestLyricsModalActiveChunkAndRender(t *testing.T) {
 		t.Fatalf("expected lyrics view to render second verse, got:\n%s", out)
 	}
 }
+
+func TestCopilotTelemetryAndSparkline(t *testing.T) {
+	c := NewCopilotModal()
+	for _, r := range "summarize" {
+		c.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	if act := c.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != CopilotActionSubmit {
+		t.Fatalf("expected CopilotActionSubmit, got %v", act)
+	}
+	c.SetResult("summarize", sidecar.AgentCommandResponse{
+		Action: sidecar.AgentAction{
+			Type:     "summarize_segment",
+			MediaID:  "yt_1",
+			StartSec: 10,
+			EndSec:   50,
+			Summary:  "Explains WAL mode.",
+			Citations: []sidecar.Citation{
+				{MediaID: "yt_1", StartSec: 10, EndSec: 50, Quote: "WAL mode"},
+			},
+		},
+		Telemetry: sidecar.TelemetryRecord{RouteTier: "local", ModelName: "qwen2.5:3b", RetrievalMS: 4, LLMMS: 80, GuardrailOK: true},
+	}, "summary [00:10-00:50] (1 citations)", nil)
+
+	if act := c.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != CopilotActionJumpCitation {
+		t.Fatalf("expected CopilotActionJumpCitation on second Enter, got %v", act)
+	}
+	if out := c.View(80, 12, testPalette()); !strings.Contains(out, "Explains WAL mode.") {
+		t.Fatalf("expected copilot summary, got:\n%s", out)
+	}
+
+	spark := BrailleSparkline([]int{10, 40, 80, 20}, 4)
+	if len([]rune(spark)) != 2 {
+		t.Fatalf("expected 2 braille cells for 4 values, got %q", spark)
+	}
+
+	tm := NewTelemetryModal()
+	tm.SetLogs([]sidecar.TelemetryLog{
+		{ID: 1, Query: "wal", RouteTier: "local", ModelName: "qwen2.5:3b", RetrievalMS: 5, LLMMS: 90, TokensIn: 50, TokensOut: 15, GuardrailOK: 1, TopRRFScore: 0.03},
+	}, nil)
+	if out := tm.View(80, 10, testPalette()); !strings.Contains(out, "qwen2.5:3b") || !strings.Contains(out, "pass 100%") {
+		t.Fatalf("expected telemetry table, got:\n%s", out)
+	}
+}

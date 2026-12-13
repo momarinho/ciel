@@ -7,10 +7,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from ciel_sidecar.agent.router import AgentRouter
+from ciel_sidecar.agent.schemas import AgentCommandRequest, AgentCommandResponse
 from ciel_sidecar.config import CielConfig, default_db_path, load_config
 from ciel_sidecar.db import SidecarDB
 from ciel_sidecar.ingest.worker import IngestionWorker
@@ -108,6 +110,7 @@ def create_app(
     broker = EventBroker()
     embedder = EmbeddingClient(settings.local_llm)
     searcher = HybridSearcher(store, embedder)
+    router = AgentRouter(store, searcher, settings)
 
     async def embed_hook(inserted: list[dict]) -> None:
         vecs = await embedder.embed_texts([str(r["content"]) for r in inserted])
@@ -127,6 +130,7 @@ def create_app(
         finally:
             if start_worker:
                 await worker.stop()
+            await router.aclose()
             await embedder.aclose()
 
     app = FastAPI(title="Ciel AI Sidecar", version="0.1.0", lifespan=lifespan)
@@ -135,6 +139,7 @@ def create_app(
     app.state.broker = broker
     app.state.embedder = embedder
     app.state.searcher = searcher
+    app.state.router = router
     app.state.worker = worker
 
     @app.get("/health", response_model=HealthResponse)
@@ -216,6 +221,13 @@ def create_app(
                 for h in hits
             ],
         )
+
+    @app.post("/agent/command", response_model=AgentCommandResponse)
+    async def agent_command(req: AgentCommandRequest) -> AgentCommandResponse:
+        try:
+            return await app.state.router.run(req.prompt, req.current_media_id)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     return app
 

@@ -408,3 +408,72 @@ class SidecarDB:
                 if len(ordered) >= limit:
                     break
             return ordered
+
+    def get_media_map(self, media_ids: list[str]) -> dict[str, dict]:
+        clean = [m for m in dict.fromkeys(media_ids) if m]
+        if not clean:
+            return {}
+        placeholders = ",".join("?" for _ in clean)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id, title, artist, media_kind, duration_sec
+                FROM media_items
+                WHERE id IN ({placeholders})
+                """,
+                clean,
+            ).fetchall()
+            return {str(r["id"]): dict(r) for r in rows}
+
+    def list_media_catalog(self, limit: int = 25) -> list[dict]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, title, artist, media_kind, duration_sec
+                FROM media_items
+                ORDER BY created_at DESC, title ASC
+                LIMIT ?
+                """,
+                (max(1, min(limit, 100)),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def log_telemetry(
+        self,
+        *,
+        query: str,
+        route_tier: str,
+        model_name: str,
+        retrieval_ms: int,
+        llm_ms: int,
+        tokens_in: int,
+        tokens_out: int,
+        guardrail_ok: bool,
+        repaired: bool,
+        top_rrf_score: float,
+    ) -> int:
+        now = utc_now_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO telemetry_logs (
+                    created_at, query, route_tier, model_name,
+                    retrieval_ms, llm_ms, tokens_in, tokens_out,
+                    guardrail_ok, repaired, top_rrf_score
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now,
+                    query,
+                    route_tier,
+                    model_name,
+                    int(retrieval_ms),
+                    int(llm_ms),
+                    int(tokens_in),
+                    int(tokens_out),
+                    1 if guardrail_ok else 0,
+                    1 if repaired else 0,
+                    float(top_rrf_score),
+                ),
+            )
+            return int(cur.lastrowid)

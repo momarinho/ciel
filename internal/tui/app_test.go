@@ -169,3 +169,77 @@ func TestSearchJumpLyricsAndSSE(t *testing.T) {
 		t.Fatalf("expected Cockpit to show live SSE stage, got:\n%s", out)
 	}
 }
+
+func (m *mockSidecar) AgentCommand(context.Context, string, string) (sidecar.AgentCommandResponse, error) {
+	return sidecar.AgentCommandResponse{
+		Action: sidecar.AgentAction{
+			Type:         "seek_to",
+			MediaID:      "yt_1",
+			TimestampSec: 120,
+			Reason:       "WAL",
+		},
+		Telemetry: sidecar.TelemetryRecord{
+			RouteTier:   "local",
+			ModelName:   "qwen2.5:3b",
+			RetrievalMS: 4,
+			LLMMS:       95,
+			GuardrailOK: true,
+		},
+	}, nil
+}
+
+func (m *mockSidecar) RecentTelemetry(context.Context, int) ([]sidecar.TelemetryLog, error) {
+	return []sidecar.TelemetryLog{
+		{ID: 1, Query: "jump to WAL", RouteTier: "local", ModelName: "qwen2.5:3b", RetrievalMS: 4, LLMMS: 95, GuardrailOK: 1, TopRRFScore: 0.03},
+	}, nil
+}
+
+func TestCopilotTelemetryAndCockpitSparkline(t *testing.T) {
+	mp := newMockPlayer()
+	ms := &mockSidecar{}
+	app := NewApp(Options{
+		Config:  config.Default(),
+		Player:  mp,
+		Sidecar: ms,
+	})
+	app.Update(libraryLoadedMsg{
+		items: []db.MediaItem{
+			{ID: "yt_1", SourceType: "youtube", SourceURI: "https://youtu.be/1", MediaKind: "spoken", Title: "SQLite Talk", Artist: "Systems", DurationSec: 300},
+		},
+	})
+
+	// Open Copilot ('a'), submit prompt, execute seek_to action.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	if app.overlay != OverlayCopilot {
+		t.Fatalf("expected OverlayCopilot after 'a'")
+	}
+	for _, r := range "jump" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatalf("expected agentCommandCmd")
+	}
+	_, followCmd := app.Update(cmd())
+	if followCmd == nil {
+		t.Fatalf("expected follow-up cmds from agentCommandMsg")
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	// Open Telemetry ('d') and verify rendered log.
+	_, telCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	if app.overlay != OverlayTelemetry || telCmd == nil {
+		t.Fatalf("expected OverlayTelemetry and fetchTelemetryCmd")
+	}
+	app.Update(telCmd())
+	if out := app.View(); !strings.Contains(out, "TELEMETRY & GUARDRAILS") || !strings.Contains(out, "qwen2.5:3b") {
+		t.Fatalf("expected telemetry modal output, got:\n%s", out)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	// Switch to Cockpit ('p') and verify Router + Braille sparkline.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	if out := app.View(); !strings.Contains(out, "Router: local (100%)") || !strings.Contains(out, "LLM ms:") {
+		t.Fatalf("expected Cockpit telemetry sparkline, got:\n%s", out)
+	}
+}

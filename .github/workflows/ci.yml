@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run Go tests with race detector
+        run: go test -v -race ./...
+      - name: Build Go binary
+        run: go build ./cmd/ciel
+
+  python-sidecar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - name: Sync sidecar environment
+        working-directory: sidecar
+        run: uv sync --frozen
+      - name: Run ruff lint
+        working-directory: sidecar
+        run: uv run ruff check .
+      - name: Run pytest unit tests and evals
+        working-directory: sidecar
+        run: uv run pytest -v

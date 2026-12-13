@@ -58,6 +58,58 @@ type Chunk struct {
 	Content    string `json:"content"`
 }
 
+type Citation struct {
+	MediaID  string `json:"media_id"`
+	StartSec int    `json:"start_sec"`
+	EndSec   int    `json:"end_sec"`
+	Quote    string `json:"quote"`
+}
+
+type AgentAction struct {
+	Type         string     `json:"type"`
+	MediaIDs     []string   `json:"media_ids,omitempty"`
+	MediaID      string     `json:"media_id,omitempty"`
+	TimestampSec int        `json:"timestamp_sec,omitempty"`
+	StartSec     int        `json:"start_sec,omitempty"`
+	EndSec       int        `json:"end_sec,omitempty"`
+	Reason       string     `json:"reason,omitempty"`
+	Summary      string     `json:"summary,omitempty"`
+	Citations    []Citation `json:"citations,omitempty"`
+}
+
+type TelemetryRecord struct {
+	RouteTier   string  `json:"route_tier"`
+	ModelName   string  `json:"model_name"`
+	RetrievalMS int     `json:"retrieval_ms"`
+	LLMMS       int     `json:"llm_ms"`
+	TokensIn    int     `json:"tokens_in"`
+	TokensOut   int     `json:"tokens_out"`
+	GuardrailOK bool    `json:"guardrail_ok"`
+	Repaired    bool    `json:"repaired"`
+	TopRRFScore float64 `json:"top_rrf_score"`
+}
+
+type AgentCommandResponse struct {
+	Action    AgentAction     `json:"action"`
+	Telemetry TelemetryRecord `json:"telemetry"`
+	Error     string          `json:"error,omitempty"`
+}
+
+type TelemetryLog struct {
+	ID          int     `json:"id"`
+	CreatedAt   string  `json:"created_at"`
+	Query       string  `json:"query"`
+	RouteTier   string  `json:"route_tier"`
+	ModelName   string  `json:"model_name"`
+	RetrievalMS int     `json:"retrieval_ms"`
+	LLMMS       int     `json:"llm_ms"`
+	TokensIn    int     `json:"tokens_in"`
+	TokensOut   int     `json:"tokens_out"`
+	GuardrailOK int     `json:"guardrail_ok"`
+	Repaired    int     `json:"repaired"`
+	TopRRFScore float64 `json:"top_rrf_score"`
+}
+
 type Client struct {
 	BaseURL string
 	HTTP    *http.Client
@@ -66,7 +118,7 @@ type Client struct {
 func NewClient(host string, port int) *Client {
 	return &Client{
 		BaseURL: fmt.Sprintf("http://%s:%d", host, port),
-		HTTP:    &http.Client{Timeout: 10 * time.Second},
+		HTTP:    &http.Client{Timeout: 30 * time.Second},
 	}
 }
 
@@ -205,4 +257,58 @@ func (c *Client) StreamEvents(ctx context.Context, onEvent func(IngestEvent)) er
 		}
 	}
 	return scanner.Err()
+}
+
+func (c *Client) AgentCommand(ctx context.Context, prompt, currentMediaID string) (AgentCommandResponse, error) {
+	body, err := json.Marshal(map[string]any{
+		"prompt":           prompt,
+		"current_media_id": currentMediaID,
+	})
+	if err != nil {
+		return AgentCommandResponse{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/agent/command", bytes.NewReader(body))
+	if err != nil {
+		return AgentCommandResponse{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return AgentCommandResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		return AgentCommandResponse{}, fmt.Errorf("sidecar /agent/command HTTP %d", resp.StatusCode)
+	}
+	var out AgentCommandResponse
+	return out, json.NewDecoder(resp.Body).Decode(&out)
+}
+
+func (c *Client) RecentTelemetry(ctx context.Context, limit int) ([]TelemetryLog, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	url := fmt.Sprintf("%s/telemetry/recent?limit=%d", c.BaseURL, limit)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("sidecar /telemetry/recent HTTP %d", resp.StatusCode)
+	}
+	var payload struct {
+		Logs []TelemetryLog `json:"logs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	return payload.Logs, nil
 }

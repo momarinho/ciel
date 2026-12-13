@@ -1,0 +1,242 @@
+{
+  "media_items": [
+    {
+      "id": "yt_sqlite_wal",
+      "source_type": "youtube",
+      "source_uri": "https://www.youtube.com/watch?v=sqlite_wal",
+      "media_kind": "spoken",
+      "title": "SQLite WAL & Concurrency Internals",
+      "artist": "Systems Engineering Cast",
+      "duration_sec": 1800
+    },
+    {
+      "id": "yt_pg_mvcc",
+      "source_type": "youtube",
+      "source_uri": "https://www.youtube.com/watch?v=pg_mvcc",
+      "media_kind": "spoken",
+      "title": "Postgres MVCC & Vacuum Deep Dive",
+      "artist": "Database Internals",
+      "duration_sec": 2400
+    },
+    {
+      "id": "rss_rag_evals",
+      "source_type": "rss",
+      "source_uri": "https://cdn.example.com/rag-evals.mp3",
+      "media_kind": "spoken",
+      "title": "Production Hybrid RAG & RRF Evals",
+      "artist": "Applied AI Weekly",
+      "duration_sec": 1500
+    },
+    {
+      "id": "loc_honey",
+      "source_type": "local",
+      "source_uri": "/music/L'Arc~en~Ciel - HONEY.flac",
+      "media_kind": "music",
+      "title": "HONEY",
+      "artist": "L'Arc~en~Ciel",
+      "duration_sec": 228
+    },
+    {
+      "id": "loc_tank",
+      "source_type": "local",
+      "source_uri": "/music/Seatbelts - Tank!.flac",
+      "media_kind": "music",
+      "title": "Tank!",
+      "artist": "Seatbelts",
+      "duration_sec": 210
+    },
+    {
+      "id": "loc_drivers_high",
+      "source_type": "local",
+      "source_uri": "/music/L'Arc~en~Ciel - Driver's High.flac",
+      "media_kind": "music",
+      "title": "Driver's High",
+      "artist": "L'Arc~en~Ciel",
+      "duration_sec": 250
+    }
+  ],
+  "chunks": [
+    {
+      "media_id": "yt_sqlite_wal",
+      "chunk_index": 0,
+      "start_sec": 45,
+      "end_sec": 85,
+      "content": "Write-ahead logging appends pages to the WAL file so readers never block writers.",
+      "vec": [0.95, 0.20, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "media_id": "yt_sqlite_wal",
+      "chunk_index": 1,
+      "start_sec": 320,
+      "end_sec": 360,
+      "content": "Checkpointing transfers committed frames from the WAL back into the main database file.",
+      "vec": [0.80, 0.55, 0.10, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "media_id": "yt_pg_mvcc",
+      "chunk_index": 0,
+      "start_sec": 120,
+      "end_sec": 160,
+      "content": "Multi-version concurrency control keeps old tuple versions with xmin and xmax transaction IDs.",
+      "vec": [0.15, 0.95, 0.10, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "media_id": "yt_pg_mvcc",
+      "chunk_index": 1,
+      "start_sec": 600,
+      "end_sec": 640,
+      "content": "Autovacuum reclaims dead tuples and prevents transaction ID wraparound.",
+      "vec": [0.10, 0.85, 0.45, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "media_id": "rss_rag_evals",
+      "chunk_index": 0,
+      "start_sec": 90,
+      "end_sec": 130,
+      "content": "Reciprocal rank fusion combines sparse BM25 lexical scores with dense cosine embeddings.",
+      "vec": [0.05, 0.05, 0.95, 0.20, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "media_id": "rss_rag_evals",
+      "chunk_index": 1,
+      "start_sec": 410,
+      "end_sec": 450,
+      "content": "Deterministic guardrails reject hallucinated IDs and out-of-bounds timestamps before execution.",
+      "vec": [0.0, 0.05, 0.85, 0.50, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "media_id": "loc_honey",
+      "chunk_index": 0,
+      "start_sec": 12,
+      "end_sec": 28,
+      "content": "Kawaita kaze wo karamase anata wo tsureteku no sa",
+      "vec": [0.0, 0.0, 0.0, 0.0, 0.95, 0.25, 0.0, 0.0]
+    },
+    {
+      "media_id": "loc_honey",
+      "chunk_index": 1,
+      "start_sec": 64,
+      "end_sec": 82,
+      "content": "Itsu datte mayoi nagara hashiri tsuzukeru",
+      "vec": [0.0, 0.0, 0.0, 0.0, 0.85, 0.45, 0.0, 0.0]
+    },
+    {
+      "media_id": "loc_tank",
+      "chunk_index": 0,
+      "start_sec": 0,
+      "end_sec": 30,
+      "content": "Three two one let us jam. High-energy bebop brass big band jazz opening.",
+      "vec": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.95, 0.20]
+    },
+    {
+      "media_id": "loc_tank",
+      "chunk_index": 1,
+      "start_sec": 95,
+      "end_sec": 125,
+      "content": "Fast alto saxophone solo over walking upright bass and frantic swing drums.",
+      "vec": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.85, 0.45]
+    },
+    {
+      "media_id": "loc_drivers_high",
+      "chunk_index": 0,
+      "start_sec": 18,
+      "end_sec": 42,
+      "content": "Atsui kaze ni fukarete night highway overdrive",
+      "vec": [0.0, 0.0, 0.0, 0.0, 0.30, 0.90, 0.0, 0.20]
+    },
+    {
+      "media_id": "loc_drivers_high",
+      "chunk_index": 1,
+      "start_sec": 88,
+      "end_sec": 115,
+      "content": "Clash into the rolling thunder midnight speed",
+      "vec": [0.0, 0.0, 0.0, 0.0, 0.20, 0.85, 0.15, 0.40]
+    }
+  ],
+  "queries": [
+    {
+      "query": "write-ahead logging readers never block writers",
+      "expected_media_id": "yt_sqlite_wal",
+      "expected_start_sec": 45,
+      "media_kind": "spoken",
+      "query_vec": [0.95, 0.20, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "query": "non-blocking concurrent reads in embedded database",
+      "expected_media_id": "yt_sqlite_wal",
+      "expected_start_sec": 45,
+      "media_kind": "spoken",
+      "query_vec": [0.95, 0.18, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "query": "checkpointing committed frames main database",
+      "expected_media_id": "yt_sqlite_wal",
+      "expected_start_sec": 320,
+      "media_kind": "spoken",
+      "query_vec": [0.80, 0.55, 0.10, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "query": "xmin xmax transaction IDs tuple versions",
+      "expected_media_id": "yt_pg_mvcc",
+      "expected_start_sec": 120,
+      "media_kind": "spoken",
+      "query_vec": [0.15, 0.95, 0.10, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "query": "garbage collection for expired row snapshots",
+      "expected_media_id": "yt_pg_mvcc",
+      "expected_start_sec": 600,
+      "media_kind": "spoken",
+      "query_vec": [0.10, 0.85, 0.45, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "query": "reciprocal rank fusion sparse BM25 dense",
+      "expected_media_id": "rss_rag_evals",
+      "expected_start_sec": 90,
+      "media_kind": "spoken",
+      "query_vec": [0.05, 0.05, 0.95, 0.20, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "query": "preventing fabricated citations and invalid seek times",
+      "expected_media_id": "rss_rag_evals",
+      "expected_start_sec": 410,
+      "media_kind": "spoken",
+      "query_vec": [0.0, 0.05, 0.85, 0.50, 0.0, 0.0, 0.0, 0.0]
+    },
+    {
+      "query": "kawaita kaze karamase",
+      "expected_media_id": "loc_honey",
+      "expected_start_sec": 12,
+      "media_kind": "music",
+      "query_vec": [0.0, 0.0, 0.0, 0.0, 0.95, 0.25, 0.0, 0.0]
+    },
+    {
+      "query": "hashiri tsuzukeru mayoi",
+      "expected_media_id": "loc_honey",
+      "expected_start_sec": 64,
+      "media_kind": "music",
+      "query_vec": [0.0, 0.0, 0.0, 0.0, 0.85, 0.45, 0.0, 0.0]
+    },
+    {
+      "query": "bebop brass big band jazz",
+      "expected_media_id": "loc_tank",
+      "expected_start_sec": 0,
+      "media_kind": "music",
+      "query_vec": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.95, 0.20]
+    },
+    {
+      "query": "improvised woodwind solo with swing rhythm",
+      "expected_media_id": "loc_tank",
+      "expected_start_sec": 95,
+      "media_kind": "music",
+      "query_vec": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.85, 0.45]
+    },
+    {
+      "query": "night highway overdrive",
+      "expected_media_id": "loc_drivers_high",
+      "expected_start_sec": 18,
+      "media_kind": "music",
+      "query_vec": [0.0, 0.0, 0.0, 0.0, 0.30, 0.90, 0.0, 0.20]
+    }
+  ]
+}

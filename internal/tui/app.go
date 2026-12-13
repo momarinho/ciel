@@ -37,6 +37,8 @@ type SidecarAPI interface {
 	EnqueueIngest(ctx context.Context, mediaIDs []string) (sidecar.IngestResponse, error)
 	Search(ctx context.Context, query, mediaKind string, topK int) (sidecar.SearchResponse, error)
 	Chunks(ctx context.Context, mediaID string) ([]sidecar.Chunk, error)
+	AgentCommand(ctx context.Context, prompt, currentMediaID string) (sidecar.AgentCommandResponse, error)
+	RecentTelemetry(ctx context.Context, limit int) ([]sidecar.TelemetryLog, error)
 }
 
 type LayoutMode int
@@ -54,6 +56,8 @@ const (
 	OverlayAddURL
 	OverlaySearch
 	OverlayLyrics
+	OverlayCopilot
+	OverlayTelemetry
 )
 
 type Options struct {
@@ -115,6 +119,17 @@ type chunksLoadedMsg struct {
 	err     error
 }
 
+type agentCommandMsg struct {
+	prompt string
+	resp   sidecar.AgentCommandResponse
+	err    error
+}
+
+type telemetryLoadedMsg struct {
+	logs []sidecar.TelemetryLog
+	err  error
+}
+
 type App struct {
 	opts      Options
 	cfg       config.Config
@@ -152,13 +167,16 @@ type App struct {
 	urlInput string
 	loading  bool
 
-	// Sidecar & Phase 2 modals
-	sidecarOnline bool
-	ollamaOnline  bool
-	pendingJobs   int
-	activeStage   string
-	searchModal   *modals.SearchModal
-	lyricsModal   *modals.LyricsModal
+	// Sidecar & Phase 2/3 modals
+	sidecarOnline  bool
+	ollamaOnline   bool
+	pendingJobs    int
+	activeStage    string
+	searchModal    *modals.SearchModal
+	lyricsModal    *modals.LyricsModal
+	copilotModal   *modals.CopilotModal
+	telemetryModal *modals.TelemetryModal
+	telemetryLogs  []sidecar.TelemetryLog
 }
 
 func NewApp(opts Options) *App {
@@ -182,9 +200,11 @@ func NewApp(opts Options) *App {
 		repeat:      opts.Config.Player.Repeat,
 		width:       100,
 		height:      30,
-		themeCursor: ThemeIndex(theme.Name),
-		searchModal: modals.NewSearchModal(),
-		lyricsModal: modals.NewLyricsModal(),
+		themeCursor:    ThemeIndex(theme.Name),
+		searchModal:    modals.NewSearchModal(),
+		lyricsModal:    modals.NewLyricsModal(),
+		copilotModal:   modals.NewCopilotModal(),
+		telemetryModal: modals.NewTelemetryModal(),
 	}
 }
 
@@ -359,6 +379,34 @@ func (a *App) fetchChunksCmd(mediaID string) tea.Cmd {
 	}
 }
 
+func (a *App) agentCommandCmd(prompt string) tea.Cmd {
+	curID := ""
+	if a.playingIdx >= 0 && a.playingIdx < len(a.items) {
+		curID = a.items[a.playingIdx].ID
+	}
+	return func() tea.Msg {
+		if a.opts.Sidecar == nil {
+			return agentCommandMsg{prompt: prompt, err: fmt.Errorf("sidecar offline")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		defer cancel()
+		resp, err := a.opts.Sidecar.AgentCommand(ctx, prompt, curID)
+		return agentCommandMsg{prompt: prompt, resp: resp, err: err}
+	}
+}
+
+func (a *App) fetchTelemetryCmd(limit int) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Sidecar == nil {
+			return telemetryLoadedMsg{err: fmt.Errorf("sidecar offline")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		logs, err := a.opts.Sidecar.RecentTelemetry(ctx, limit)
+		return telemetryLoadedMsg{logs: logs, err: err}
+	}
+}
+
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -464,6 +512,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.sidecarOnline = true
 			a.ollamaOnline = msg.Health.Ollama
 			a.pendingJobs = msg.Health.PendingJobs
+			cmds = append(cmds, a.fetchTelemetryCmd(12))
 		}
 		return a, tea.Batch(cmds...)
 
@@ -510,6 +559,22 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.lyricsModal.SetChunks(msg.mediaID, msg.chunks, msg.err)
 		return a, nil
 
+	case agentCommandMsg:
+		if msg.err != nil {
+			a.copilotModal.SetResult(msg.prompt, sidecar.AgentCommandResponse{}, "", msg.err)
+			return a, nil
+		}
+		note, cmd := a.executeAgentAction(msg.resp.Action)
+		a.copilotModal.SetResult(msg.prompt, msg.resp, note, nil)
+		return a, tea.Batch(cmd, a.fetchTelemetryCmd(12))
+
+	case telemetryLoadedMsg:
+		if msg.err == nil {
+			a.telemetryLogs = msg.logs
+		}
+		a.telemetryModal.SetLogs(msg.logs, msg.err)
+		return a, nil
+
 	case tea.KeyMsg:
 		return a.handleKey(msg)
 	}
@@ -542,6 +607,28 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case OverlayLyrics:
 		if a.lyricsModal.HandleKey(msg) {
 			a.overlay = OverlayNone
+		}
+		return a, nil
+	case OverlayCopilot:
+		switch a.copilotModal.HandleKey(msg) {
+		case modals.CopilotActionClose:
+			a.overlay = OverlayNone
+		case modals.CopilotActionSubmit:
+			return a, a.agentCommandCmd(a.copilotModal.Input)
+		case modals.CopilotActionJumpCitation:
+			if cit, ok := a.copilotModal.SelectedCitation(); ok {
+				return a, a.jumpToMediaAt(cit.MediaID, cit.StartSec)
+			}
+		}
+		return a, nil
+	case OverlayTelemetry:
+		closed, refresh := a.telemetryModal.HandleKey(msg)
+		if closed {
+			a.overlay = OverlayNone
+			return a, nil
+		}
+		if refresh {
+			return a, a.fetchTelemetryCmd(20)
 		}
 		return a, nil
 	}
@@ -609,6 +696,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "p":
 		if a.layout == LayoutCompact {
 			a.layout = LayoutCockpit
+			if a.opts.Sidecar != nil {
+				return a, a.fetchTelemetryCmd(12)
+			}
 		} else {
 			a.layout = LayoutCompact
 		}
@@ -662,6 +752,13 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return a, a.fetchChunksCmd(it.ID)
 		}
 		a.statusNotice = "no track selected"
+	case "a":
+		a.copilotModal.Reset()
+		a.overlay = OverlayCopilot
+	case "d":
+		a.telemetryModal.Loading = true
+		a.overlay = OverlayTelemetry
+		return a, a.fetchTelemetryCmd(20)
 	}
 	return a, nil
 }
@@ -796,15 +893,66 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 }
 
 func (a *App) jumpToSearchResult(res sidecar.SearchResult) tea.Cmd {
+	return a.jumpToMediaAt(res.MediaID, res.StartSec)
+}
+
+func (a *App) jumpToMediaAt(mediaID string, startSec int) tea.Cmd {
 	a.overlay = OverlayNone
 	for i, it := range a.items {
-		if it.ID == res.MediaID {
+		if it.ID == mediaID {
 			a.cursor = i
-			return a.startTrackAtWithSeek(i, res.StartSec)
+			return a.startTrackAtWithSeek(i, startSec)
 		}
 	}
-	a.statusNotice = "track not in current library: " + truncate(res.Title, 28)
+	a.statusNotice = "track not in current library: " + truncate(mediaID, 28)
 	return nil
+}
+
+func (a *App) executeAgentAction(act sidecar.AgentAction) (string, tea.Cmd) {
+	switch act.Type {
+	case "queue_tracks":
+		added := 0
+		firstIdx := -1
+		for _, id := range act.MediaIDs {
+			for i, it := range a.items {
+				if it.ID == id {
+					if firstIdx == -1 {
+						firstIdx = i
+					}
+					a.playNextIDs = append(a.playNextIDs, id)
+					added++
+					break
+				}
+			}
+		}
+		if added == 0 {
+			return "no matching tracks in local library", nil
+		}
+		if a.playingIdx < 0 && firstIdx >= 0 {
+			a.playNextIDs = a.playNextIDs[1:]
+			return fmt.Sprintf("playing + queued %d track(s)", added), a.startTrackAtWithSeek(firstIdx, 0)
+		}
+		return fmt.Sprintf("queued %d track(s)", added), nil
+
+	case "seek_to":
+		if a.playingIdx >= 0 && a.playingIdx < len(a.items) && a.items[a.playingIdx].ID == act.MediaID && a.opts.Player != nil {
+			if err := a.opts.Player.Seek(act.TimestampSec); err == nil {
+				return fmt.Sprintf("seeked to %s", formatMMSS(act.TimestampSec)), nil
+			}
+		}
+		for i, it := range a.items {
+			if it.ID == act.MediaID {
+				a.cursor = i
+				return fmt.Sprintf("jumping to %s at %s", truncate(it.Title, 20), formatMMSS(act.TimestampSec)), a.startTrackAtWithSeek(i, act.TimestampSec)
+			}
+		}
+		return "target track not in library", nil
+
+	case "summarize_segment":
+		return fmt.Sprintf("summary [%s-%s] (%d citations)", formatMMSS(act.StartSec), formatMMSS(act.EndSec), len(act.Citations)), nil
+	default:
+		return "unknown action: " + act.Type, nil
+	}
 }
 
 func (a *App) playNextTrack() tea.Cmd {
@@ -1008,6 +1156,10 @@ func (a *App) View() string {
 			posSec = int(a.opts.Player.Status().PositionSec)
 		}
 		body = a.lyricsModal.View(innerW, bodyH, posSec, a.modalPalette())
+	case OverlayCopilot:
+		body = a.copilotModal.View(innerW, bodyH, a.modalPalette())
+	case OverlayTelemetry:
+		body = a.telemetryModal.View(innerW, bodyH, a.modalPalette())
 	default:
 		if a.layout == LayoutCockpit && innerW >= 72 {
 			body = a.renderCockpitBody(innerW, bodyH)
@@ -1165,6 +1317,23 @@ func (a *App) renderSidePanels(w, h int) string {
 		}
 	}
 
+	routerLine := "Router: standby"
+	sparkLine := "LLM ms: " + modals.BrailleSparkline(nil, min(12, max(6, w-10)))
+	if len(a.telemetryLogs) > 0 {
+		latest := a.telemetryLogs[0]
+		pass := 0
+		lats := make([]int, 0, len(a.telemetryLogs))
+		for i := len(a.telemetryLogs) - 1; i >= 0; i-- {
+			l := a.telemetryLogs[i]
+			if l.GuardrailOK == 1 {
+				pass++
+			}
+			lats = append(lats, l.LLMMS)
+		}
+		routerLine = fmt.Sprintf("Router: %s (%d%%)", latest.RouteTier, pass*100/len(a.telemetryLogs))
+		sparkLine = "LLM ms: " + modals.BrailleSparkline(lats, min(12, max(6, w-10)))
+	}
+
 	barW := max(8, w-14)
 	lines := []string{
 		accent.Render("RAG / INGEST"),
@@ -1173,7 +1342,8 @@ func (a *App) renderSidePanels(w, h int) string {
 		muted.Render(truncate(workerLine, w)),
 		border.Render(strings.Repeat("─", w)),
 		accent.Render("TELEMETRY"),
-		fg.Render("Router: ") + muted.Render("standby (Phase 3)"),
+		fg.Render(truncate(routerLine, w)),
+		accent.Render(truncate(sparkLine, w)),
 		fg.Render("Engine: ") + muted.Render("ffmpeg s16le 44.1kHz"),
 	}
 	if a.opts.Player != nil {
@@ -1330,8 +1500,12 @@ func (a *App) renderFooter(w int) string {
 		hints = "Enter search/play · Tab filter · ↑↓ select · Esc close"
 	case OverlayLyrics:
 		hints = "↑↓ scroll · f follow · l/Esc close"
+	case OverlayCopilot:
+		hints = "Enter ask/jump · ↑↓ cite · Esc close"
+	case OverlayTelemetry:
+		hints = "r refresh · ↑↓ scroll · d/Esc close"
 	default:
-		hints = "↵ play · ␣ pause · / search · l lyrics · i ingest · v/V vis · m mon · p mode · t theme · q quit"
+		hints = "↵ play · ␣ pause · / search · l lyrics · a ai · d stats · v/V vis · m mon · p mode · q quit"
 	}
 
 	if a.statusNotice != "" {
