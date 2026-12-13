@@ -1,0 +1,110 @@
+package audio
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"io"
+	"math"
+	"os/exec"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestRingBufferConcurrentReadWrite(t *testing.T) {
+	rb := NewRingBuffer(4096)
+	payload := bytes.Repeat([]byte("ciel-pcm"), 2048) // 16KB > 4KB capacity
+
+	go func() {
+		if _, err := rb.Write(payload); err != nil {
+			t.Errorf("Write failed: %v", err)
+		}
+		rb.Close()
+	}()
+
+	got, err := io.ReadAll(rb)
+	if err != nil {
+		t.Fatalf("ReadAll failed: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("payload mismatch: got %d bytes, want %d", len(got), len(payload))
+	}
+}
+
+func TestSampleTapSnapshotOrder(t *testing.T) {
+	tap := NewSampleTap(4)
+
+	// Write 6 frames: [0, 1, 2, 3, 4, 5] * 1000 so the circular buffer wraps.
+	pcm := make([]byte, 6*FrameBytes)
+	for i := 0; i < 6; i++ {
+		val := uint16(int16(i * 1000))
+		binary.LittleEndian.PutUint16(pcm[i*4:i*4+2], val)
+		binary.LittleEndian.PutUint16(pcm[i*4+2:i*4+4], val)
+	}
+	tap.WritePCM(pcm)
+
+	got := make([]float64, 4)
+	n := tap.Snapshot(got)
+	if n != 4 {
+		t.Fatalf("expected 4 samples, got %d", n)
+	}
+
+	// Expect the last 4 frames: 2000, 3000, 4000, 5000 normalized by 32768.
+	for i, wantRaw := range []float64{2000, 3000, 4000, 5000} {
+		want := wantRaw / 32768.0
+		if math.Abs(got[i]-want) > 1e-6 {
+			t.Fatalf("sample[%d] = %f, want %f", i, got[i], want)
+		}
+	}
+}
+
+func TestBuildFFmpegArgs(t *testing.T) {
+	args := buildFFmpegArgs("track.flac", 95, 1.5)
+	if !slices.Contains(args, "-ss") || !slices.Contains(args, "95") {
+		t.Fatalf("expected -ss 95 in args: %v", args)
+	}
+	if !slices.Contains(args, "atempo=1.50") {
+		t.Fatalf("expected atempo=1.50 in args: %v", args)
+	}
+
+	normal := buildFFmpegArgs("track.flac", 0, 1.0)
+	if slices.Contains(normal, "-af") || slices.Contains(normal, "-ss") {
+		t.Fatalf("unexpected -af or -ss for default playback: %v", normal)
+	}
+}
+
+func TestDecoderCleanCancellation(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	// Decode an infinite silent PCM stream via lavfi anullsrc.
+	cmd := exec.Command("ffmpeg",
+		"-nostdin", "-hide_banner", "-loglevel", "error",
+		"-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+		"-f", "s16le", "-acodec", "pcm_s16le", "pipe:1",
+	)
+	cmd.SysProcAttr = nil
+	_ = cmd
+
+	// Use StartDecoder with a short synthetic test if ffmpeg supports lavfi.
+	dec, err := StartDecoder(ctx, "/dev/zero", 0, 1.0)
+	if err != nil {
+		t.Fatalf("StartDecoder: %v", err)
+	}
+
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		_ = dec.Close()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("decoder did not exit promptly after context cancel")
+	}
+}

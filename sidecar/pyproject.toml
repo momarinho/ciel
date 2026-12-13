@@ -1,0 +1,28 @@
+[project]
+name = "ciel-sidecar"
+version = "0.1.0"
+description = "Applied AI & Hybrid RAG sidecar for Ciel"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.9.0",
+    "httpx>=0.27.0",
+    "openai>=1.55.0",
+    "sqlite-vec>=0.1.6",
+    "faster-whisper>=1.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests", "evals"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

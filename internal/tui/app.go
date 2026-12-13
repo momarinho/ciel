@@ -1,1 +1,1402 @@
 package tui
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/momarinho/ciel/internal/audio"
+	"github.com/momarinho/ciel/internal/config"
+	"github.com/momarinho/ciel/internal/db"
+	"github.com/momarinho/ciel/internal/mpris"
+	"github.com/momarinho/ciel/internal/provider"
+	"github.com/momarinho/ciel/internal/sidecar"
+	"github.com/momarinho/ciel/internal/tui/modals"
+)
+
+// AudioEngine abstracts *audio.Player so the TUI can be tested without audio hardware.
+type AudioEngine interface {
+	Tap() *audio.SampleTap
+	Play(source string, startSec int) error
+	Seek(posSec int) error
+	SetSpeed(speed float64) error
+	TogglePause()
+	SetVolume(v float64)
+	StartSystemMonitor() error
+	Stop()
+	Status() audio.Status
+}
+
+// SidecarAPI abstracts *sidecar.Client for offline-resilient TUI testing.
+type SidecarAPI interface {
+	Health(ctx context.Context) (sidecar.HealthResponse, error)
+	EnqueueIngest(ctx context.Context, mediaIDs []string) (sidecar.IngestResponse, error)
+	Search(ctx context.Context, query, mediaKind string, topK int) (sidecar.SearchResponse, error)
+	Chunks(ctx context.Context, mediaID string) ([]sidecar.Chunk, error)
+}
+
+type LayoutMode int
+
+const (
+	LayoutCompact LayoutMode = iota
+	LayoutCockpit
+)
+
+type OverlayMode int
+
+const (
+	OverlayNone OverlayMode = iota
+	OverlayThemes
+	OverlayAddURL
+	OverlaySearch
+	OverlayLyrics
+)
+
+type Options struct {
+	ConfigPath string
+	Config     config.Config
+	Store      *db.Store
+	Player     AudioEngine
+	Resolver   *provider.Resolver
+	Local      *provider.LocalProvider
+	RSS        *provider.RSSProvider
+	MPRIS      *mpris.Server
+	Sidecar    SidecarAPI
+	Events     chan tea.Msg
+
+	StartMonitor    bool
+	StartFullscreen bool
+	StartVis        VisMode
+}
+
+type TrackEndedMsg struct{}
+type MPRISMsg struct{ Action mpris.Action }
+type IngestEventMsg struct{ Event sidecar.IngestEvent }
+type SidecarHealthMsg struct {
+	Health sidecar.HealthResponse
+	Err    error
+}
+
+type tickMsg time.Time
+
+type libraryLoadedMsg struct {
+	items  []db.MediaItem
+	notice string
+	err    error
+}
+
+type streamResolvedMsg struct {
+	item      db.MediaItem
+	streamURL string
+	startSec  int
+	err       error
+}
+
+type ingestEnqueuedMsg struct {
+	mediaID string
+	title   string
+	queued  int
+	err     error
+}
+
+type searchResultMsg struct {
+	query string
+	resp  sidecar.SearchResponse
+	err   error
+}
+
+type chunksLoadedMsg struct {
+	mediaID string
+	chunks  []sidecar.Chunk
+	err     error
+}
+
+type App struct {
+	opts      Options
+	cfg       config.Config
+	theme     Theme
+	prevTheme Theme
+
+	layout     LayoutMode
+	overlay    OverlayMode
+	fullscreen bool
+
+	vis        *Visualizer
+	analyzer   *audio.Analyzer
+	sampleBuf  []float64
+	frame      audio.Frame
+	fps        int
+	width      int
+	height     int
+
+	items        []db.MediaItem
+	cursor       int
+	scroll       int
+	playingIdx   int
+	playNextIDs  []string
+	shuffle      bool
+	repeat       string // off | all | one
+	statusNotice string
+	lastSaveAt   time.Time
+
+	// Theme picker state
+	themeCursor int
+	themeFilter string
+	themeTyping bool
+
+	// Add URL modal state
+	urlInput string
+	loading  bool
+
+	// Sidecar & Phase 2 modals
+	sidecarOnline bool
+	ollamaOnline  bool
+	pendingJobs   int
+	activeStage   string
+	searchModal   *modals.SearchModal
+	lyricsModal   *modals.LyricsModal
+}
+
+func NewApp(opts Options) *App {
+	fps := opts.Config.Player.FPS
+	if fps < 15 || fps > 120 {
+		fps = 60
+	}
+	theme := ThemeByName(opts.Config.Player.Theme)
+	return &App{
+		opts:        opts,
+		cfg:         opts.Config,
+		theme:       theme,
+		prevTheme:   theme,
+		fullscreen:  opts.StartFullscreen,
+		vis:         NewVisualizer(opts.StartVis),
+		analyzer:    audio.NewAnalyzer(),
+		sampleBuf:   make([]float64, audio.FFTSize),
+		fps:         fps,
+		playingIdx:  -1,
+		shuffle:     opts.Config.Player.Shuffle,
+		repeat:      opts.Config.Player.Repeat,
+		width:       100,
+		height:      30,
+		themeCursor: ThemeIndex(theme.Name),
+		searchModal: modals.NewSearchModal(),
+		lyricsModal: modals.NewLyricsModal(),
+	}
+}
+
+func (a *App) Init() tea.Cmd {
+	cmds := []tea.Cmd{
+		a.tickCmd(),
+		a.loadLibraryCmd(""),
+	}
+	if a.opts.Events != nil {
+		cmds = append(cmds, waitForEvent(a.opts.Events))
+	}
+	if a.opts.StartMonitor && a.opts.Player != nil {
+		if err := a.opts.Player.StartSystemMonitor(); err != nil {
+			a.statusNotice = "monitor error: " + err.Error()
+		} else {
+			a.statusNotice = "system monitor active"
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+func (a *App) tickCmd() tea.Cmd {
+	interval := time.Second / time.Duration(a.fps)
+	return tea.Tick(interval, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+
+func waitForEvent(ch <-chan tea.Msg) tea.Cmd {
+	return func() tea.Msg {
+		msg, ok := <-ch
+		if !ok {
+			return nil
+		}
+		return msg
+	}
+}
+
+func (a *App) loadLibraryCmd(notice string) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Store == nil {
+			return libraryLoadedMsg{notice: notice}
+		}
+		items, err := a.opts.Store.ListMediaItems(context.Background())
+		return libraryLoadedMsg{items: items, notice: notice, err: err}
+	}
+}
+
+func (a *App) scanLocalCmd() tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Local == nil || a.opts.Store == nil {
+			return libraryLoadedMsg{notice: "local scanner unavailable"}
+		}
+		ctx := context.Background()
+		scanned, err := a.opts.Local.ScanDirs(ctx, a.cfg.Player.MusicDirs)
+		if err != nil {
+			return libraryLoadedMsg{err: err}
+		}
+		for _, it := range scanned {
+			_ = a.opts.Store.UpsertMediaItem(ctx, it)
+		}
+		items, err := a.opts.Store.ListMediaItems(ctx)
+		return libraryLoadedMsg{
+			items:  items,
+			notice: fmt.Sprintf("scanned %d local track(s)", len(scanned)),
+			err:    err,
+		}
+	}
+}
+
+func (a *App) importURLCmd(rawURL string) tea.Cmd {
+	return func() tea.Msg {
+		ctx := context.Background()
+		var fetched []db.MediaItem
+		var err error
+
+		lower := strings.ToLower(rawURL)
+		if strings.Contains(lower, "youtube.com") || strings.Contains(lower, "youtu.be") {
+			if a.opts.Resolver == nil || a.opts.Resolver.YouTube == nil {
+				return libraryLoadedMsg{err: fmt.Errorf("youtube provider unavailable")}
+			}
+			fetched, err = a.opts.Resolver.YouTube.FetchURL(ctx, rawURL)
+		} else {
+			if a.opts.RSS == nil {
+				return libraryLoadedMsg{err: fmt.Errorf("rss provider unavailable")}
+			}
+			fetched, err = a.opts.RSS.FetchFeed(ctx, rawURL)
+		}
+		if err != nil {
+			return libraryLoadedMsg{err: err}
+		}
+		if a.opts.Store != nil {
+			for _, it := range fetched {
+				_ = a.opts.Store.UpsertMediaItem(ctx, it)
+			}
+			items, lErr := a.opts.Store.ListMediaItems(ctx)
+			return libraryLoadedMsg{
+				items:  items,
+				notice: fmt.Sprintf("imported %d item(s)", len(fetched)),
+				err:    lErr,
+			}
+		}
+		return libraryLoadedMsg{items: fetched, notice: fmt.Sprintf("imported %d item(s)", len(fetched))}
+	}
+}
+
+func (a *App) resolveAndPlayCmd(item db.MediaItem, forcedStartSec int) tea.Cmd {
+	startSec := 0
+	if forcedStartSec >= 0 {
+		startSec = forcedStartSec
+	} else if item.MediaKind == "spoken" && item.LastPositionSec > 5 &&
+		(item.DurationSec == 0 || item.LastPositionSec < item.DurationSec-10) {
+		startSec = item.LastPositionSec
+	}
+
+	return func() tea.Msg {
+		if a.opts.Resolver == nil {
+			return streamResolvedMsg{item: item, streamURL: item.SourceURI, startSec: startSec}
+		}
+		u, err := a.opts.Resolver.ResolveStream(context.Background(), item)
+		return streamResolvedMsg{item: item, streamURL: u, startSec: startSec, err: err}
+	}
+}
+
+func (a *App) enqueueIngestCmd(item db.MediaItem) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		if a.opts.Sidecar != nil {
+			resp, err := a.opts.Sidecar.EnqueueIngest(ctx, []string{item.ID})
+			if err == nil {
+				return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title, queued: resp.Queued}
+			}
+			if a.opts.Store != nil {
+				if _, sErr := a.opts.Store.EnqueueIngestion(ctx, item.ID); sErr == nil {
+					return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title, queued: 1}
+				}
+			}
+			return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title, err: err}
+		}
+
+		if a.opts.Store != nil {
+			if _, err := a.opts.Store.EnqueueIngestion(ctx, item.ID); err != nil {
+				return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title, err: err}
+			}
+			return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title, queued: 1}
+		}
+		return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title}
+	}
+}
+
+func (a *App) runSearchCmd(query, mediaKind string) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Sidecar == nil {
+			return searchResultMsg{query: query, err: fmt.Errorf("sidecar offline")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		resp, err := a.opts.Sidecar.Search(ctx, query, mediaKind, 15)
+		return searchResultMsg{query: query, resp: resp, err: err}
+	}
+}
+
+func (a *App) fetchChunksCmd(mediaID string) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Sidecar == nil {
+			return chunksLoadedMsg{mediaID: mediaID, err: fmt.Errorf("sidecar offline")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		chunks, err := a.opts.Sidecar.Chunks(ctx, mediaID)
+		return chunksLoadedMsg{mediaID: mediaID, chunks: chunks, err: err}
+	}
+}
+
+func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		a.width = msg.Width
+		a.height = msg.Height
+		return a, nil
+
+	case tickMsg:
+		if a.opts.Player != nil {
+			if tap := a.opts.Player.Tap(); tap != nil {
+				tap.Snapshot(a.sampleBuf)
+				bars := max(16, (a.width-6)/3)
+				a.frame = a.analyzer.Analyze(a.sampleBuf, bars)
+			}
+			a.maybeSaveResumePos()
+		}
+		return a, a.tickCmd()
+
+	case libraryLoadedMsg:
+		a.loading = false
+		if msg.err != nil {
+			a.statusNotice = "error: " + msg.err.Error()
+			return a, nil
+		}
+		a.items = msg.items
+		if a.cursor >= len(a.items) {
+			a.cursor = max(0, len(a.items)-1)
+		}
+		if msg.notice != "" {
+			a.statusNotice = msg.notice
+		}
+		return a, nil
+
+	case streamResolvedMsg:
+		a.loading = false
+		if msg.err != nil {
+			a.statusNotice = "stream error: " + msg.err.Error()
+			return a, nil
+		}
+		if a.opts.Player != nil {
+			if err := a.opts.Player.Play(msg.streamURL, msg.startSec); err != nil {
+				a.statusNotice = "playback error: " + err.Error()
+				return a, nil
+			}
+		}
+		a.statusNotice = ""
+		if msg.startSec > 0 {
+			a.statusNotice = "resumed at " + formatMMSS(msg.startSec)
+		}
+		a.syncMPRIS("Playing")
+		return a, nil
+
+	case TrackEndedMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		if a.playingIdx >= 0 && a.playingIdx < len(a.items) && a.opts.Store != nil {
+			_ = a.opts.Store.UpdateLastPosition(context.Background(), a.items[a.playingIdx].ID, 0)
+			a.items[a.playingIdx].LastPositionSec = 0
+		}
+		if cmd := a.playNextTrack(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+		return a, tea.Batch(cmds...)
+
+	case MPRISMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		switch msg.Action {
+		case mpris.ActionPlayPause:
+			a.togglePlayPause()
+		case mpris.ActionNext:
+			if cmd := a.playNextTrack(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		case mpris.ActionPrev:
+			if cmd := a.playPrevTrack(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		case mpris.ActionStop:
+			if a.opts.Player != nil {
+				a.opts.Player.Stop()
+			}
+			a.syncMPRIS("Stopped")
+		case mpris.ActionQuit:
+			a.shutdown()
+			return a, tea.Quit
+		}
+		return a, tea.Batch(cmds...)
+
+	case SidecarHealthMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		if msg.Err != nil {
+			a.sidecarOnline = false
+			a.ollamaOnline = false
+		} else {
+			a.sidecarOnline = true
+			a.ollamaOnline = msg.Health.Ollama
+			a.pendingJobs = msg.Health.PendingJobs
+		}
+		return a, tea.Batch(cmds...)
+
+	case IngestEventMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		ev := msg.Event
+		a.sidecarOnline = true
+		a.pendingJobs = ev.Pending
+		a.activeStage = ev.Stage
+
+		switch ev.Status {
+		case "done":
+			a.activeStage = ""
+			cmds = append(cmds, a.loadLibraryCmd("indexed: "+ev.MediaID))
+			if a.overlay == OverlayLyrics && a.lyricsModal.MediaID == ev.MediaID {
+				cmds = append(cmds, a.fetchChunksCmd(ev.MediaID))
+			}
+		case "failed":
+			a.activeStage = ""
+			a.statusNotice = "ingest failed: " + truncate(ev.Error, 32)
+		default:
+			a.statusNotice = fmt.Sprintf("ingest [%s]: %s", ev.Stage, ev.MediaID)
+		}
+		return a, tea.Batch(cmds...)
+
+	case ingestEnqueuedMsg:
+		if msg.err != nil {
+			a.statusNotice = "ingest error: " + msg.err.Error()
+		} else if msg.queued == 0 {
+			a.statusNotice = "already queued: " + truncate(msg.title, 28)
+		} else {
+			a.statusNotice = "queued for RAG ingest: " + truncate(msg.title, 28)
+		}
+		return a, nil
+
+	case searchResultMsg:
+		a.searchModal.SetResults(msg.query, msg.resp, msg.err)
+		return a, nil
+
+	case chunksLoadedMsg:
+		a.lyricsModal.SetChunks(msg.mediaID, msg.chunks, msg.err)
+		return a, nil
+
+	case tea.KeyMsg:
+		return a.handleKey(msg)
+	}
+	return a, nil
+}
+
+func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if msg.String() == "ctrl+c" {
+		a.shutdown()
+		return a, tea.Quit
+	}
+
+	switch a.overlay {
+	case OverlayThemes:
+		return a.handleThemeKey(msg)
+	case OverlayAddURL:
+		return a.handleAddURLKey(msg)
+	case OverlaySearch:
+		switch a.searchModal.HandleKey(msg) {
+		case modals.SearchActionClose:
+			a.overlay = OverlayNone
+		case modals.SearchActionRun:
+			return a, a.runSearchCmd(a.searchModal.Query, a.searchModal.MediaKind)
+		case modals.SearchActionSelect:
+			if res, ok := a.searchModal.Selected(); ok {
+				return a, a.jumpToSearchResult(res)
+			}
+		}
+		return a, nil
+	case OverlayLyrics:
+		if a.lyricsModal.HandleKey(msg) {
+			a.overlay = OverlayNone
+		}
+		return a, nil
+	}
+
+	// Fullscreen visualizer mode keys.
+	if a.fullscreen {
+		switch msg.String() {
+		case "V", "esc":
+			a.fullscreen = false
+		case "v":
+			a.vis.NextMode()
+		case "m":
+			a.toggleMonitor()
+		case "t":
+			a.openThemePicker()
+		case "T":
+			a.theme = NextTheme(a.theme.Name)
+		case " ":
+			a.togglePlayPause()
+		case "q":
+			a.shutdown()
+			return a, tea.Quit
+		}
+		return a, nil
+	}
+
+	switch msg.String() {
+	case "q":
+		a.shutdown()
+		return a, tea.Quit
+	case "up", "k":
+		if a.cursor > 0 {
+			a.cursor--
+		}
+	case "down", "j":
+		if a.cursor < len(a.items)-1 {
+			a.cursor++
+		}
+	case "enter":
+		if len(a.items) > 0 {
+			return a, a.startTrackAt(a.cursor)
+		}
+	case " ":
+		a.togglePlayPause()
+	case "n":
+		return a, a.playNextTrack()
+	case "N":
+		return a, a.playPrevTrack()
+	case "left":
+		a.seekRelative(-10)
+	case "right":
+		a.seekRelative(10)
+	case "[":
+		a.adjustSpeed(-0.25)
+	case "]":
+		a.adjustSpeed(0.25)
+	case "-", "_":
+		a.adjustVolume(-0.05)
+	case "+", "=":
+		a.adjustVolume(0.05)
+	case "v":
+		a.vis.NextMode()
+	case "V":
+		a.fullscreen = true
+	case "p":
+		if a.layout == LayoutCompact {
+			a.layout = LayoutCockpit
+		} else {
+			a.layout = LayoutCompact
+		}
+	case "m":
+		a.toggleMonitor()
+	case "t":
+		a.openThemePicker()
+	case "T":
+		a.theme = NextTheme(a.theme.Name)
+		a.statusNotice = "theme: " + a.theme.Name
+	case "z":
+		a.shuffle = !a.shuffle
+	case "r":
+		switch a.repeat {
+		case "off":
+			a.repeat = "all"
+		case "all":
+			a.repeat = "one"
+		default:
+			a.repeat = "off"
+		}
+	case "A":
+		if len(a.items) > 0 {
+			it := a.items[a.cursor]
+			a.playNextIDs = append(a.playNextIDs, it.ID)
+			a.statusNotice = "play next: " + truncate(it.Title, 36)
+		}
+	case "u":
+		a.overlay = OverlayAddURL
+		a.urlInput = ""
+	case "R":
+		a.loading = true
+		a.statusNotice = "scanning local music dirs..."
+		return a, a.scanLocalCmd()
+	case "i":
+		if len(a.items) > 0 {
+			return a, a.enqueueIngestCmd(a.items[a.cursor])
+		}
+	case "/":
+		a.searchModal.Reset()
+		a.overlay = OverlaySearch
+	case "l":
+		idx := a.playingIdx
+		if idx < 0 || idx >= len(a.items) {
+			idx = a.cursor
+		}
+		if idx >= 0 && idx < len(a.items) {
+			it := a.items[idx]
+			a.lyricsModal.SetTrack(it.ID, it.Title, it.Artist)
+			a.overlay = OverlayLyrics
+			return a, a.fetchChunksCmd(it.ID)
+		}
+		a.statusNotice = "no track selected"
+	}
+	return a, nil
+}
+
+func (a *App) openThemePicker() {
+	a.prevTheme = a.theme
+	a.themeFilter = ""
+	a.themeTyping = false
+	a.themeCursor = ThemeIndex(a.theme.Name)
+	a.overlay = OverlayThemes
+}
+
+func (a *App) filteredThemes() []Theme {
+	if a.themeFilter == "" {
+		return Themes
+	}
+	q := strings.ToLower(a.themeFilter)
+	var out []Theme
+	for _, t := range Themes {
+		if strings.Contains(strings.ToLower(t.Name), q) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (a *App) handleThemeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	list := a.filteredThemes()
+	switch msg.String() {
+	case "esc":
+		a.theme = a.prevTheme
+		a.overlay = OverlayNone
+		return a, nil
+	case "enter":
+		if len(list) > 0 && a.themeCursor < len(list) {
+			a.theme = list[a.themeCursor]
+			a.cfg.Player.Theme = a.theme.Name
+			if a.opts.ConfigPath != "" {
+				_ = config.Save(a.opts.ConfigPath, a.cfg)
+			}
+			a.statusNotice = "theme applied: " + a.theme.Name
+		}
+		a.overlay = OverlayNone
+		return a, nil
+	case "/":
+		a.themeTyping = true
+		return a, nil
+	case "up", "k":
+		if !a.themeTyping || msg.String() == "up" {
+			if a.themeCursor > 0 {
+				a.themeCursor--
+				a.theme = list[a.themeCursor]
+			}
+			return a, nil
+		}
+	case "down", "j":
+		if !a.themeTyping || msg.String() == "down" {
+			if a.themeCursor < len(list)-1 {
+				a.themeCursor++
+				a.theme = list[a.themeCursor]
+			}
+			return a, nil
+		}
+	case "backspace":
+		if len(a.themeFilter) > 0 {
+			r := []rune(a.themeFilter)
+			a.themeFilter = string(r[:len(r)-1])
+			a.themeCursor = 0
+			if nl := a.filteredThemes(); len(nl) > 0 {
+				a.theme = nl[0]
+			}
+		}
+		return a, nil
+	}
+
+	if a.themeTyping && len(msg.Runes) > 0 {
+		a.themeFilter += string(msg.Runes)
+		a.themeCursor = 0
+		if nl := a.filteredThemes(); len(nl) > 0 {
+			a.theme = nl[0]
+		}
+	}
+	return a, nil
+}
+
+func (a *App) handleAddURLKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		a.overlay = OverlayNone
+		return a, nil
+	case "enter":
+		u := strings.TrimSpace(a.urlInput)
+		a.overlay = OverlayNone
+		if u == "" {
+			return a, nil
+		}
+		a.loading = true
+		a.statusNotice = "importing URL..."
+		return a, a.importURLCmd(u)
+	case "backspace":
+		if len(a.urlInput) > 0 {
+			r := []rune(a.urlInput)
+			a.urlInput = string(r[:len(r)-1])
+		}
+	default:
+		if len(msg.Runes) > 0 {
+			a.urlInput += string(msg.Runes)
+		}
+	}
+	return a, nil
+}
+
+func (a *App) startTrackAt(idx int) tea.Cmd {
+	return a.startTrackAtWithSeek(idx, -1)
+}
+
+func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
+	if idx < 0 || idx >= len(a.items) {
+		return nil
+	}
+	a.saveCurrentResumePos()
+	a.playingIdx = idx
+	a.loading = true
+	a.statusNotice = "loading stream..."
+	it := a.items[idx]
+	cmds := []tea.Cmd{a.resolveAndPlayCmd(it, forcedStartSec)}
+	if a.overlay == OverlayLyrics {
+		a.lyricsModal.SetTrack(it.ID, it.Title, it.Artist)
+		cmds = append(cmds, a.fetchChunksCmd(it.ID))
+	}
+	return tea.Batch(cmds...)
+}
+
+func (a *App) jumpToSearchResult(res sidecar.SearchResult) tea.Cmd {
+	a.overlay = OverlayNone
+	for i, it := range a.items {
+		if it.ID == res.MediaID {
+			a.cursor = i
+			return a.startTrackAtWithSeek(i, res.StartSec)
+		}
+	}
+	a.statusNotice = "track not in current library: " + truncate(res.Title, 28)
+	return nil
+}
+
+func (a *App) playNextTrack() tea.Cmd {
+	if len(a.items) == 0 {
+		return nil
+	}
+	// Honor Play-Next queue first.
+	for len(a.playNextIDs) > 0 {
+		nextID := a.playNextIDs[0]
+		a.playNextIDs = a.playNextIDs[1:]
+		for i, it := range a.items {
+			if it.ID == nextID {
+				return a.startTrackAt(i)
+			}
+		}
+	}
+
+	if a.repeat == "one" && a.playingIdx >= 0 {
+		return a.startTrackAt(a.playingIdx)
+	}
+	if a.shuffle && len(a.items) > 1 {
+		next := rand.IntN(len(a.items))
+		if next == a.playingIdx {
+			next = (next + 1) % len(a.items)
+		}
+		return a.startTrackAt(next)
+	}
+
+	next := a.playingIdx + 1
+	if next >= len(a.items) {
+		if a.repeat == "all" {
+			next = 0
+		} else {
+			a.syncMPRIS("Stopped")
+			return nil
+		}
+	}
+	return a.startTrackAt(next)
+}
+
+func (a *App) playPrevTrack() tea.Cmd {
+	if len(a.items) == 0 {
+		return nil
+	}
+	prev := a.playingIdx - 1
+	if prev < 0 {
+		prev = len(a.items) - 1
+	}
+	return a.startTrackAt(prev)
+}
+
+func (a *App) togglePlayPause() {
+	if a.opts.Player == nil {
+		return
+	}
+	st := a.opts.Player.Status()
+	if st.State == audio.StateMonitor {
+		a.opts.Player.Stop()
+		a.statusNotice = "monitor stopped"
+		return
+	}
+	a.opts.Player.TogglePause()
+	if a.opts.Player.Status().State == audio.StatePlaying {
+		a.syncMPRIS("Playing")
+	} else {
+		a.syncMPRIS("Paused")
+	}
+}
+
+func (a *App) toggleMonitor() {
+	if a.opts.Player == nil {
+		return
+	}
+	if a.opts.Player.Status().State == audio.StateMonitor {
+		a.opts.Player.Stop()
+		a.statusNotice = "system monitor stopped"
+		return
+	}
+	a.saveCurrentResumePos()
+	if err := a.opts.Player.StartSystemMonitor(); err != nil {
+		a.statusNotice = "monitor error: " + err.Error()
+	} else {
+		a.statusNotice = "system monitor (@DEFAULT_MONITOR@)"
+		a.syncMPRIS("Stopped")
+	}
+}
+
+func (a *App) seekRelative(deltaSec int) {
+	if a.opts.Player == nil {
+		return
+	}
+	st := a.opts.Player.Status()
+	if st.State != audio.StatePlaying && st.State != audio.StatePaused {
+		return
+	}
+	target := max(0, int(st.PositionSec)+deltaSec)
+	if err := a.opts.Player.Seek(target); err != nil {
+		a.statusNotice = "seek error: " + err.Error()
+	}
+}
+
+func (a *App) adjustSpeed(delta float64) {
+	if a.opts.Player == nil {
+		return
+	}
+	st := a.opts.Player.Status()
+	next := audio.ClampSpeed(st.Speed + delta)
+	if err := a.opts.Player.SetSpeed(next); err != nil {
+		a.statusNotice = "speed error: " + err.Error()
+		return
+	}
+	a.statusNotice = fmt.Sprintf("speed: %.2fx", next)
+}
+
+func (a *App) adjustVolume(delta float64) {
+	if a.opts.Player == nil {
+		return
+	}
+	st := a.opts.Player.Status()
+	a.opts.Player.SetVolume(st.Volume + delta)
+}
+
+func (a *App) maybeSaveResumePos() {
+	if time.Since(a.lastSaveAt) < 5*time.Second {
+		return
+	}
+	a.saveCurrentResumePos()
+}
+
+func (a *App) saveCurrentResumePos() {
+	if a.opts.Store == nil || a.opts.Player == nil || a.playingIdx < 0 || a.playingIdx >= len(a.items) {
+		return
+	}
+	st := a.opts.Player.Status()
+	if st.State != audio.StatePlaying && st.State != audio.StatePaused {
+		return
+	}
+	pos := int(st.PositionSec)
+	_ = a.opts.Store.UpdateLastPosition(context.Background(), a.items[a.playingIdx].ID, pos)
+	a.items[a.playingIdx].LastPositionSec = pos
+	a.lastSaveAt = time.Now()
+}
+
+func (a *App) syncMPRIS(status string) {
+	if a.opts.MPRIS == nil {
+		return
+	}
+	if a.playingIdx >= 0 && a.playingIdx < len(a.items) {
+		it := a.items[a.playingIdx]
+		a.opts.MPRIS.Update(status, it.ID, it.Title, it.Artist, it.DurationSec)
+	} else {
+		a.opts.MPRIS.Update(status, "", "Ciel", "", 0)
+	}
+}
+
+func (a *App) shutdown() {
+	a.saveCurrentResumePos()
+	if a.opts.Player != nil {
+		a.opts.Player.Stop()
+	}
+}
+
+// --- Rendering ---
+
+func (a *App) View() string {
+	w := max(48, a.width)
+	h := max(16, a.height)
+
+	// Fullscreen unobstructed visualizer mode.
+	if a.fullscreen {
+		return a.vis.Render(a.frame, w, h, a.theme)
+	}
+
+	innerW := w - 4 // Outer frame (2) + horizontal padding (2)
+	innerH := h - 2 // Outer frame top/bottom (2)
+
+	borderStyle := lipgloss.NewStyle().Foreground(a.theme.Border)
+	hairline := borderStyle.Render(strings.Repeat("─", innerW))
+
+	header := a.renderHeader(innerW)
+	footer := a.renderFooter(innerW)
+
+	// Visualizer height: clean unobstructed strip.
+	visH := max(5, min(9, innerH/3))
+	visBlock := a.vis.Render(a.frame, innerW, visH, a.theme)
+
+	// Remaining height for body (header=3 lines, 3 hairlines=3, footer=1).
+	bodyH := max(4, innerH-3-visH-3-1)
+
+	var body string
+	switch a.overlay {
+	case OverlayThemes:
+		body = a.renderThemePicker(innerW, bodyH)
+	case OverlayAddURL:
+		body = a.renderAddURL(innerW, bodyH)
+	case OverlaySearch:
+		body = a.searchModal.View(innerW, bodyH, a.modalPalette())
+	case OverlayLyrics:
+		posSec := 0
+		if a.opts.Player != nil {
+			posSec = int(a.opts.Player.Status().PositionSec)
+		}
+		body = a.lyricsModal.View(innerW, bodyH, posSec, a.modalPalette())
+	default:
+		if a.layout == LayoutCockpit && innerW >= 72 {
+			body = a.renderCockpitBody(innerW, bodyH)
+		} else {
+			body = a.renderQueue(innerW, bodyH)
+		}
+	}
+
+	content := strings.Join([]string{
+		header,
+		hairline,
+		visBlock,
+		hairline,
+		body,
+		hairline,
+		footer,
+	}, "\n")
+
+	frameStyle := lipgloss.NewStyle().
+		Border(lipgloss.NormalBorder()).
+		BorderForeground(a.theme.Border).
+		Padding(0, 1).
+		Width(w - 2).
+		Height(h - 2)
+
+	return frameStyle.Render(content)
+}
+
+func (a *App) renderHeader(w int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	st := audio.Status{Speed: 1.0, Volume: 1.0}
+	if a.opts.Player != nil {
+		st = a.opts.Player.Status()
+	}
+
+	modeLabel := "compact"
+	if a.layout == LayoutCockpit {
+		modeLabel = "cockpit"
+	}
+	rightTop := muted.Render(fmt.Sprintf("%s · %s · %s", a.vis.Mode, modeLabel, a.theme.Name))
+	line1 := joinLR(accent.Render("C I E L"), rightTop, w)
+
+	var trackText string
+	var dur int
+	switch {
+	case st.State == audio.StateMonitor:
+		trackText = accent.Render("● SYSTEM MONITOR") + muted.Render("  @DEFAULT_MONITOR@")
+	case a.playingIdx >= 0 && a.playingIdx < len(a.items):
+		it := a.items[a.playingIdx]
+		dur = it.DurationSec
+		badge := muted.Render("[" + strings.ToUpper(it.SourceType) + "] ")
+		label := it.Title
+		if it.Artist != "" {
+			label = it.Artist + " - " + it.Title
+		}
+		trackText = badge + fg.Render(truncate(label, max(12, w-26)))
+	default:
+		trackText = muted.Render("♪ No track loaded  (press R to scan local, u to add YouTube/RSS)")
+	}
+
+	stateTag := muted.Render("■ Stopped")
+	switch st.State {
+	case audio.StatePlaying:
+		stateTag = accent.Render("▶ Playing")
+	case audio.StatePaused:
+		stateTag = muted.Render("⏸ Paused")
+	case audio.StateMonitor:
+		stateTag = accent.Render("◎ Live")
+	}
+	line2 := joinLR(trackText, stateTag, w)
+
+	posSec := int(st.PositionSec)
+	timeStr := fmt.Sprintf("%s / %s", formatMMSS(posSec), formatMMSS(dur))
+	metaStr := fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed)
+	if a.shuffle {
+		metaStr += "  SHF"
+	}
+	if a.repeat != "off" {
+		metaStr += "  RPT:" + strings.ToUpper(a.repeat)
+	}
+
+	barW := max(8, w-len(timeStr)-len(metaStr)-2)
+	ratio := 0.0
+	if dur > 0 {
+		ratio = min(1.0, float64(posSec)/float64(dur))
+	}
+	filled := int(ratio * float64(barW))
+	bar := accent.Render(strings.Repeat("━", filled)) +
+		muted.Render(strings.Repeat("─", max(0, barW-filled)))
+
+	line3 := muted.Render(timeStr) + " " + bar + muted.Render(metaStr)
+	return strings.Join([]string{line1, line2, line3}, "\n")
+}
+
+func (a *App) renderCockpitBody(w, h int) string {
+	leftW := max(26, w/3)
+	rightW := w - leftW - 3 // 3 cols for " │ "
+
+	leftLines := strings.Split(a.renderSidePanels(leftW, h), "\n")
+	rightLines := strings.Split(a.renderQueue(rightW, h), "\n")
+	sep := lipgloss.NewStyle().Foreground(a.theme.Border).Render(" │ ")
+
+	var out strings.Builder
+	for i := 0; i < h; i++ {
+		if i > 0 {
+			out.WriteByte('\n')
+		}
+		l := ""
+		if i < len(leftLines) {
+			l = leftLines[i]
+		}
+		r := ""
+		if i < len(rightLines) {
+			r = rightLines[i]
+		}
+		out.WriteString(padRight(l, leftW) + sep + r)
+	}
+	return out.String()
+}
+
+func (a *App) renderSidePanels(w, h int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	border := lipgloss.NewStyle().Foreground(a.theme.Border)
+
+	musicTotal, musicIdx, spokenTotal, spokenIdx := 0, 0, 0, 0
+	for _, it := range a.items {
+		if it.MediaKind == "spoken" {
+			spokenTotal++
+			if it.IndexedAt.Valid && it.IndexedAt.String != "" {
+				spokenIdx++
+			}
+		} else {
+			musicTotal++
+			if it.IndexedAt.Valid && it.IndexedAt.String != "" {
+				musicIdx++
+			}
+		}
+	}
+
+	workerLine := "Sidecar: offline"
+	if a.sidecarOnline {
+		mode := "bm25"
+		if a.ollamaOnline {
+			mode = "ollama"
+		}
+		if a.activeStage != "" {
+			workerLine = fmt.Sprintf("Sidecar: %s (%s · q:%d)", a.activeStage, mode, a.pendingJobs)
+		} else {
+			workerLine = fmt.Sprintf("Sidecar: online (%s · q:%d)", mode, a.pendingJobs)
+		}
+	}
+
+	barW := max(8, w-14)
+	lines := []string{
+		accent.Render("RAG / INGEST"),
+		fmt.Sprintf("%s %s %d/%d", muted.Render("Music "), miniBar(musicIdx, musicTotal, barW, a.theme), musicIdx, musicTotal),
+		fmt.Sprintf("%s %s %d/%d", muted.Render("Spoken"), miniBar(spokenIdx, spokenTotal, barW, a.theme), spokenIdx, spokenTotal),
+		muted.Render(truncate(workerLine, w)),
+		border.Render(strings.Repeat("─", w)),
+		accent.Render("TELEMETRY"),
+		fg.Render("Router: ") + muted.Render("standby (Phase 3)"),
+		fg.Render("Engine: ") + muted.Render("ffmpeg s16le 44.1kHz"),
+	}
+	if a.opts.Player != nil {
+		st := a.opts.Player.Status()
+		lines = append(lines, fmt.Sprintf("%s %s %d%%",
+			muted.Render("Buffer"),
+			miniBar(int(st.BufferFill*100), 100, barW, a.theme),
+			int(st.BufferFill*100),
+		))
+	}
+
+	for len(lines) < h {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines[:h], "\n")
+}
+
+func (a *App) renderQueue(w, h int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	if len(a.items) == 0 {
+		lines := make([]string, h)
+		lines[0] = muted.Render("Library is empty.")
+		if h > 2 {
+			lines[2] = fg.Render("  R") + muted.Render("  Scan local music_dirs from config.toml")
+		}
+		if h > 3 {
+			lines[3] = fg.Render("  u") + muted.Render("  Import a YouTube playlist/video or RSS podcast URL")
+		}
+		if h > 4 {
+			lines[4] = fg.Render("  m") + muted.Render("  Toggle System Audio Monitor (cava mode)")
+		}
+		return strings.Join(lines, "\n")
+	}
+
+	// Keep cursor in viewport.
+	if a.cursor < a.scroll {
+		a.scroll = a.cursor
+	}
+	if a.cursor >= a.scroll+h {
+		a.scroll = a.cursor - h + 1
+	}
+
+	lines := make([]string, 0, h)
+	for row := 0; row < h; row++ {
+		idx := a.scroll + row
+		if idx >= len(a.items) {
+			lines = append(lines, "")
+			continue
+		}
+		it := a.items[idx]
+		prefix := "  "
+		if idx == a.playingIdx {
+			prefix = "▶ "
+		} else if idx == a.cursor {
+			prefix = "> "
+		}
+
+		ragBadge := "[---]"
+		if it.IndexedAt.Valid && it.IndexedAt.String != "" {
+			ragBadge = "[RAG]"
+		}
+		src := strings.ToUpper(it.SourceType)
+		if len(src) > 3 {
+			src = src[:3]
+		}
+		dur := formatMMSS(it.DurationSec)
+		rightMeta := fmt.Sprintf(" %s %s %s", src, ragBadge, dur)
+
+		title := it.Title
+		if it.Artist != "" {
+			title = it.Artist + " — " + it.Title
+		}
+		avail := max(8, w-len(prefix)-len(rightMeta)-4)
+		left := fmt.Sprintf("%s%02d %s", prefix, idx+1, truncate(title, avail))
+
+		if idx == a.cursor {
+			lines = append(lines, joinLR(accent.Render(left), muted.Render(rightMeta), w))
+		} else if idx == a.playingIdx {
+			lines = append(lines, joinLR(fg.Bold(true).Render(left), muted.Render(rightMeta), w))
+		} else {
+			lines = append(lines, joinLR(fg.Render(left), muted.Render(rightMeta), w))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (a *App) renderThemePicker(w, h int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	list := a.filteredThemes()
+	header := fmt.Sprintf("Themes %d/%d", min(a.themeCursor+1, len(list)), len(list))
+	if a.themeFilter != "" || a.themeTyping {
+		header += "   / " + a.themeFilter + "█"
+	}
+
+	lines := []string{muted.Render(header)}
+	visRows := max(1, h-1)
+	start := 0
+	if a.themeCursor >= visRows {
+		start = a.themeCursor - visRows + 1
+	}
+
+	for i := 0; i < visRows; i++ {
+		idx := start + i
+		if idx >= len(list) {
+			lines = append(lines, "")
+			continue
+		}
+		name := list[idx].Name
+		if name == "default" {
+			name = "default - terminal colors"
+		}
+		if idx == a.themeCursor {
+			lines = append(lines, accent.Render("> "+truncate(name, w-2)))
+		} else {
+			lines = append(lines, fg.Render("  "+truncate(name, w-2)))
+		}
+	}
+	return strings.Join(lines[:h], "\n")
+}
+
+func (a *App) renderAddURL(w, h int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	lines := make([]string, h)
+	lines[0] = accent.Render("Import YouTube Playlist / Video or RSS Podcast Feed")
+	if h > 2 {
+		lines[2] = fg.Render("> " + truncate(a.urlInput, max(10, w-4)) + "█")
+	}
+	if h > 4 {
+		lines[4] = muted.Render("Enter: import into SQLite library   Esc: cancel")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (a *App) renderFooter(w int) string {
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent)
+
+	var hints string
+	switch a.overlay {
+	case OverlayThemes:
+		hints = "↑↓ preview · Enter apply · / filter · Esc cancel"
+	case OverlayAddURL:
+		hints = "Enter import · Esc cancel"
+	case OverlaySearch:
+		hints = "Enter search/play · Tab filter · ↑↓ select · Esc close"
+	case OverlayLyrics:
+		hints = "↑↓ scroll · f follow · l/Esc close"
+	default:
+		hints = "↵ play · ␣ pause · / search · l lyrics · i ingest · v/V vis · m mon · p mode · t theme · q quit"
+	}
+
+	if a.statusNotice != "" {
+		return joinLR(muted.Render(truncate(hints, max(12, w-len(a.statusNotice)-2))), accent.Render(a.statusNotice), w)
+	}
+	return muted.Render(truncate(hints, w))
+}
+
+func (a *App) modalPalette() modals.Palette {
+	return modals.Palette{
+		Fg:      a.theme.Fg,
+		Muted:   a.theme.Muted,
+		Border:  a.theme.Border,
+		Accent:  a.theme.Accent,
+		Accent2: a.theme.Accent2,
+		Peak:    a.theme.Peak,
+	}
+}
+
+// --- Helpers ---
+
+func formatMMSS(sec int) string {
+	if sec < 0 {
+		sec = 0
+	}
+	return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
+}
+
+func truncate(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	if maxRunes == 1 {
+		return "…"
+	}
+	return string(r[:maxRunes-1]) + "…"
+}
+
+func joinLR(left, right string, width int) string {
+	lw := lipgloss.Width(left)
+	rw := lipgloss.Width(right)
+	gap := width - lw - rw
+	if gap < 1 {
+		return left + " " + right
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+func padRight(s string, width int) string {
+	w := lipgloss.Width(s)
+	if w >= width {
+		return s
+	}
+	return s + strings.Repeat(" ", width-w)
+}
+
+func miniBar(val, total, w int, t Theme) string {
+	filled := 0
+	if total > 0 && val > 0 {
+		filled = min(w, val*w/total)
+	}
+	return lipgloss.NewStyle().Foreground(t.Accent).Render(strings.Repeat("█", filled)) +
+		lipgloss.NewStyle().Foreground(t.Border).Render(strings.Repeat("░", max(0, w-filled)))
+}

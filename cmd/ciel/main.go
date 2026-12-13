@@ -2,14 +2,31 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
+	"strings"
+	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 	"github.com/momarinho/ciel/internal/db"
+	"github.com/momarinho/ciel/internal/mpris"
+	"github.com/momarinho/ciel/internal/provider"
+	"github.com/momarinho/ciel/internal/sidecar"
+	"github.com/momarinho/ciel/internal/tui"
 )
 
 func main() {
+	monitorFlag := flag.Bool("monitor", false, "start in system audio monitor mode (cava-style)")
+	fullscreenFlag := flag.Bool("fullscreen", false, "start in fullscreen visualizer mode")
+	visFlag := flag.String("vis", "arc-en-ciel", "visualizer mode (arc-en-ciel, bebop, hyperspace, drivers-high, scope)")
+	themeFlag := flag.String("theme", "", "override theme name")
+	scanFlag := flag.Bool("scan", false, "scan configured local music_dirs on startup")
+	addFlag := flag.String("add", "", "import a YouTube playlist/video or RSS podcast URL on startup")
+	flag.Parse()
+
 	cfgPath, err := config.ConfigPath()
 	if err != nil {
 		log.Fatalf("resolve config path: %v", err)
@@ -17,6 +34,9 @@ func main() {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		log.Fatalf("load config: %v", err)
+	}
+	if *themeFlag != "" {
+		cfg.Player.Theme = *themeFlag
 	}
 
 	dbPath, err := config.DBPath()
@@ -29,11 +49,105 @@ func main() {
 	}
 	defer store.Close()
 
-	items, err := store.ListMediaItems(context.Background())
-	if err != nil {
-		log.Fatalf("list media: %v", err)
+	localProv := provider.NewLocalProvider()
+	ytProv := provider.NewYouTubeProvider(cfg.YouTube.CookiesFrom)
+	rssProv := provider.NewRSSProvider()
+	resolver := provider.NewResolver(ytProv)
+
+	ctx := context.Background()
+	if *scanFlag {
+		if items, err := localProv.ScanDirs(ctx, cfg.Player.MusicDirs); err == nil {
+			for _, it := range items {
+				_ = store.UpsertMediaItem(ctx, it)
+			}
+		}
+	}
+	if u := strings.TrimSpace(*addFlag); u != "" {
+		var imported []db.MediaItem
+		if strings.Contains(strings.ToLower(u), "youtu") {
+			imported, err = ytProv.FetchURL(ctx, u)
+		} else {
+			imported, err = rssProv.FetchFeed(ctx, u)
+		}
+		if err != nil {
+			log.Printf("import %s: %v", u, err)
+		} else {
+			for _, it := range imported {
+				_ = store.UpsertMediaItem(ctx, it)
+			}
+		}
 	}
 
-	fmt.Printf("ciel ready | config=%s | db=%s | theme=%s | tracks=%d\n",
-		cfgPath, dbPath, cfg.Player.Theme, len(items))
+	events := make(chan tea.Msg, 32)
+	emit := func(msg tea.Msg) {
+		select {
+		case events <- msg:
+		default:
+		}
+	}
+
+	player, err := audio.NewPlayer(func() { emit(tui.TrackEndedMsg{}) })
+	if err != nil {
+		log.Fatalf("init audio player: %v", err)
+	}
+	defer player.Stop()
+
+	// MPRIS is best-effort; skip silently if D-Bus session bus is absent.
+	mprisSrv, _ := mpris.Start(func(a mpris.Action) {
+		emit(tui.MPRISMsg{Action: a})
+	})
+	defer mprisSrv.Close()
+
+	var sidecarAPI tui.SidecarAPI
+	if cfg.Sidecar.Enabled {
+		sup := sidecar.NewSupervisor(cfg.Sidecar.Host, cfg.Sidecar.Port, "")
+		defer sup.Stop()
+		sidecarAPI = sup.Client
+
+		sidecarCtx, sidecarCancel := context.WithCancel(context.Background())
+		defer sidecarCancel()
+
+		go func() {
+			if err := sup.Start(sidecarCtx); err != nil {
+				emit(tui.SidecarHealthMsg{Err: err})
+				return
+			}
+			hCtx, hCancel := context.WithTimeout(sidecarCtx, 2*time.Second)
+			h, hErr := sup.Client.Health(hCtx)
+			hCancel()
+			emit(tui.SidecarHealthMsg{Health: h, Err: hErr})
+
+			for sidecarCtx.Err() == nil {
+				_ = sup.Client.StreamEvents(sidecarCtx, func(ev sidecar.IngestEvent) {
+					emit(tui.IngestEventMsg{Event: ev})
+				})
+				select {
+				case <-sidecarCtx.Done():
+					return
+				case <-time.After(1 * time.Second):
+				}
+			}
+		}()
+	}
+
+	app := tui.NewApp(tui.Options{
+		ConfigPath:      cfgPath,
+		Config:          cfg,
+		Store:           store,
+		Player:          player,
+		Resolver:        resolver,
+		Local:           localProv,
+		RSS:             rssProv,
+		MPRIS:           mprisSrv,
+		Sidecar:         sidecarAPI,
+		Events:          events,
+		StartMonitor:    *monitorFlag,
+		StartFullscreen: *fullscreenFlag,
+		StartVis:        tui.ParseVisMode(*visFlag),
+	})
+
+	p := tea.NewProgram(app, tea.WithAltScreen())
+	if _, err := p.Run(); err != nil {
+		fmt.Printf("ciel error: %v\n", err)
+	}
 }

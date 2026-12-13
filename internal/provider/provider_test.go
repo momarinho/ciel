@@ -1,0 +1,107 @@
+package provider
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLocalProviderScan(t *testing.T) {
+	dir := t.TempDir()
+	files := []string{
+		"L'Arc~en~Ciel - HONEY.flac",
+		"standalone_track.mp3",
+		"notes.txt", // should be ignored
+	}
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("stub"), 0o644); err != nil {
+			t.Fatalf("write stub %s: %v", f, err)
+		}
+	}
+
+	lp := &LocalProvider{ProbeMetadata: false}
+	items, err := lp.ScanDirs(context.Background(), []string{dir})
+	if err != nil {
+		t.Fatalf("ScanDirs: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected 2 audio items, got %d", len(items))
+	}
+
+	var foundHoney bool
+	for _, it := range items {
+		if it.Title == "HONEY" && it.Artist == "L'Arc~en~Ciel" && strings.HasPrefix(it.ID, "loc_") {
+			foundHoney = true
+		}
+	}
+	if !foundHoney {
+		t.Fatalf("expected parsed artist/title for HONEY, got %+v", items)
+	}
+}
+
+func TestParseYTDLPPlaylistAndCache(t *testing.T) {
+	raw := `{
+		"title": "Coding Mix",
+		"channel": "Tech Channel",
+		"entries": [
+			{"id": "abc123", "title": "Driver's High", "uploader": "L'Arc~en~Ciel", "duration": 250},
+			{"id": "del999", "title": "[Deleted video]", "duration": 0},
+			{"id": "pod456", "title": "Postgres Internals Deep Dive", "channel": "Systems Talk", "duration": 3600}
+		]
+	}`
+
+	items, err := parseYTDLPJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("parseYTDLPJSON: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected 2 valid items (skipping deleted), got %d", len(items))
+	}
+	if items[0].ID != "yt_abc123" || items[0].MediaKind != "music" {
+		t.Fatalf("unexpected first item: %+v", items[0])
+	}
+	if items[1].ID != "yt_pod456" || items[1].MediaKind != "spoken" {
+		t.Fatalf("expected long video to be classified as spoken, got %+v", items[1])
+	}
+
+	yt := NewYouTubeProvider("firefox")
+	yt.setCached("https://www.youtube.com/watch?v=abc123", "https://cdn.example/audio.m4a")
+	got, err := yt.ResolveStream(context.Background(), "https://www.youtube.com/watch?v=abc123")
+	if err != nil || got != "https://cdn.example/audio.m4a" {
+		t.Fatalf("expected cached stream URL, got %q (err=%v)", got, err)
+	}
+}
+
+func TestParseRSSAndDurations(t *testing.T) {
+	const sampleRSS = `<?xml version="1.0" encoding="UTF-8"?>
+	<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+	  <channel>
+	    <title>Systems Engineering Cast</title>
+	    <item>
+	      <title>SQLite WAL &amp; Concurrency</title>
+	      <itunes:duration>01:02:10</itunes:duration>
+	      <enclosure url="https://cdn.example/ep1.mp3" type="audio/mpeg" />
+	    </item>
+	    <item>
+	      <title>No Audio Item</title>
+	    </item>
+	  </channel>
+	</rss>`
+
+	items, err := ParseRSS(strings.NewReader(sampleRSS))
+	if err != nil {
+		t.Fatalf("ParseRSS: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected 1 audio episode, got %d", len(items))
+	}
+	if items[0].DurationSec != 3730 || items[0].MediaKind != "spoken" || items[0].Artist != "Systems Engineering Cast" {
+		t.Fatalf("unexpected rss item: %+v", items[0])
+	}
+
+	if parseRSSDuration("45:10") != 2710 || parseRSSDuration("180") != 180 {
+		t.Fatalf("duration parser mismatch")
+	}
+}
