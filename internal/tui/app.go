@@ -596,6 +596,9 @@ func (a *App) fetchRadioTracksCmd(st provider.RadioStation, loadPlaylist bool) t
 }
 
 func (a *App) saveRadioStationCmd(st provider.RadioStation) tea.Cmd {
+	if !st.IsLive && st.TrackCount > 0 {
+		return a.saveRadioPlaylistCmd(st)
+	}
 	item := provider.StationToMediaItem(st)
 	return func() tea.Msg {
 		if a.opts.Store != nil {
@@ -606,6 +609,72 @@ func (a *App) saveRadioStationCmd(st provider.RadioStation) tea.Cmd {
 			return libraryLoadedMsg{items: items, notice: "saved radio: " + truncate(item.Title, 24), err: err}
 		}
 		return libraryLoadedMsg{items: append(append([]db.MediaItem(nil), a.library...), item), notice: "saved radio: " + truncate(item.Title, 24)}
+	}
+}
+
+// saveRadioPlaylistCmd fetches every track from a playlist-style radio station
+// and stores them in SQLite as a persistent playlist (visible from 'p').
+func (a *App) saveRadioPlaylistCmd(st provider.RadioStation) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Store == nil {
+			return libraryLoadedMsg{err: fmt.Errorf("save playlist: database unavailable")}
+		}
+		if a.opts.Radio == nil {
+			return libraryLoadedMsg{err: fmt.Errorf("save playlist: radio provider unavailable")}
+		}
+
+		fetchCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		tracks, err := a.opts.Radio.FetchCustomServerTracks(fetchCtx, st.ServerURL, st.ID, st.Name, st.TracksURL)
+		cancel()
+		if err != nil {
+			return libraryLoadedMsg{err: fmt.Errorf("save playlist: %w", err)}
+		}
+		if len(tracks) == 0 {
+			return libraryLoadedMsg{err: fmt.Errorf("save playlist: no tracks found")}
+		}
+
+		name := strings.TrimSpace(st.Name)
+		if name == "" {
+			name = "Radio Playlist"
+		}
+		ctx := context.Background()
+		items := make([]db.MediaItem, 0, len(tracks))
+		for _, tr := range tracks {
+			item := provider.StationToMediaItem(tr)
+			if err := a.opts.Store.UpsertMediaItem(ctx, item); err != nil {
+				return libraryLoadedMsg{err: err}
+			}
+			items = append(items, item)
+		}
+
+		plID := provider.DeterministicID("pl", "radio:"+st.ServerURL+":"+st.ID)
+		pls, err := a.opts.Store.ListPlaylists(ctx)
+		if err != nil {
+			return libraryLoadedMsg{err: err}
+		}
+		targetID := plID
+		found := false
+		for _, pl := range pls {
+			if pl.ID == plID || pl.Name == name {
+				targetID = pl.ID
+				found = true
+				break
+			}
+		}
+		if !found {
+			if err := a.opts.Store.CreatePlaylist(ctx, plID, name); err != nil {
+				return libraryLoadedMsg{err: err}
+			}
+		}
+		for _, item := range items {
+			if err := a.opts.Store.AddToPlaylist(ctx, targetID, item.ID); err != nil {
+				return libraryLoadedMsg{err: err}
+			}
+		}
+
+		lib, err := a.opts.Store.ListMediaItems(ctx)
+		notice := fmt.Sprintf("saved playlist: %s (%d)", truncate(name, 24), len(items))
+		return libraryLoadedMsg{items: lib, notice: notice, err: err}
 	}
 }
 

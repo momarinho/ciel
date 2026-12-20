@@ -149,7 +149,7 @@ Control a running Ciel instance over Unix socket IPC (`$XDG_RUNTIME_DIR/ciel.soc
 - **Telemetry (`d`):** `r` to refresh, `↑`/`↓` to scroll, `d`/`Esc` to close.
 - **Theme Picker (`t`):** `↑`/`↓` for live preview, `/` to filter, `Enter` to save to `config.toml`, `Esc` to revert.
 - **Visualizer Config (`c`):** `↑`/`↓` select field, `←`/`→` (or `h`/`l`/`Space`) live-adjust style/orientation/width/spacing/Monstercat/gravity/sensitivity, `Enter` save, `Esc` revert.
-- **Radio Browser (`g`):** `↑`/`↓` navigate categories/stations/tracks, `/` search (categories) or live filter (stations/tracks), `Enter` load playlist or play live stream, `o` peek playlist tracks, `s` save to library, `Esc` go back/close.
+- **Radio Browser (`g`):** `↑`/`↓` navigate categories/stations/tracks, `/` search (categories) or live filter (stations/tracks), `Enter` load playlist or play live stream, `o` peek playlist tracks, `s` save to library (or save a playlist station's tracks to Saved Playlists, accessible with `p`), `Esc` go back/close.
 - **Equalizer (`e`):** `←`/`→` select band, `↑`/`↓` adjust `±1 dB`, `p`/`Tab` cycle presets, `Space` toggle on/off, `r` reset flat, `Enter` save to `config.toml`, `Esc` revert.
 - **Playlists (`p`):** `Enter` open, `a` add selected/playing track, `n` new playlist, `i` import local `.m3u`/`.m3u8`/`.pls`, `w` export active list to `.m3u`, `d`/`x` delete, `Esc` close.
 

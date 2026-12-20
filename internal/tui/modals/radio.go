@@ -288,7 +288,7 @@ func (m *RadioModal) handleStationsKey(msg tea.KeyMsg) RadioAction {
 		}
 	case "s":
 		if !m.Filtering {
-			if st, ok := m.ActiveStation(); ok && st.StreamURL != "" {
+			if st, ok := m.ActiveStation(); ok && (st.StreamURL != "" || (!st.IsLive && st.TrackCount > 0)) {
 				return RadioActionSave
 			}
 			return RadioActionNone

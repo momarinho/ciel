@@ -164,6 +164,9 @@ func TestRadioModalCategoriesStationsAndBack(t *testing.T) {
 	rm.SetStations("Custom", []provider.RadioStation{
 		{ID: "lofi", Name: "Lofi", ServerURL: "https://example.com", TrackCount: 120, IsLive: false},
 	}, nil)
+	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}); act != RadioActionSave {
+		t.Fatalf("expected RadioActionSave on 's' for playlist station, got %v", act)
+	}
 	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}}); act != RadioActionOpenTracks {
 		t.Fatalf("expected RadioActionOpenTracks on 'o', got %v", act)
 	}

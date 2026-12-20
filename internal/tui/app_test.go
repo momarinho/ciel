@@ -2,6 +2,9 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -410,6 +413,127 @@ func TestRadioOverlayPlaySeekAndRAGGuard(t *testing.T) {
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
 	if !app.shuffle || !strings.Contains(app.statusNotice, "shuffle: ON") {
 		t.Fatalf("expected shuffle ON notice, shuffle=%v notice=%q", app.shuffle, app.statusNotice)
+	}
+}
+
+func TestSaveRadioPlaylistStationPersistsTracks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/lofi/tracks":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tracks": []map[string]any{
+					{"id": "t1", "title": "Midnight Tape", "artist": "Beatmaker", "url": "/audio/1.mp3"},
+					{"id": "t2", "title": "Rain Loop", "artist": "Auroson", "url": "/audio/2.mp3"},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	store, err := db.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	app := NewApp(Options{
+		Config: config.Default(),
+		Store:  store,
+		Radio:  provider.NewRadioProvider([]string{srv.URL}),
+	})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	playlistStation := provider.RadioStation{
+		ID:          "lofi",
+		Name:        "Lofi",
+		StreamURL:   "https://radio.example.com/lofi/stream",
+		TracksURL:   srv.URL + "/lofi/tracks",
+		TrackCount:  2,
+		ServerURL:   srv.URL,
+		Description: "Lofi 24/7",
+	}
+	app.Update(radioStationsMsg{heading: "Custom", stations: []provider.RadioStation{playlistStation}})
+
+	// 's' on a playlist station saves every track as a persistent playlist.
+	_, saveCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if saveCmd == nil {
+		t.Fatalf("expected save playlist command")
+	}
+	app.Update(saveCmd())
+
+	ctx := context.Background()
+	pls, err := store.ListPlaylists(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pls) != 1 || pls[0].Name != "Lofi" || pls[0].ItemCount != 2 {
+		t.Fatalf("expected persistent Lofi playlist with 2 tracks, got %+v err=%v", pls, err)
+	}
+	plItems, err := store.ListPlaylistItems(ctx, pls[0].ID)
+	if err != nil || len(plItems) != 2 || plItems[0].Title != "Midnight Tape" || plItems[1].Title != "Rain Loop" {
+		t.Fatalf("expected playlist tracks in order, got %+v err=%v", plItems, err)
+	}
+	if !strings.Contains(app.statusNotice, "saved playlist: Lofi (2)") {
+		t.Fatalf("expected saved playlist notice, got %q", app.statusNotice)
+	}
+	lib, err := store.ListMediaItems(ctx)
+	if err != nil || len(lib) != 2 {
+		t.Fatalf("expected tracks in library without the station placeholder, got %+v err=%v", lib, err)
+	}
+
+	// Saving the same playlist station again must not duplicate the playlist.
+	_, saveCmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if saveCmd == nil {
+		t.Fatalf("expected save playlist command on repeat")
+	}
+	app.Update(saveCmd())
+	pls, err = store.ListPlaylists(ctx)
+	if err != nil || len(pls) != 1 || pls[0].ItemCount != 2 {
+		t.Fatalf("expected repeat save to keep one playlist with 2 tracks, got %+v err=%v", pls, err)
+	}
+
+	// Live stations still save as a single radio item.
+	liveStation := provider.RadioStation{
+		ID:        "live_lofi",
+		Name:      "Chill Lofi 24/7",
+		StreamURL: "https://stream.example.com/live.mp3",
+		IsLive:    true,
+	}
+	app.Update(radioStationsMsg{heading: "Lofi", stations: []provider.RadioStation{liveStation}})
+	_, saveCmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if saveCmd == nil {
+		t.Fatalf("expected save radio command for live station")
+	}
+	app.Update(saveCmd())
+	pls, err = store.ListPlaylists(ctx)
+	if err != nil || len(pls) != 1 {
+		t.Fatalf("expected live station save to keep playlists unchanged, got %+v err=%v", pls, err)
+	}
+	lib, err = store.ListMediaItems(ctx)
+	if err != nil || len(lib) != 3 {
+		t.Fatalf("expected live station saved as single library item, got %+v err=%v", lib, err)
+	}
+
+	// Individual playlist tracks still save as a single library item.
+	app.Update(radioTracksMsg{
+		heading: "Lofi",
+		tracks: []provider.RadioStation{
+			{ID: "rad_single", Name: "Single Track", Artist: "Someone", StreamURL: "https://example.com/single.mp3"},
+		},
+	})
+	_, saveCmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if saveCmd == nil {
+		t.Fatalf("expected save radio command for individual track")
+	}
+	app.Update(saveCmd())
+	pls, err = store.ListPlaylists(ctx)
+	if err != nil || len(pls) != 1 {
+		t.Fatalf("expected track save to keep playlists unchanged, got %+v err=%v", pls, err)
+	}
+	lib, err = store.ListMediaItems(ctx)
+	if err != nil || len(lib) != 4 {
+		t.Fatalf("expected single track saved to library, got %+v err=%v", lib, err)
 	}
 }
 
