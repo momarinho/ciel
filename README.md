@@ -1,6 +1,6 @@
 # Ciel
 
-A local-first terminal audio player and Applied AI knowledge workstation unifying local music, YouTube playlists/tech talks, and RSS podcasts in a single 60 FPS TUI.
+A local-first terminal audio player and Applied AI knowledge workstation unifying local music, YouTube playlists/tech talks, RSS podcasts, online radio, and self-hosted media servers in a single 60 FPS TUI — inspired by [cliamp](https://github.com/bjarneo/cliamp).
 
 ## Architecture
 
@@ -35,7 +35,9 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 - **10-Band Real-Time Equalizer (`e`) & Gapless Playback:** Pure-Go biquad EQ bank with 7 presets (`flat`, `lofi-warm`, `bass-boost`, `vocal`, `rock`, `electronic`, `late-night`) plus gapless next-track pre-buffering.
 - **Radio Browser, Playlists & Favorites (`g`, `P`, `F`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`P`), Favorites (`F`), and `Recent` history tabs.
 - **Built-in + External Themes (`t`, `T`):** 23 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
-- **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`f`), Mute (`M`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
+- **Auto System-Audio Monitor (`auto_monitor = true`):** Opens right into live PC audio (`● PC AUDIO`) so the visualizer reacts to system output when idle or paused, switching seamlessly to track audio on play.
+- **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`f`), visible Fisher-Yates shuffle (`z`), Mute (`M`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
+- **Source Tabs & Playlists (`Tab`, `P`, `F`):** Dedicated `All`, `Local`, `YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`, and `Music` tabs (configurable via `default_tab`).
 - **Compact & Cockpit Layouts (`p`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
 - **Hybrid RAG Search (`/`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
 - **Live Synced Lyrics & Transcripts (`l`):** Auto-follows playback position across timestamped chunks.
@@ -73,6 +75,15 @@ Second-screen system audio visualizer (`cava` mode):
 ./bin/ciel --monitor --fullscreen --vis hyperspace
 ```
 
+### Arch Linux Package (`makepkg`)
+
+```bash
+cd packaging
+makepkg -si
+```
+
+Installs `/usr/bin/ciel`, the optional sidecar under `/usr/share/ciel/sidecar`, `ciel.desktop`, and the scalable pixel-art icon (`ciel.svg`). Run `makepkg -si` again inside `packaging/` to update.
+
 ## CLI Flags
 
 | Flag | Default | Description |
@@ -99,11 +110,11 @@ Second-screen system audio visualizer (`cava` mode):
 | `[` / `]` | Playback speed -0.25x / +0.25x (`0.5x`–`2.0x`) |
 | `-` / `+` / `M` | Volume -5% / +5% / Toggle mute |
 | `e` / `S` | 10-band Equalizer (`p` presets) / Sleep timer (`15m`–`60m` / `off`) |
-| `z` / `r` | Toggle shuffle / Cycle repeat (`off` → `all` → `one`) |
+| `z` / `r` | Toggle visible Fisher-Yates shuffle / Cycle repeat (`off` → `all` → `one`) |
 | `A` / `F` / `x` | Queue Play-Next / Toggle Favorite (`♥`) / Remove track |
 | `P` / `f` / `?` | Saved Playlists (`.m3u`/`.pls` import & export) / Live queue filter / Shortcuts help |
 | `v` / `V` / `c` | Cycle visualizer / Toggle fullscreen visualizer / Per-mode live `[visualizer]` config |
-| `g` / `Tab` | Open Radio Browser (`/` filter, `Enter` load/play) / Cycle source tabs (`All` · `Local` · `YouTube` · `Podcasts` · `Radio` · `Favorites` · `Recent`) |
+| `g` / `Tab` | Open Radio Browser (`/` filter, `Enter` load/play) / Cycle source tabs (`All` · `Local` · `YouTube` · `Podcasts` · `Radio` · `Favorites` · `Recent` · `Music`) |
 | `m` | Toggle PipeWire/PulseAudio system monitor |
 | `p` | Toggle Compact / Cockpit layout |
 | `t` / `T` | Live-preview Theme Picker / Cycle theme |
@@ -155,6 +166,8 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
   fps = 60
   volume = 1.0
   mouse = true
+  auto_monitor = true
+  default_tab = "all" # all | music | local | youtube | podcasts | radio | favorites | recent
 
 [audio]
   crossfade_sec = 0 # 0 = gapless only, 1..5 = equal-power crossfade seconds
@@ -265,6 +278,7 @@ cd sidecar && uv run pytest -v -s evals/
 
 ## Content & Third-Party Notice
 
+- **Inspiration:** Ciel is an independent implementation written from scratch, inspired by [cliamp](https://github.com/bjarneo/cliamp) for its terminal player UX and customization spirit.
 - Ciel **does not bundle, host, or redistribute** audio files, playlists, lyrics, or transcripts.
 - Default open integrations: **Radio Browser API** (community directory of public internet radio streams) and **LRCLIB** (community synced lyrics API for local display).
 - All YouTube (`yt-dlp`), RSS, `.m3u`/`.m3u8`/`.pls`, direct stream URLs, local files, and optional `[radio].custom_servers` entries are supplied solely by the user, who is responsible for respecting applicable copyrights and platform terms of service.
