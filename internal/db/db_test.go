@@ -51,4 +51,12 @@ func TestStoreLifecycle(t *testing.T) {
 	if err != nil || jobID <= 0 {
 		t.Fatalf("EnqueueIngestion failed: id=%d err=%v", jobID, err)
 	}
+
+	if err := store.DeleteMediaItem(ctx, item.ID); err != nil {
+		t.Fatalf("DeleteMediaItem failed: %v", err)
+	}
+	items, err = store.ListMediaItems(ctx)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("expected 0 items after delete, got %d (err=%v)", len(items), err)
+	}
 }

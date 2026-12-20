@@ -96,6 +96,26 @@ type PlayerConfig struct {
 	Repeat    string   `toml:"repeat"` // off | one | all
 	Theme     string   `toml:"theme"`
 	FPS       int      `toml:"fps"`
+	Volume    float64  `toml:"volume"` // 0.0..1.0
+	Mouse     bool     `toml:"mouse"`
+}
+
+func (p *PlayerConfig) Normalize() {
+	switch strings.ToLower(strings.TrimSpace(p.Repeat)) {
+	case "off", "one", "all":
+		p.Repeat = strings.ToLower(strings.TrimSpace(p.Repeat))
+	default:
+		p.Repeat = "off"
+	}
+	if p.FPS < 15 || p.FPS > 120 {
+		p.FPS = 60
+	}
+	if p.Volume < 0 {
+		p.Volume = 0
+	}
+	if p.Volume > 1 {
+		p.Volume = 1
+	}
 }
 
 type YouTubeConfig struct {
@@ -420,6 +440,8 @@ func Default() Config {
 			Repeat:    "off",
 			Theme:     "ciel-dark",
 			FPS:       60,
+			Volume:    1.0,
+			Mouse:     true,
 		},
 		Visualizer: DefaultVisualizer(),
 		Radio: RadioConfig{
@@ -460,6 +482,14 @@ func ConfigPath() (string, error) {
 	return filepath.Join(dir, "ciel", "config.toml"), nil
 }
 
+func ThemesDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "ciel", "themes"), nil
+}
+
 func DBPath() (string, error) {
 	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
 		return filepath.Join(xdg, "ciel", "library.db"), nil
@@ -485,6 +515,7 @@ func Load(path string) (Config, error) {
 	if _, err := toml.DecodeFile(path, &cfg); err != nil {
 		return cfg, err
 	}
+	cfg.Player.Normalize()
 	cfg.Visualizer.Normalize()
 	cfg.expandPaths()
 	return cfg, nil

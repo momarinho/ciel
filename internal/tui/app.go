@@ -75,6 +75,7 @@ type Options struct {
 	MPRIS      *mpris.Server
 	Sidecar    SidecarAPI
 	Events     chan tea.Msg
+	ThemesDir  string
 
 	StartMonitor    bool
 	StartFullscreen bool
@@ -83,6 +84,11 @@ type Options struct {
 
 type TrackEndedMsg struct{}
 type MPRISMsg struct{ Action mpris.Action }
+type MPRISSeekMsg struct{ DeltaSec int }
+type MPRISSetPosMsg struct{ PosSec int }
+type MPRISSetVolumeMsg struct{ Volume float64 }
+type MPRISSetShuffleMsg struct{ Shuffle bool }
+type MPRISSetLoopMsg struct{ Repeat string }
 type IngestEventMsg struct{ Event sidecar.IngestEvent }
 type SidecarHealthMsg struct {
 	Health sidecar.HealthResponse
@@ -163,6 +169,7 @@ var sourceTabs = []sourceTabDef{
 type App struct {
 	opts      Options
 	cfg       config.Config
+	themes    []Theme
 	theme     Theme
 	prevTheme Theme
 
@@ -193,6 +200,9 @@ type App struct {
 	playNextIDs        []string
 	shuffle            bool
 	repeat             string // off | all | one
+	muted              bool
+	preMuteVol         float64
+	sleepEndAt         time.Time
 	statusNotice       string
 	lastSaveAt         time.Time
 
@@ -228,9 +238,13 @@ func NewApp(opts Options) *App {
 	if fps < 15 || fps > 120 {
 		fps = 60
 	}
-	theme := ThemeByName(opts.Config.Player.Theme)
+	themes := LoadThemeList(opts.ThemesDir)
+	theme := findTheme(themes, opts.Config.Player.Theme)
 	visCfg := opts.Config.Visualizer
 	visCfg.Normalize()
+	if opts.Player != nil {
+		opts.Player.SetVolume(opts.Config.Player.Volume)
+	}
 	vis := NewVisualizer(opts.StartVis)
 	vis.SetCavaConfig(visCfg)
 	analyzer := audio.NewAnalyzer()
@@ -249,6 +263,7 @@ func NewApp(opts Options) *App {
 	return &App{
 		opts:        opts,
 		cfg:         opts.Config,
+		themes:      themes,
 		theme:       theme,
 		prevTheme:   theme,
 		fullscreen:  opts.StartFullscreen,
@@ -261,9 +276,10 @@ func NewApp(opts Options) *App {
 		playingIdx:  -1,
 		shuffle:     opts.Config.Player.Shuffle,
 		repeat:      opts.Config.Player.Repeat,
+		preMuteVol:  max(0.05, opts.Config.Player.Volume),
 		width:       100,
 		height:      30,
-		themeCursor:    ThemeIndex(theme.Name),
+		themeCursor:    findThemeIndex(themes, theme.Name),
 		searchModal:    modals.NewSearchModal(),
 		lyricsModal:    modals.NewLyricsModal(),
 		copilotModal:   modals.NewCopilotModal(),
@@ -657,6 +673,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			a.maybeSaveResumePos()
 		}
+		a.checkSleepTimer()
 		return a, a.tickCmd()
 
 	case libraryLoadedMsg:
@@ -738,6 +755,58 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, tea.Quit
 		}
 		return a, tea.Batch(cmds...)
+
+	case MPRISSeekMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		a.seekRelative(msg.DeltaSec)
+		return a, tea.Batch(cmds...)
+
+	case MPRISSetPosMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		a.seekAbsolute(msg.PosSec)
+		return a, tea.Batch(cmds...)
+
+	case MPRISSetVolumeMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		if a.opts.Player != nil {
+			a.muted = msg.Volume == 0
+			a.opts.Player.SetVolume(msg.Volume)
+			a.cfg.Player.Volume = msg.Volume
+			a.syncMPRISCurrent()
+		}
+		return a, tea.Batch(cmds...)
+
+	case MPRISSetShuffleMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		a.shuffle = msg.Shuffle
+		a.cfg.Player.Shuffle = a.shuffle
+		a.syncMPRISCurrent()
+		return a, tea.Batch(cmds...)
+
+	case MPRISSetLoopMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		a.repeat = msg.Repeat
+		a.cfg.Player.Repeat = a.repeat
+		a.syncMPRISCurrent()
+		return a, tea.Batch(cmds...)
+
+	case tea.MouseMsg:
+		return a.handleMouse(msg)
 
 	case SidecarHealthMsg:
 		var cmds []tea.Cmd
@@ -930,7 +999,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "t":
 			a.openThemePicker()
 		case "T":
-			a.theme = NextTheme(a.theme.Name)
+			a.theme = nextThemeInList(a.themes, a.theme.Name)
+			a.cfg.Player.Theme = a.theme.Name
+			a.persistPlayerState()
 		case " ":
 			a.togglePlayPause()
 		case "q":
@@ -1035,8 +1106,16 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "t":
 		a.openThemePicker()
 	case "T":
-		a.theme = NextTheme(a.theme.Name)
+		a.theme = nextThemeInList(a.themes, a.theme.Name)
+		a.cfg.Player.Theme = a.theme.Name
+		a.persistPlayerState()
 		a.statusNotice = "theme: " + a.theme.Name
+	case "M":
+		a.toggleMute()
+	case "S":
+		a.cycleSleepTimer()
+	case "x", "delete":
+		return a, a.removeSelectedItem()
 	case "esc":
 		if a.queueFilter != "" {
 			a.queueFilter = ""
@@ -1054,6 +1133,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.cycleSourceTab(-1)
 	case "z":
 		a.shuffle = !a.shuffle
+		a.cfg.Player.Shuffle = a.shuffle
+		a.persistPlayerState()
+		a.syncMPRISCurrent()
 		if a.shuffle {
 			a.statusNotice = "shuffle: ON"
 		} else {
@@ -1068,6 +1150,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		default:
 			a.repeat = "off"
 		}
+		a.cfg.Player.Repeat = a.repeat
+		a.persistPlayerState()
+		a.syncMPRISCurrent()
 		a.statusNotice = "repeat: " + a.repeat
 	case "A":
 		if vis := a.visibleItemIndices(); len(vis) > 0 && a.cursor < len(vis) {
@@ -1127,7 +1212,7 @@ func (a *App) openThemePicker() {
 	a.prevTheme = a.theme
 	a.themeFilter = ""
 	a.themeTyping = false
-	a.themeCursor = ThemeIndex(a.theme.Name)
+	a.themeCursor = findThemeIndex(a.themes, a.theme.Name)
 	a.overlay = OverlayThemes
 }
 
@@ -1551,11 +1636,11 @@ func (a *App) handleVisConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (a *App) filteredThemes() []Theme {
 	if a.themeFilter == "" {
-		return Themes
+		return a.themes
 	}
 	q := strings.ToLower(a.themeFilter)
 	var out []Theme
-	for _, t := range Themes {
+	for _, t := range a.themes {
 		if strings.Contains(strings.ToLower(t.Name), q) {
 			out = append(out, t)
 		}
@@ -1824,6 +1909,14 @@ func (a *App) seekRelative(deltaSec int) {
 	if a.opts.Player == nil {
 		return
 	}
+	st := a.opts.Player.Status()
+	a.seekAbsolute(max(0, int(st.PositionSec)+deltaSec))
+}
+
+func (a *App) seekAbsolute(targetSec int) {
+	if a.opts.Player == nil {
+		return
+	}
 	if a.playingItem != nil && provider.IsLiveRadioItem(*a.playingItem) {
 		a.statusNotice = "cannot seek live radio"
 		return
@@ -1832,9 +1925,16 @@ func (a *App) seekRelative(deltaSec int) {
 	if st.State != audio.StatePlaying && st.State != audio.StatePaused {
 		return
 	}
-	target := max(0, int(st.PositionSec)+deltaSec)
-	if err := a.opts.Player.Seek(target); err != nil {
+	if targetSec < 0 {
+		targetSec = 0
+	}
+	if err := a.opts.Player.Seek(targetSec); err != nil {
 		a.statusNotice = "seek error: " + err.Error()
+		return
+	}
+	if a.opts.MPRIS != nil {
+		a.opts.MPRIS.UpdatePosition(targetSec)
+		a.opts.MPRIS.EmitSeeked(targetSec)
 	}
 }
 
@@ -1856,7 +1956,209 @@ func (a *App) adjustVolume(delta float64) {
 		return
 	}
 	st := a.opts.Player.Status()
-	a.opts.Player.SetVolume(st.Volume + delta)
+	next := clampFloat(round2(st.Volume+delta), 0, 1)
+	a.opts.Player.SetVolume(next)
+	a.muted = next == 0
+	if next > 0 {
+		a.preMuteVol = next
+	}
+	a.cfg.Player.Volume = next
+	a.persistPlayerState()
+	a.syncMPRISCurrent()
+	a.statusNotice = fmt.Sprintf("volume: %d%%", int(next*100+0.5))
+}
+
+func (a *App) toggleMute() {
+	if a.opts.Player == nil {
+		return
+	}
+	st := a.opts.Player.Status()
+	if !a.muted && st.Volume > 0 {
+		a.preMuteVol = st.Volume
+		a.muted = true
+		a.opts.Player.SetVolume(0)
+		a.statusNotice = "muted"
+	} else {
+		restore := a.preMuteVol
+		if restore <= 0 {
+			restore = 1.0
+		}
+		a.muted = false
+		a.opts.Player.SetVolume(restore)
+		a.cfg.Player.Volume = restore
+		a.persistPlayerState()
+		a.statusNotice = fmt.Sprintf("unmuted (%d%%)", int(restore*100+0.5))
+	}
+	a.syncMPRISCurrent()
+}
+
+func (a *App) cycleSleepTimer() {
+	if a.sleepEndAt.IsZero() {
+		a.sleepEndAt = time.Now().Add(15 * time.Minute)
+		a.statusNotice = "sleep timer: 15m"
+		return
+	}
+	rem := time.Until(a.sleepEndAt)
+	switch {
+	case rem <= 16*time.Minute:
+		a.sleepEndAt = time.Now().Add(30 * time.Minute)
+		a.statusNotice = "sleep timer: 30m"
+	case rem <= 31*time.Minute:
+		a.sleepEndAt = time.Now().Add(45 * time.Minute)
+		a.statusNotice = "sleep timer: 45m"
+	case rem <= 46*time.Minute:
+		a.sleepEndAt = time.Now().Add(60 * time.Minute)
+		a.statusNotice = "sleep timer: 60m"
+	default:
+		a.sleepEndAt = time.Time{}
+		a.statusNotice = "sleep timer: off"
+	}
+}
+
+func (a *App) checkSleepTimer() {
+	if a.sleepEndAt.IsZero() || time.Now().Before(a.sleepEndAt) {
+		return
+	}
+	a.sleepEndAt = time.Time{}
+	if a.opts.Player != nil {
+		st := a.opts.Player.Status()
+		if st.State == audio.StatePlaying {
+			a.opts.Player.TogglePause()
+			a.syncMPRIS("Paused")
+		} else if st.State == audio.StateMonitor {
+			a.opts.Player.Stop()
+			a.syncMPRIS("Stopped")
+		}
+	}
+	a.statusNotice = "sleep timer expired — paused"
+}
+
+func (a *App) removeSelectedItem() tea.Cmd {
+	vis := a.visibleItemIndices()
+	if len(vis) == 0 || a.cursor < 0 || a.cursor >= len(vis) {
+		return nil
+	}
+	realIdx := vis[a.cursor]
+	target := a.items[realIdx]
+
+	// If viewing a temporary custom playlist, remove only from the active playlist.
+	if a.customPlaylistName != "" {
+		a.items = append(a.items[:realIdx], a.items[realIdx+1:]...)
+		a.syncPlayingIdx()
+		if a.cursor >= len(a.visibleItemIndices()) {
+			a.cursor = max(0, len(a.visibleItemIndices())-1)
+		}
+		a.statusNotice = "removed: " + truncate(target.Title, 26)
+		return nil
+	}
+
+	// Remove from library + current tab view and delete from SQLite if backed by DB.
+	for i, it := range a.library {
+		if it.ID == target.ID {
+			a.library = append(a.library[:i], a.library[i+1:]...)
+			break
+		}
+	}
+	a.applySourceTab()
+	if a.cursor >= len(a.visibleItemIndices()) {
+		a.cursor = max(0, len(a.visibleItemIndices())-1)
+	}
+	a.statusNotice = "deleted: " + truncate(target.Title, 26)
+
+	if a.opts.Store != nil {
+		id := target.ID
+		return func() tea.Msg {
+			_ = a.opts.Store.DeleteMediaItem(context.Background(), id)
+			return nil
+		}
+	}
+	return nil
+}
+
+func (a *App) persistPlayerState() {
+	if a.opts.ConfigPath == "" {
+		return
+	}
+	if a.opts.Player != nil && !a.muted {
+		a.cfg.Player.Volume = a.opts.Player.Status().Volume
+	}
+	a.cfg.Player.Shuffle = a.shuffle
+	a.cfg.Player.Repeat = a.repeat
+	a.cfg.Player.Theme = a.theme.Name
+	_ = config.Save(a.opts.ConfigPath, a.cfg)
+}
+
+func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if a.fullscreen || a.overlay != OverlayNone {
+		return a, nil
+	}
+	vis := a.visibleItemIndices()
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		if a.cursor > 0 {
+			a.cursor--
+		}
+		return a, nil
+	case tea.MouseButtonWheelDown:
+		if a.cursor < len(vis)-1 {
+			a.cursor++
+		}
+		return a, nil
+	case tea.MouseButtonLeft:
+		if msg.Action != tea.MouseActionPress {
+			return a, nil
+		}
+		w := max(48, a.width)
+		h := max(16, a.height)
+		innerW := w - 4
+		innerH := h - 2
+		visH := max(5, min(9, innerH/3))
+
+		// Row 3 is header line 3 (progress bar).
+		if msg.Y == 3 && a.playingItem != nil && a.playingItem.DurationSec > 0 && !provider.IsLiveRadioItem(*a.playingItem) {
+			st := audio.Status{Speed: 1.0, Volume: 1.0}
+			if a.opts.Player != nil {
+				st = a.opts.Player.Status()
+			}
+			timeStr := fmt.Sprintf("%s / %s", formatMMSS(int(st.PositionSec)), formatMMSS(a.playingItem.DurationSec))
+			metaStr := fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed)
+			if a.muted {
+				metaStr += "  MUTE"
+			}
+			if a.shuffle {
+				metaStr += "  SHF"
+			}
+			if a.repeat != "off" {
+				metaStr += "  RPT:" + strings.ToUpper(a.repeat)
+			}
+			if !a.sleepEndAt.IsZero() {
+				metaStr += "  SLP"
+			}
+			barStart := 2 + len(timeStr) + 1
+			barW := max(8, innerW-len(timeStr)-len(metaStr)-2)
+			if msg.X >= barStart && msg.X < barStart+barW {
+				ratio := float64(msg.X-barStart) / float64(max(1, barW-1))
+				a.seekAbsolute(int(ratio * float64(a.playingItem.DurationSec)))
+				return a, nil
+			}
+		}
+
+		// Track rows start after border(1) + header(3) + hairline(1) + visH + hairline(1) + tabLine(1) [+ filterLine].
+		listStartY := 7 + visH
+		if a.queueFiltering || a.queueFilter != "" {
+			listStartY++
+		}
+		if msg.Y >= listStartY && msg.Y < h-2 {
+			clickedVPos := a.scroll + (msg.Y - listStartY)
+			if clickedVPos >= 0 && clickedVPos < len(vis) {
+				if clickedVPos == a.cursor {
+					return a, a.startTrackAt(vis[clickedVPos])
+				}
+				a.cursor = clickedVPos
+			}
+		}
+	}
+	return a, nil
 }
 
 func (a *App) maybeSaveResumePos() {
@@ -1864,6 +2166,12 @@ func (a *App) maybeSaveResumePos() {
 		return
 	}
 	a.saveCurrentResumePos()
+	if a.opts.MPRIS != nil && a.opts.Player != nil {
+		st := a.opts.Player.Status()
+		if st.State == audio.StatePlaying || st.State == audio.StatePaused {
+			a.opts.MPRIS.UpdatePosition(int(st.PositionSec))
+		}
+	}
 }
 
 func (a *App) saveCurrentResumePos() {
@@ -1880,19 +2188,43 @@ func (a *App) saveCurrentResumePos() {
 	a.lastSaveAt = time.Now()
 }
 
+func (a *App) syncMPRISCurrent() {
+	if a.opts.MPRIS == nil {
+		return
+	}
+	status := "Stopped"
+	if a.opts.Player != nil {
+		switch a.opts.Player.Status().State {
+		case audio.StatePlaying:
+			status = "Playing"
+		case audio.StatePaused:
+			status = "Paused"
+		}
+	}
+	a.syncMPRIS(status)
+}
+
 func (a *App) syncMPRIS(status string) {
 	if a.opts.MPRIS == nil {
 		return
 	}
-	if a.playingIdx >= 0 && a.playingIdx < len(a.items) {
-		it := a.items[a.playingIdx]
-		a.opts.MPRIS.Update(status, it.ID, it.Title, it.Artist, it.DurationSec)
+	posSec := 0
+	vol := a.cfg.Player.Volume
+	if a.opts.Player != nil {
+		st := a.opts.Player.Status()
+		posSec = int(st.PositionSec)
+		vol = st.Volume
+	}
+	if a.playingItem != nil {
+		it := *a.playingItem
+		a.opts.MPRIS.UpdateFull(status, it.ID, it.Title, it.Artist, "", it.DurationSec, posSec, vol, a.shuffle, a.repeat)
 	} else {
-		a.opts.MPRIS.Update(status, "", "Ciel", "", 0)
+		a.opts.MPRIS.UpdateFull(status, "", "Ciel", "", "", 0, 0, vol, a.shuffle, a.repeat)
 	}
 }
 
 func (a *App) shutdown() {
+	a.persistPlayerState()
 	a.saveCurrentResumePos()
 	if a.opts.Player != nil {
 		a.opts.Player.Stop()
@@ -2031,11 +2363,18 @@ func (a *App) renderHeader(w int) string {
 	}
 	timeStr := fmt.Sprintf("%s / %s", formatMMSS(posSec), durStr)
 	metaStr := fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed)
+	if a.muted {
+		metaStr += "  MUTE"
+	}
 	if a.shuffle {
 		metaStr += "  SHF"
 	}
 	if a.repeat != "off" {
 		metaStr += "  RPT:" + strings.ToUpper(a.repeat)
+	}
+	if !a.sleepEndAt.IsZero() {
+		mins := max(1, int(time.Until(a.sleepEndAt).Minutes()+0.5))
+		metaStr += fmt.Sprintf("  SLP:%dm", mins)
 	}
 
 	barW := max(8, w-len(timeStr)-len(metaStr)-2)
@@ -2048,11 +2387,18 @@ func (a *App) renderHeader(w int) string {
 		muted.Render(strings.Repeat("─", max(0, barW-filled)))
 
 	metaStyled := muted.Render(fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed))
+	if a.muted {
+		metaStyled += lipgloss.NewStyle().Foreground(a.theme.Peak).Render("  MUTE")
+	}
 	if a.shuffle {
 		metaStyled += accent.Render("  SHF")
 	}
 	if a.repeat != "off" {
 		metaStyled += accent.Render("  RPT:" + strings.ToUpper(a.repeat))
+	}
+	if !a.sleepEndAt.IsZero() {
+		mins := max(1, int(time.Until(a.sleepEndAt).Minutes()+0.5))
+		metaStyled += accent.Render(fmt.Sprintf("  SLP:%dm", mins))
 	}
 	line3 := muted.Render(timeStr) + " " + bar + metaStyled
 	return strings.Join([]string{line1, line2, line3}, "\n")
@@ -2420,10 +2766,10 @@ func (a *App) renderHelp(w, h int) string {
 		"",
 		accent.Render("Playback"),
 		fg.Render("  Enter play   Space pause/resume   n/N next/prev   ←/→ seek ±10s"),
-		fg.Render("  z shuffle    r repeat (off/all/one)   -/+ volume   [/] speed"),
+		fg.Render("  z shuffle    r repeat   -/+ vol   M mute   [/] speed   S sleep"),
 		"",
 		accent.Render("Playlists & Radio"),
-		fg.Render("  Tab/S-Tab source tabs   f filter list   A play next   Esc back"),
+		fg.Render("  Tab/S-Tab tabs   f filter   A play next   x remove   Esc back"),
 		fg.Render("  g radio browser (/ filter, Enter load/play, o peek, s save)"),
 		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)   R scan local dirs"),
 		"",

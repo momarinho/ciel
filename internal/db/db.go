@@ -131,6 +131,11 @@ func (s *Store) UpdateLastPosition(ctx context.Context, mediaID string, posSec i
 	return err
 }
 
+func (s *Store) DeleteMediaItem(ctx context.Context, mediaID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM media_items WHERE id = ?`, mediaID)
+	return err
+}
+
 func (s *Store) EnqueueIngestion(ctx context.Context, mediaID string) (int64, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := s.db.ExecContext(ctx,

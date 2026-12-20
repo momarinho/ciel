@@ -106,6 +106,13 @@ func main() {
 	mprisSrv, _ := mpris.Start(func(a mpris.Action) {
 		emit(tui.MPRISMsg{Action: a})
 	})
+	if mprisSrv != nil {
+		mprisSrv.SetSeekHandler(func(deltaSec int) { emit(tui.MPRISSeekMsg{DeltaSec: deltaSec}) })
+		mprisSrv.SetPositionHandler(func(posSec int) { emit(tui.MPRISSetPosMsg{PosSec: posSec}) })
+		mprisSrv.SetVolumeHandler(func(vol float64) { emit(tui.MPRISSetVolumeMsg{Volume: vol}) })
+		mprisSrv.SetShuffleHandler(func(on bool) { emit(tui.MPRISSetShuffleMsg{Shuffle: on}) })
+		mprisSrv.SetLoopHandler(func(repeat string) { emit(tui.MPRISSetLoopMsg{Repeat: repeat}) })
+	}
 	defer mprisSrv.Close()
 
 	var sidecarAPI tui.SidecarAPI
@@ -145,6 +152,8 @@ func main() {
 		startVisName = *visFlag
 	}
 
+	themesDir, _ := config.ThemesDir()
+
 	app := tui.NewApp(tui.Options{
 		ConfigPath:      cfgPath,
 		Config:          cfg,
@@ -157,12 +166,17 @@ func main() {
 		MPRIS:           mprisSrv,
 		Sidecar:         sidecarAPI,
 		Events:          events,
+		ThemesDir:       themesDir,
 		StartMonitor:    *monitorFlag,
 		StartFullscreen: *fullscreenFlag,
 		StartVis:        tui.ParseVisMode(startVisName),
 	})
 
-	p := tea.NewProgram(app, tea.WithAltScreen())
+	progOpts := []tea.ProgramOption{tea.WithAltScreen()}
+	if cfg.Player.Mouse {
+		progOpts = append(progOpts, tea.WithMouseCellMotion())
+	}
+	p := tea.NewProgram(app, progOpts...)
 	if _, err := p.Run(); err != nil {
 		fmt.Printf("ciel error: %v\n", err)
 	}

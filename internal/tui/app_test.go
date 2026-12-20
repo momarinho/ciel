@@ -2,8 +2,11 @@ package tui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/momarinho/ciel/internal/audio"
@@ -504,5 +507,87 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 			t.Fatalf("mode %s: expected overlay field %q, got:\n%s", tc.mode, tc.want, out)
 		}
 		app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	}
+}
+
+func TestBlock1MuteSleepRemovePersistAndExternalThemes(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.toml")
+	themesDir := filepath.Join(dir, "themes")
+	if err := os.MkdirAll(themesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	customTheme := `
+name = "omarchy-custom"
+accent = "#ff79c6"
+`
+	if err := os.WriteFile(filepath.Join(themesDir, "omarchy.toml"), []byte(customTheme), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Invalid TOML file must be ignored safely.
+	_ = os.WriteFile(filepath.Join(themesDir, "broken.toml"), []byte("[[[invalid"), 0o644)
+
+	mp := newMockPlayer()
+	cfg := config.Default()
+	cfg.Player.Theme = "omarchy-custom"
+	app := NewApp(Options{
+		ConfigPath: cfgPath,
+		Config:     cfg,
+		Player:     mp,
+		ThemesDir:  themesDir,
+	})
+	if app.theme.Name != "omarchy-custom" || len(app.themes) != len(Themes)+1 {
+		t.Fatalf("expected external theme loaded, active=%q total=%d", app.theme.Name, len(app.themes))
+	}
+
+	app.Update(libraryLoadedMsg{
+		items: []db.MediaItem{
+			{ID: "t1", SourceType: "local", SourceURI: "/tmp/a.mp3", MediaKind: "music", Title: "One", DurationSec: 120},
+			{ID: "t2", SourceType: "local", SourceURI: "/tmp/b.mp3", MediaKind: "music", Title: "Two", DurationSec: 120},
+		},
+	})
+
+	// Mute / Unmute ('M') restores previous volume.
+	mp.status.Volume = 0.75
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'M'}})
+	if !app.muted || mp.status.Volume != 0 {
+		t.Fatalf("expected muted at 0, muted=%v vol=%.2f", app.muted, mp.status.Volume)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'M'}})
+	if app.muted || mp.status.Volume != 0.75 {
+		t.Fatalf("expected unmuted back to 0.75, muted=%v vol=%.2f", app.muted, mp.status.Volume)
+	}
+
+	// Sleep timer ('S') cycles and expires by pausing playback.
+	mp.status.State = audio.StatePlaying
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	if app.sleepEndAt.IsZero() || !strings.Contains(app.statusNotice, "15m") {
+		t.Fatalf("expected 15m sleep timer, end=%v notice=%q", app.sleepEndAt, app.statusNotice)
+	}
+	app.sleepEndAt = time.Now().Add(-time.Second)
+	app.checkSleepTimer()
+	if mp.status.State != audio.StatePaused || !app.sleepEndAt.IsZero() {
+		t.Fatalf("expected sleep timer expiry to pause playback, state=%v", mp.status.State)
+	}
+
+	// Shuffle + Repeat persist to config.toml.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	loaded, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("reload config: %v", err)
+	}
+	if !loaded.Player.Shuffle || loaded.Player.Repeat != "all" || loaded.Player.Theme != "omarchy-custom" {
+		t.Fatalf("expected persisted state, got %+v", loaded.Player)
+	}
+
+	// Mouse wheel moves cursor; 'x' removes selected track.
+	app.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown})
+	if app.cursor != 1 {
+		t.Fatalf("expected wheel down to move cursor to 1, got %d", app.cursor)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	if len(app.items) != 1 || app.items[0].ID != "t1" {
+		t.Fatalf("expected t2 removed leaving t1, got %+v", app.items)
 	}
 }
