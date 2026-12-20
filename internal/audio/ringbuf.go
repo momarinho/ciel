@@ -108,21 +108,25 @@ func (r *RingBuffer) FillRatio() float64 {
 	return float64(r.count) / float64(len(r.buf))
 }
 
-// SampleTap stores the latest mono PCM samples in [-1, 1] for non-blocking FFT reads.
+// SampleTap stores the latest stereo PCM samples in [-1, 1] for non-blocking FFT reads.
 type SampleTap struct {
-	mu      sync.Mutex
-	samples []float64
-	pos     int
+	mu    sync.Mutex
+	left  []float64
+	right []float64
+	pos   int
 }
 
 func NewSampleTap(size int) *SampleTap {
 	if size <= 0 {
 		size = 2048
 	}
-	return &SampleTap{samples: make([]float64, size)}
+	return &SampleTap{
+		left:  make([]float64, size),
+		right: make([]float64, size),
+	}
 }
 
-// WritePCM downmixes s16le stereo bytes into normalized mono float64 samples.
+// WritePCM stores normalized stereo s16le samples in [-1, 1].
 func (t *SampleTap) WritePCM(pcm []byte) {
 	frames := len(pcm) / FrameBytes
 	if frames == 0 {
@@ -132,37 +136,57 @@ func (t *SampleTap) WritePCM(pcm []byte) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	n := len(t.samples)
+	n := len(t.left)
 	for i := 0; i < frames; i++ {
 		off := i * FrameBytes
 		left := int16(binary.LittleEndian.Uint16(pcm[off : off+2]))
 		right := int16(binary.LittleEndian.Uint16(pcm[off+2 : off+4]))
-		mono := (float64(left) + float64(right)) / (2.0 * 32768.0)
 
-		t.samples[t.pos] = mono
+		t.left[t.pos] = float64(left) / 32768.0
+		t.right[t.pos] = float64(right) / 32768.0
 		t.pos = (t.pos + 1) % n
 	}
 }
 
-// Snapshot copies the most recent samples in chronological order into dst.
+// Snapshot copies the most recent mono-downmixed samples in chronological order into dst.
 func (t *SampleTap) Snapshot(dst []float64) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	n := min(len(dst), len(t.samples))
-	start := (t.pos - n + len(t.samples)) % len(t.samples)
+	bufLen := len(t.left)
+	n := min(len(dst), bufLen)
+	start := (t.pos - n + bufLen) % bufLen
 
-	first := min(n, len(t.samples)-start)
-	copy(dst[:first], t.samples[start:start+first])
+	for i := 0; i < n; i++ {
+		idx := (start + i) % bufLen
+		dst[i] = (t.left[idx] + t.right[idx]) * 0.5
+	}
+	return n
+}
+
+// SnapshotStereo copies the most recent left and right channel samples in chronological order.
+func (t *SampleTap) SnapshotStereo(dstL, dstR []float64) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	bufLen := len(t.left)
+	n := min(min(len(dstL), len(dstR)), bufLen)
+	start := (t.pos - n + bufLen) % bufLen
+
+	first := min(n, bufLen-start)
+	copy(dstL[:first], t.left[start:start+first])
+	copy(dstR[:first], t.right[start:start+first])
 	if n > first {
-		copy(dst[first:n], t.samples[0:n-first])
+		copy(dstL[first:n], t.left[0:n-first])
+		copy(dstR[first:n], t.right[0:n-first])
 	}
 	return n
 }
 
 func (t *SampleTap) Clear() {
 	t.mu.Lock()
-	clear(t.samples)
+	clear(t.left)
+	clear(t.right)
 	t.pos = 0
 	t.mu.Unlock()
 }

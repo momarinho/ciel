@@ -10,10 +10,33 @@ import (
 )
 
 type Config struct {
-	Player  PlayerConfig  `toml:"player"`
-	YouTube YouTubeConfig `toml:"youtube"`
-	Sidecar SidecarConfig `toml:"sidecar"`
-	LLM     LLMConfig     `toml:"llm"`
+	Player     PlayerConfig     `toml:"player"`
+	Visualizer VisualizerConfig `toml:"visualizer"`
+	Radio      RadioConfig      `toml:"radio"`
+	YouTube    YouTubeConfig    `toml:"youtube"`
+	Sidecar    SidecarConfig    `toml:"sidecar"`
+	LLM        LLMConfig        `toml:"llm"`
+}
+
+type RadioConfig struct {
+	CustomServers []string `toml:"custom_servers"`
+}
+
+type VisualizerConfig struct {
+	Mode           string   `toml:"mode"`            // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope
+	BarStyle       string   `toml:"bar_style"`       // cava | led | block | dot
+	Bars           int      `toml:"bars"`            // 0 = auto
+	BarWidth       int      `toml:"bar_width"`       // 1..6
+	BarSpacing     int      `toml:"bar_spacing"`     // 0..4
+	Orientation    string   `toml:"orientation"`     // bottom | top | center | stereo-mirror
+	Reverse        bool     `toml:"reverse"`
+	Gradient       []string `toml:"gradient"`        // empty = interpolate active theme Low -> Mid -> High -> Peak
+	PeakHold       bool     `toml:"peak_hold"`
+	PeakChar       string   `toml:"peak_char"`
+	Monstercat     bool     `toml:"monstercat"`
+	Gravity        float64  `toml:"gravity"`
+	NoiseReduction float64  `toml:"noise_reduction"`
+	Sensitivity    float64  `toml:"sensitivity"`
 }
 
 type PlayerConfig struct {
@@ -55,6 +78,91 @@ type CloudLLMConfig struct {
 	ChatModel string `toml:"chat_model"`
 }
 
+func DefaultVisualizer() VisualizerConfig {
+	return VisualizerConfig{
+		Mode:           "arc-en-ciel",
+		BarStyle:       "cava",
+		Bars:           0,
+		BarWidth:       2,
+		BarSpacing:     1,
+		Orientation:    "bottom",
+		Reverse:        false,
+		Gradient:       []string{},
+		PeakHold:       true,
+		PeakChar:       "▔",
+		Monstercat:     true,
+		Gravity:        1.0,
+		NoiseReduction: 0.77,
+		Sensitivity:    1.0,
+	}
+}
+
+func (v *VisualizerConfig) Normalize() {
+	switch strings.ToLower(strings.TrimSpace(v.Mode)) {
+	case "arc-en-ciel", "bebop", "cava", "hyperspace", "drivers-high", "scope":
+		v.Mode = strings.ToLower(strings.TrimSpace(v.Mode))
+	default:
+		v.Mode = "arc-en-ciel"
+	}
+
+	switch strings.ToLower(strings.TrimSpace(v.BarStyle)) {
+	case "cava", "led", "block", "dot":
+		v.BarStyle = strings.ToLower(strings.TrimSpace(v.BarStyle))
+	default:
+		v.BarStyle = "cava"
+	}
+
+	switch strings.ToLower(strings.TrimSpace(v.Orientation)) {
+	case "bottom", "top", "center", "stereo-mirror":
+		v.Orientation = strings.ToLower(strings.TrimSpace(v.Orientation))
+	default:
+		v.Orientation = "bottom"
+	}
+
+	if v.Bars < 0 {
+		v.Bars = 0
+	}
+	if v.Bars > 256 {
+		v.Bars = 256
+	}
+	if v.BarWidth < 1 {
+		v.BarWidth = 1
+	}
+	if v.BarWidth > 6 {
+		v.BarWidth = 6
+	}
+	if v.BarSpacing < 0 {
+		v.BarSpacing = 0
+	}
+	if v.BarSpacing > 4 {
+		v.BarSpacing = 4
+	}
+	if strings.TrimSpace(v.PeakChar) == "" {
+		v.PeakChar = "▔"
+	}
+	if v.Gravity < 0.2 {
+		v.Gravity = 0.2
+	}
+	if v.Gravity > 3.0 {
+		v.Gravity = 3.0
+	}
+	if v.NoiseReduction < 0 {
+		v.NoiseReduction = 0
+	}
+	if v.NoiseReduction > 0.95 {
+		v.NoiseReduction = 0.95
+	}
+	if v.Sensitivity < 0.2 {
+		v.Sensitivity = 0.2
+	}
+	if v.Sensitivity > 3.0 {
+		v.Sensitivity = 3.0
+	}
+	if v.Gradient == nil {
+		v.Gradient = []string{}
+	}
+}
+
 func Default() Config {
 	return Config{
 		Player: PlayerConfig{
@@ -63,6 +171,10 @@ func Default() Config {
 			Repeat:    "off",
 			Theme:     "ciel-dark",
 			FPS:       60,
+		},
+		Visualizer: DefaultVisualizer(),
+		Radio: RadioConfig{
+			CustomServers: []string{},
 		},
 		YouTube: YouTubeConfig{
 			CookiesFrom: "",
@@ -124,6 +236,7 @@ func Load(path string) (Config, error) {
 	if _, err := toml.DecodeFile(path, &cfg); err != nil {
 		return cfg, err
 	}
+	cfg.Visualizer.Normalize()
 	cfg.expandPaths()
 	return cfg, nil
 }
