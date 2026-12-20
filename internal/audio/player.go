@@ -47,10 +47,19 @@ type Player struct {
 	otoPlayer  *oto.Player
 	ring       *RingBuffer
 	tap        *SampleTap
+	eq         *Equalizer
 	decoder    *Decoder
 	monitor    *Monitor
 	cancel     context.CancelFunc
 	onTrackEnd func()
+
+	// Gapless pre-buffered next track state.
+	preloadSource  string
+	preloadSpeed   float64
+	preloadRing    *RingBuffer
+	preloadDecoder *Decoder
+	preloadCtx     context.Context
+	preloadCancel  context.CancelFunc
 
 	state      State
 	source     string
@@ -75,6 +84,7 @@ func NewPlayer(onTrackEnd func()) (*Player, error) {
 	return &Player{
 		otoCtx:     otoCtx,
 		tap:        NewSampleTap(2048),
+		eq:         NewEqualizer(),
 		speed:      1.0,
 		volume:     1.0,
 		onTrackEnd: onTrackEnd,
@@ -83,6 +93,45 @@ func NewPlayer(onTrackEnd func()) (*Player, error) {
 
 func (p *Player) Tap() *SampleTap {
 	return p.tap
+}
+
+func (p *Player) SetEQ(enabled bool, bands [EQBandCount]float64) {
+	if p.eq != nil {
+		p.eq.Set(enabled, bands)
+	}
+}
+
+// Preload starts decoding the upcoming track into a bounded PCM buffer for gapless handoff.
+func (p *Player) Preload(source string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if source == "" || source == p.source || p.state == StateMonitor {
+		return nil
+	}
+	if p.preloadSource == source && p.preloadSpeed == p.speed && p.preloadRing != nil {
+		return nil
+	}
+
+	p.clearPreloadLocked()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	dec, err := StartDecoder(ctx, source, 0, p.speed)
+	if err != nil {
+		cancel()
+		return err
+	}
+	ring := NewRingBuffer(BytesPerSecond * 3 / 2)
+
+	p.preloadSource = source
+	p.preloadSpeed = p.speed
+	p.preloadRing = ring
+	p.preloadDecoder = dec
+	p.preloadCtx = ctx
+	p.preloadCancel = cancel
+
+	go pumpDecoder(dec, ring)
+	return nil
 }
 
 func (p *Player) Play(source string, startSec int) error {
@@ -217,22 +266,50 @@ func (p *Player) positionLocked() float64 {
 }
 
 func (p *Player) startLocked(source string, startSec int, speed float64) error {
-	p.stopLocked()
+	p.stopActiveLocked()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	dec, err := StartDecoder(ctx, source, startSec, speed)
-	if err != nil {
-		cancel()
-		return err
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+		dec    *Decoder
+		ring   *RingBuffer
+	)
+
+	// Reuse gapless pre-buffered decoder when it matches the requested track.
+	if startSec == 0 && p.preloadSource == source && p.preloadSpeed == speed && p.preloadRing != nil && p.preloadDecoder != nil {
+		ctx = p.preloadCtx
+		cancel = p.preloadCancel
+		dec = p.preloadDecoder
+		ring = p.preloadRing
+		p.preloadSource = ""
+		p.preloadSpeed = 0
+		p.preloadRing = nil
+		p.preloadDecoder = nil
+		p.preloadCtx = nil
+		p.preloadCancel = nil
+	} else {
+		p.clearPreloadLocked()
+		var err error
+		ctx, cancel = context.WithCancel(context.Background())
+		dec, err = StartDecoder(ctx, source, startSec, speed)
+		if err != nil {
+			cancel()
+			return err
+		}
+		// ~1.5 seconds of PCM buffer keeps playback smooth across brief I/O jitter.
+		ring = NewRingBuffer(BytesPerSecond * 3 / 2)
+		go pumpDecoder(dec, ring)
 	}
 
-	// ~1.5 seconds of PCM buffer keeps playback smooth across brief I/O jitter.
-	ring := NewRingBuffer(BytesPerSecond * 3 / 2)
 	p.bytesRead.Store(0)
+	if p.eq != nil {
+		p.eq.ResetState()
+	}
 
 	reader := &tapReader{
 		src:       ring,
 		tap:       p.tap,
+		eq:        p.eq,
 		bytesRead: &p.bytesRead,
 		onEOF: func() {
 			if ctx.Err() == nil && p.onTrackEnd != nil {
@@ -253,26 +330,31 @@ func (p *Player) startLocked(source string, startSec int, speed float64) error {
 	p.basePosSec = float64(startSec)
 	p.state = StatePlaying
 
-	go func() {
-		buf := make([]byte, 8192)
-		for {
-			n, err := dec.Stdout().Read(buf)
-			if n > 0 {
-				if _, wErr := ring.Write(buf[:n]); wErr != nil {
-					break
-				}
-			}
-			if err != nil {
-				break
-			}
-		}
-		ring.Close()
-	}()
-
 	return nil
 }
 
+func pumpDecoder(dec *Decoder, ring *RingBuffer) {
+	buf := make([]byte, 8192)
+	for {
+		n, err := dec.Stdout().Read(buf)
+		if n > 0 {
+			if _, wErr := ring.Write(buf[:n]); wErr != nil {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	ring.Close()
+}
+
 func (p *Player) stopLocked() {
+	p.clearPreloadLocked()
+	p.stopActiveLocked()
+}
+
+func (p *Player) stopActiveLocked() {
 	if p.cancel != nil {
 		p.cancel()
 		p.cancel = nil
@@ -297,10 +379,29 @@ func (p *Player) stopLocked() {
 	p.state = StateStopped
 }
 
-// tapReader feeds PCM to oto while updating playback byte count and visualizer tap.
+func (p *Player) clearPreloadLocked() {
+	if p.preloadCancel != nil {
+		p.preloadCancel()
+		p.preloadCancel = nil
+	}
+	if p.preloadRing != nil {
+		p.preloadRing.Close()
+		p.preloadRing = nil
+	}
+	if p.preloadDecoder != nil {
+		_ = p.preloadDecoder.Close()
+		p.preloadDecoder = nil
+	}
+	p.preloadSource = ""
+	p.preloadSpeed = 0
+	p.preloadCtx = nil
+}
+
+// tapReader feeds PCM to oto while applying real-time EQ, byte counting, and visualizer tap.
 type tapReader struct {
 	src       io.Reader
 	tap       *SampleTap
+	eq        *Equalizer
 	bytesRead *atomic.Int64
 	onEOF     func()
 	eofOnce   sync.Once
@@ -309,6 +410,9 @@ type tapReader struct {
 func (t *tapReader) Read(p []byte) (int, error) {
 	n, err := t.src.Read(p)
 	if n > 0 {
+		if t.eq != nil {
+			t.eq.ProcessPCM(p[:n])
+		}
 		t.bytesRead.Add(int64(n))
 		t.tap.WritePCM(p[:n])
 	}

@@ -26,6 +26,8 @@ type AudioEngine interface {
 	SetSpeed(speed float64) error
 	TogglePause()
 	SetVolume(v float64)
+	SetEQ(enabled bool, bands [audio.EQBandCount]float64)
+	Preload(source string) error
 	StartSystemMonitor() error
 	Stop()
 	Status() audio.Status
@@ -61,6 +63,7 @@ const (
 	OverlayVisConfig
 	OverlayRadio
 	OverlayHelp
+	OverlayEQ
 )
 
 type Options struct {
@@ -230,7 +233,9 @@ type App struct {
 	copilotModal   *modals.CopilotModal
 	telemetryModal *modals.TelemetryModal
 	radioModal     *modals.RadioModal
+	eqModal        *modals.EQModal
 	telemetryLogs  []sidecar.TelemetryLog
+	lastPreloadURI string
 }
 
 func NewApp(opts Options) *App {
@@ -244,6 +249,8 @@ func NewApp(opts Options) *App {
 	visCfg.Normalize()
 	if opts.Player != nil {
 		opts.Player.SetVolume(opts.Config.Player.Volume)
+		opts.Config.Audio.EQ.Normalize()
+		opts.Player.SetEQ(opts.Config.Audio.EQ.Enabled, opts.Config.Audio.EQ.Bands)
 	}
 	vis := NewVisualizer(opts.StartVis)
 	vis.SetCavaConfig(visCfg)
@@ -285,6 +292,7 @@ func NewApp(opts Options) *App {
 		copilotModal:   modals.NewCopilotModal(),
 		telemetryModal: modals.NewTelemetryModal(),
 		radioModal:     modals.NewRadioModal(radioCats),
+		eqModal:        modals.NewEQModal(opts.Config.Audio.EQ.Enabled, opts.Config.Audio.EQ.Preset, opts.Config.Audio.EQ.Bands),
 	}
 }
 
@@ -983,6 +991,25 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.overlay = OverlayNone
 		}
 		return a, nil
+	case OverlayEQ:
+		switch a.eqModal.HandleKey(msg) {
+		case modals.EQActionChanged:
+			a.applyEQState()
+		case modals.EQActionSave:
+			a.applyEQState()
+			a.cfg.Audio.EQ = config.EQConfig{
+				Enabled: a.eqModal.Enabled,
+				Preset:  a.eqModal.Preset,
+				Bands:   a.eqModal.Bands,
+			}
+			a.persistPlayerState()
+			a.statusNotice = "eq saved: " + a.eqModal.Preset
+			a.overlay = OverlayNone
+		case modals.EQActionRevert:
+			a.applyEQState()
+			a.overlay = OverlayNone
+		}
+		return a, nil
 	}
 
 	// Fullscreen visualizer mode keys.
@@ -1114,6 +1141,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.toggleMute()
 	case "S":
 		a.cycleSleepTimer()
+	case "e":
+		a.eqModal.Open(a.cfg.Audio.EQ.Enabled, a.cfg.Audio.EQ.Preset, a.cfg.Audio.EQ.Bands)
+		a.overlay = OverlayEQ
 	case "x", "delete":
 		return a, a.removeSelectedItem()
 	case "esc":
@@ -1743,6 +1773,7 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 		return nil
 	}
 	a.saveCurrentResumePos()
+	a.lastPreloadURI = ""
 	a.playingIdx = idx
 	itCopy := a.items[idx]
 	a.playingItem = &itCopy
@@ -2161,11 +2192,66 @@ func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
+func (a *App) applyEQState() {
+	if a.opts.Player != nil {
+		a.opts.Player.SetEQ(a.eqModal.Enabled, a.eqModal.Bands)
+	}
+	a.cfg.Audio.EQ.Enabled = a.eqModal.Enabled
+	a.cfg.Audio.EQ.Preset = a.eqModal.Preset
+	a.cfg.Audio.EQ.Bands = a.eqModal.Bands
+}
+
+func (a *App) maybePreloadNextTrack() {
+	if a.opts.Player == nil || a.playingItem == nil || provider.IsLiveRadioItem(*a.playingItem) {
+		return
+	}
+	dur := a.playingItem.DurationSec
+	if dur <= 15 || a.shuffle || a.repeat == "one" {
+		return
+	}
+	pos := int(a.opts.Player.Status().PositionSec)
+	if dur-pos > 12 {
+		return
+	}
+	var nextItem *db.MediaItem
+	if len(a.playNextIDs) > 0 {
+		nextID := a.playNextIDs[0]
+		for i := range a.items {
+			if a.items[i].ID == nextID {
+				nextItem = &a.items[i]
+				break
+			}
+		}
+	} else if a.playingIdx >= 0 {
+		nextIdx := a.playingIdx + 1
+		if nextIdx >= len(a.items) {
+			if a.repeat == "all" && len(a.items) > 0 {
+				nextIdx = 0
+			} else {
+				return
+			}
+		}
+		if nextIdx < len(a.items) {
+			nextItem = &a.items[nextIdx]
+		}
+	}
+	if nextItem == nil || nextItem.SourceURI == "" || provider.IsLiveRadioItem(*nextItem) {
+		return
+	}
+	if a.lastPreloadURI == nextItem.SourceURI {
+		return
+	}
+	a.lastPreloadURI = nextItem.SourceURI
+	uri := nextItem.SourceURI
+	go func() { _ = a.opts.Player.Preload(uri) }()
+}
+
 func (a *App) maybeSaveResumePos() {
 	if time.Since(a.lastSaveAt) < 5*time.Second {
 		return
 	}
 	a.saveCurrentResumePos()
+	a.maybePreloadNextTrack()
 	if a.opts.MPRIS != nil && a.opts.Player != nil {
 		st := a.opts.Player.Status()
 		if st.State == audio.StatePlaying || st.State == audio.StatePaused {
@@ -2282,6 +2368,8 @@ func (a *App) View() string {
 		body = a.radioModal.View(innerW, bodyH, a.modalPalette())
 	case OverlayHelp:
 		body = a.renderHelp(innerW, bodyH)
+	case OverlayEQ:
+		body = a.eqModal.View(innerW, bodyH, a.modalPalette())
 	default:
 		if a.layout == LayoutCockpit && innerW >= 72 {
 			body = a.renderCockpitBody(innerW, bodyH)
@@ -2376,6 +2464,9 @@ func (a *App) renderHeader(w int) string {
 		mins := max(1, int(time.Until(a.sleepEndAt).Minutes()+0.5))
 		metaStr += fmt.Sprintf("  SLP:%dm", mins)
 	}
+	if a.cfg.Audio.EQ.Enabled {
+		metaStr += "  EQ"
+	}
 
 	barW := max(8, w-len(timeStr)-len(metaStr)-2)
 	ratio := 0.0
@@ -2399,6 +2490,9 @@ func (a *App) renderHeader(w int) string {
 	if !a.sleepEndAt.IsZero() {
 		mins := max(1, int(time.Until(a.sleepEndAt).Minutes()+0.5))
 		metaStyled += accent.Render(fmt.Sprintf("  SLP:%dm", mins))
+	}
+	if a.cfg.Audio.EQ.Enabled {
+		metaStyled += accent.Render("  EQ")
 	}
 	line3 := muted.Render(timeStr) + " " + bar + metaStyled
 	return strings.Join([]string{line1, line2, line3}, "\n")
@@ -2766,7 +2860,7 @@ func (a *App) renderHelp(w, h int) string {
 		"",
 		accent.Render("Playback"),
 		fg.Render("  Enter play   Space pause/resume   n/N next/prev   ←/→ seek ±10s"),
-		fg.Render("  z shuffle    r repeat   -/+ vol   M mute   [/] speed   S sleep"),
+		fg.Render("  z shuffle    r repeat   -/+ vol   M mute   e EQ   [/] speed   S sleep"),
 		"",
 		accent.Render("Playlists & Radio"),
 		fg.Render("  Tab/S-Tab tabs   f filter   A play next   x remove   Esc back"),
@@ -2817,6 +2911,8 @@ func (a *App) renderFooter(w int) string {
 		hints = "↑↓ nav · / filter · Enter load/play · o peek · s save · Esc back"
 	case OverlayHelp:
 		hints = "?/Esc/Enter close"
+	case OverlayEQ:
+		hints = "←→ band · ↑↓ ±1dB · p preset · ␣ on/off · r flat · Enter save · Esc revert"
 	default:
 		if a.queueFiltering {
 			hints = "Type to filter · ↑↓ move · Enter keep · Esc clear"

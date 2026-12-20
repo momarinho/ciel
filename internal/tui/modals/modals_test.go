@@ -170,3 +170,29 @@ func TestRadioModalCategoriesStationsAndBack(t *testing.T) {
 		t.Fatalf("expected RadioActionLoadPlaylist on Enter for playlist station, got %v", act)
 	}
 }
+
+func TestEQModalControlsAndRevert(t *testing.T) {
+	eq := NewEQModal(false, "flat", [10]float64{})
+	eq.Open(false, "flat", [10]float64{})
+
+	if act := eq.HandleKey(tea.KeyMsg{Type: tea.KeyRight}); act != EQActionNone || eq.Cursor != 1 {
+		t.Fatalf("expected cursor at band 1, got %d act=%v", eq.Cursor, act)
+	}
+	if act := eq.HandleKey(tea.KeyMsg{Type: tea.KeyUp}); act != EQActionChanged || eq.Bands[1] != 1 || !eq.Enabled {
+		t.Fatalf("expected band 1 bumped to +1dB & enabled, got %+v", eq)
+	}
+	if act := eq.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}}); act != EQActionChanged || eq.Preset != "flat" {
+		// custom -> flat (index 0)
+		t.Fatalf("expected cycle from custom to flat, got preset=%q act=%v", eq.Preset, act)
+	}
+	if act := eq.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}}); act != EQActionChanged || eq.Preset != "lofi-warm" {
+		t.Fatalf("expected cycle to lofi-warm, got preset=%q act=%v", eq.Preset, act)
+	}
+	out := eq.View(80, 12, testPalette())
+	if !strings.Contains(out, "10-BAND EQUALIZER") || !strings.Contains(out, "lofi-warm") {
+		t.Fatalf("expected EQ view output, got:\n%s", out)
+	}
+	if act := eq.HandleKey(tea.KeyMsg{Type: tea.KeyEsc}); act != EQActionRevert || eq.Enabled || eq.Preset != "flat" {
+		t.Fatalf("expected Esc to revert EQ state, got enabled=%v preset=%q act=%v", eq.Enabled, eq.Preset, act)
+	}
+}

@@ -11,11 +11,43 @@ import (
 
 type Config struct {
 	Player     PlayerConfig     `toml:"player"`
+	Audio      AudioConfig      `toml:"audio"`
 	Visualizer VisualizerConfig `toml:"visualizer"`
 	Radio      RadioConfig      `toml:"radio"`
 	YouTube    YouTubeConfig    `toml:"youtube"`
 	Sidecar    SidecarConfig    `toml:"sidecar"`
 	LLM        LLMConfig        `toml:"llm"`
+}
+
+type AudioConfig struct {
+	EQ EQConfig `toml:"eq"`
+}
+
+type EQConfig struct {
+	Enabled bool        `toml:"enabled"`
+	Preset  string      `toml:"preset"`
+	Bands   [10]float64 `toml:"bands"`
+}
+
+func DefaultEQ() EQConfig {
+	return EQConfig{
+		Enabled: false,
+		Preset:  "flat",
+	}
+}
+
+func (e *EQConfig) Normalize() {
+	if strings.TrimSpace(e.Preset) == "" {
+		e.Preset = "flat"
+	}
+	for i := range e.Bands {
+		if e.Bands[i] < -12 {
+			e.Bands[i] = -12
+		}
+		if e.Bands[i] > 12 {
+			e.Bands[i] = 12
+		}
+	}
 }
 
 type RadioConfig struct {
@@ -443,6 +475,9 @@ func Default() Config {
 			Volume:    1.0,
 			Mouse:     true,
 		},
+		Audio: AudioConfig{
+			EQ: DefaultEQ(),
+		},
 		Visualizer: DefaultVisualizer(),
 		Radio: RadioConfig{
 			CustomServers: []string{},
@@ -516,6 +551,7 @@ func Load(path string) (Config, error) {
 		return cfg, err
 	}
 	cfg.Player.Normalize()
+	cfg.Audio.EQ.Normalize()
 	cfg.Visualizer.Normalize()
 	cfg.expandPaths()
 	return cfg, nil

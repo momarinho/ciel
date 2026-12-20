@@ -17,9 +17,12 @@ import (
 )
 
 type mockPlayer struct {
-	tap     *audio.SampleTap
-	status  audio.Status
-	monitor bool
+	tap        *audio.SampleTap
+	status     audio.Status
+	monitor    bool
+	eqEnabled  bool
+	eqBands    [audio.EQBandCount]float64
+	preloaded  string
 }
 
 func newMockPlayer() *mockPlayer {
@@ -34,8 +37,13 @@ func (m *mockPlayer) Play(s string, pos int) error { m.status.Source = s; m.stat
 func (m *mockPlayer) Seek(pos int) error           { m.status.PositionSec = float64(pos); return nil }
 func (m *mockPlayer) SetSpeed(sp float64) error    { m.status.Speed = sp; return nil }
 func (m *mockPlayer) TogglePause()                 { m.status.State = audio.StatePaused }
-func (m *mockPlayer) SetVolume(v float64)          { m.status.Volume = v }
-func (m *mockPlayer) StartSystemMonitor() error    { m.monitor = true; m.status.State = audio.StateMonitor; return nil }
+func (m *mockPlayer) SetVolume(v float64) { m.status.Volume = v }
+func (m *mockPlayer) SetEQ(enabled bool, bands [audio.EQBandCount]float64) {
+	m.eqEnabled = enabled
+	m.eqBands = bands
+}
+func (m *mockPlayer) Preload(source string) error { m.preloaded = source; return nil }
+func (m *mockPlayer) StartSystemMonitor() error { m.monitor = true; m.status.State = audio.StateMonitor; return nil }
 func (m *mockPlayer) Stop()                        { m.monitor = false; m.status.State = audio.StateStopped }
 func (m *mockPlayer) Status() audio.Status         { return m.status }
 
@@ -589,5 +597,26 @@ accent = "#ff79c6"
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
 	if len(app.items) != 1 || app.items[0].ID != "t1" {
 		t.Fatalf("expected t2 removed leaving t1, got %+v", app.items)
+	}
+
+	// 10-band EQ overlay ('e'): cycle preset, save, and verify config + player sync.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	if app.overlay != OverlayEQ {
+		t.Fatalf("expected OverlayEQ after 'e'")
+	}
+	if out := app.View(); !strings.Contains(out, "10-BAND EQUALIZER") {
+		t.Fatalf("expected EQ view, got:\n%s", out)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}}) // flat -> lofi-warm
+	if !mp.eqEnabled || app.eqModal.Preset != "lofi-warm" {
+		t.Fatalf("expected lofi-warm EQ applied live, enabled=%v preset=%q", mp.eqEnabled, app.eqModal.Preset)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.overlay != OverlayNone || !app.cfg.Audio.EQ.Enabled {
+		t.Fatalf("expected EQ saved and closed")
+	}
+	reloaded, err := config.Load(cfgPath)
+	if err != nil || !reloaded.Audio.EQ.Enabled || reloaded.Audio.EQ.Preset != "lofi-warm" {
+		t.Fatalf("expected EQ persisted to config.toml, got %+v err=%v", reloaded.Audio.EQ, err)
 	}
 }
