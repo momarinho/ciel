@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ciel
+GenericName=Terminal Music Player
+Comment=Local-first terminal audio player with visualizers, radio, EQ, and RAG
+Exec=ciel
+Icon=ciel
+Terminal=true
+Categories=AudioVideo;Audio;Player;
+Keywords=music;audio;radio;lofi;visualizer;terminal;

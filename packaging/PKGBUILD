@@ -1,0 +1,54 @@
+# Maintainer: Mateus <https://github.com/momarinho/ciel>
+pkgname=ciel-git
+pkgver=0.1.0.r14.g55437d8
+pkgrel=1
+pkgdesc="Local-first terminal audio player with 60 FPS visualizers, radio, 10-band EQ, and optional AI/RAG sidecar"
+arch=('x86_64' 'aarch64')
+url="https://github.com/momarinho/ciel"
+license=('MIT')
+depends=('ffmpeg' 'yt-dlp')
+makedepends=('go' 'git')
+optdepends=(
+  'pulse-native-provider: system audio monitor mode (parec)'
+  'ollama: local AI Copilot and embeddings'
+  'uv: optional Python RAG sidecar'
+)
+provides=('ciel')
+conflicts=('ciel')
+source=(
+  "ciel::git+https://github.com/momarinho/ciel.git"
+  "ciel.desktop"
+  "ciel.svg"
+)
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+pkgver() {
+  cd "${srcdir}/ciel"
+  printf "0.1.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd "${srcdir}/ciel"
+  export CGO_ENABLED=0
+  go build \
+    -trimpath \
+    -mod=readonly \
+    -ldflags "-s -w" \
+    -o bin/ciel ./cmd/ciel
+}
+
+package() {
+  cd "${srcdir}/ciel"
+
+  install -Dm755 bin/ciel "${pkgdir}/usr/bin/ciel"
+  install -Dm644 "${srcdir}/ciel.desktop" "${pkgdir}/usr/share/applications/ciel.desktop"
+  install -Dm644 "${srcdir}/ciel.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/ciel.svg"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+
+  # Install optional Python AI/RAG sidecar sources (without venv/caches).
+  install -dm755 "${pkgdir}/usr/share/ciel/sidecar"
+  cp -r sidecar/ciel_sidecar "${pkgdir}/usr/share/ciel/sidecar/"
+  install -Dm644 sidecar/pyproject.toml "${pkgdir}/usr/share/ciel/sidecar/pyproject.toml"
+  install -Dm644 sidecar/uv.lock "${pkgdir}/usr/share/ciel/sidecar/uv.lock"
+  find "${pkgdir}/usr/share/ciel/sidecar" -name "__pycache__" -type d -exec rm -rf {} +
+}

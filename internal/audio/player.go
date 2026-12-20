@@ -50,9 +50,12 @@ type Player struct {
 	eq         *Equalizer
 	norm       *Normalizer
 	decoder    *Decoder
-	monitor      *Monitor
-	activeReader *tapReader
-	cancel       context.CancelFunc
+	monitor        *Monitor
+	pauseMon       *Monitor
+	pauseMonCancel context.CancelFunc
+	autoMonitor    bool
+	activeReader   *tapReader
+	cancel         context.CancelFunc
 	onTrackEnd func()
 
 	// Gapless / crossfade pre-buffered next track state.
@@ -205,6 +208,26 @@ func (p *Player) SetSpeed(speed float64) error {
 	return nil
 }
 
+func (p *Player) SetAutoMonitor(enabled bool) {
+	p.mu.Lock()
+	p.autoMonitor = enabled
+	if !enabled {
+		p.stopPauseMonitorLocked()
+	}
+	p.mu.Unlock()
+}
+
+func (p *Player) stopPauseMonitorLocked() {
+	if p.pauseMonCancel != nil {
+		p.pauseMonCancel()
+		p.pauseMonCancel = nil
+	}
+	if p.pauseMon != nil {
+		_ = p.pauseMon.Close()
+		p.pauseMon = nil
+	}
+}
+
 func (p *Player) TogglePause() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -217,7 +240,17 @@ func (p *Player) TogglePause() {
 		p.otoPlayer.Pause()
 		p.state = StatePaused
 		p.tap.Clear()
+		if p.autoMonitor {
+			ctx, cancel := context.WithCancel(context.Background())
+			if mon, err := StartMonitor(ctx, p.tap); err == nil {
+				p.pauseMonCancel = cancel
+				p.pauseMon = mon
+			} else {
+				cancel()
+			}
+		}
 	case StatePaused:
+		p.stopPauseMonitorLocked()
 		p.otoPlayer.Play()
 		p.state = StatePlaying
 	}
@@ -232,10 +265,6 @@ func (p *Player) SetVolume(v float64) {
 	}
 	p.mu.Lock()
 	p.volume = v
-	if p.activeReader != nil {
-		p.activeReader.closeFadeOut()
-		p.activeReader = nil
-	}
 	if p.otoPlayer != nil {
 		p.otoPlayer.SetVolume(v)
 	}
@@ -405,6 +434,7 @@ func (p *Player) stopLocked() {
 }
 
 func (p *Player) stopActiveLocked() {
+	p.stopPauseMonitorLocked()
 	if p.cancel != nil {
 		p.cancel()
 		p.cancel = nil

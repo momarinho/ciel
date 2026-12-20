@@ -199,13 +199,14 @@ type DriversHighConfig struct {
 }
 
 type PlayerConfig struct {
-	MusicDirs []string `toml:"music_dirs"`
-	Shuffle   bool     `toml:"shuffle"`
-	Repeat    string   `toml:"repeat"` // off | one | all
-	Theme     string   `toml:"theme"`
-	FPS       int      `toml:"fps"`
-	Volume    float64  `toml:"volume"` // 0.0..1.0
-	Mouse     bool     `toml:"mouse"`
+	MusicDirs   []string `toml:"music_dirs"`
+	Shuffle     bool     `toml:"shuffle"`
+	Repeat      string   `toml:"repeat"` // off | one | all
+	Theme       string   `toml:"theme"`
+	FPS         int      `toml:"fps"`
+	Volume      float64  `toml:"volume"` // 0.0..1.0
+	Mouse       bool     `toml:"mouse"`
+	AutoMonitor bool     `toml:"auto_monitor"` // automatically visualize system audio when idle/paused
 }
 
 func (p *PlayerConfig) Normalize() {
@@ -543,13 +544,14 @@ func (v *VisualizerConfig) Normalize() {
 func Default() Config {
 	return Config{
 		Player: PlayerConfig{
-			MusicDirs: []string{"~/Music"},
-			Shuffle:   false,
-			Repeat:    "off",
-			Theme:     "ciel-dark",
-			FPS:       60,
-			Volume:    1.0,
-			Mouse:     true,
+			MusicDirs:   []string{"~/Music"},
+			Shuffle:     false,
+			Repeat:      "off",
+			Theme:       "ciel-dark",
+			FPS:         60,
+			Volume:      1.0,
+			Mouse:       true,
+			AutoMonitor: true,
 		},
 		Audio: AudioConfig{
 			EQ:           DefaultEQ(),

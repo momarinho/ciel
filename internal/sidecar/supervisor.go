@@ -116,8 +116,10 @@ func (s *Supervisor) resolveDir() (string, error) {
 		candidates = append(candidates,
 			filepath.Join(filepath.Dir(exe), "sidecar"),
 			filepath.Join(filepath.Dir(exe), "..", "sidecar"),
+			filepath.Join(filepath.Dir(exe), "..", "share", "ciel", "sidecar"),
 		)
 	}
+	candidates = append(candidates, "/usr/share/ciel/sidecar")
 	for _, c := range candidates {
 		if st, err := os.Stat(c); err == nil && st.IsDir() {
 			return c, nil
@@ -147,5 +149,11 @@ func (s *Supervisor) buildCommand(dir string) *exec.Cmd {
 		"--port", portStr,
 		"--log-level", "warning",
 	)
+	// When packaged under /usr/share, keep the uv venv in user cache instead of read-only /usr.
+	if filepath.IsAbs(dir) && len(dir) >= 5 && dir[:5] == "/usr/" {
+		if cacheDir, err := os.UserCacheDir(); err == nil {
+			cmd.Env = append(os.Environ(), "UV_PROJECT_ENVIRONMENT="+filepath.Join(cacheDir, "ciel", "sidecar-venv"))
+		}
+	}
 	return cmd
 }

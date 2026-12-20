@@ -728,3 +728,51 @@ func TestBlock3FavoritesHistoryAndPlaylists(t *testing.T) {
 		t.Fatalf("expected Focus playlist loaded with loc_1, name=%q items=%+v", app.customPlaylistName, app.items)
 	}
 }
+
+func TestAutoMonitorStartsOnInitAndResumesAfterQueueEnd(t *testing.T) {
+	mp := newMockPlayer()
+	cfg := config.Default()
+	cfg.Player.AutoMonitor = true
+
+	app := NewApp(Options{
+		Config: cfg,
+		Player: mp,
+	})
+	_ = app.Init()
+	if !mp.monitor || mp.status.State != audio.StateMonitor {
+		t.Fatalf("expected auto monitor to start on Init, monitor=%v state=%v", mp.monitor, mp.status.State)
+	}
+
+	// Playing a track switches seamlessly from monitor to track playback.
+	app.Update(libraryLoadedMsg{
+		items: []db.MediaItem{
+			{ID: "t1", SourceType: "local", SourceURI: "/tmp/a.mp3", MediaKind: "music", Title: "Song A"},
+		},
+	})
+	mp.monitor = false
+	_, playCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m := playCmd(); m != nil {
+		if batch, ok := m.(tea.BatchMsg); ok {
+			for _, sub := range batch {
+				if sub != nil {
+					app.Update(sub())
+				}
+			}
+		}
+	}
+	if mp.status.State != audio.StatePlaying {
+		t.Fatalf("expected track playing after Enter, got %v", mp.status.State)
+	}
+
+	// Ending the queue with repeat=off returns automatically to system monitor.
+	app.Update(TrackEndedMsg{})
+	if !mp.monitor || mp.status.State != audio.StateMonitor {
+		t.Fatalf("expected auto monitor to resume after queue ends, monitor=%v state=%v", mp.monitor, mp.status.State)
+	}
+
+	// Pressing 'm' manually disables auto monitor.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	if mp.monitor || !app.autoMonitorOff {
+		t.Fatalf("expected 'm' to turn auto monitor off, monitor=%v off=%v", mp.monitor, app.autoMonitorOff)
+	}
+}

@@ -271,6 +271,7 @@ type App struct {
 	artRendered    string
 	scrobbleSentID string
 	playStartedAt  int64
+	autoMonitorOff bool
 }
 
 func NewApp(opts Options) *App {
@@ -286,6 +287,9 @@ func NewApp(opts Options) *App {
 		opts.Player.SetVolume(opts.Config.Player.Volume)
 		opts.Config.Audio.EQ.Normalize()
 		opts.Player.SetEQ(opts.Config.Audio.EQ.Enabled, opts.Config.Audio.EQ.Bands)
+		if am, ok := opts.Player.(interface{ SetAutoMonitor(bool) }); ok {
+			am.SetAutoMonitor(opts.Config.Player.AutoMonitor)
+		}
 	}
 	vis := NewVisualizer(opts.StartVis)
 	vis.SetCavaConfig(visCfg)
@@ -340,9 +344,11 @@ func (a *App) Init() tea.Cmd {
 	if a.opts.Events != nil {
 		cmds = append(cmds, waitForEvent(a.opts.Events))
 	}
-	if a.opts.StartMonitor && a.opts.Player != nil {
+	if a.opts.Player != nil && (a.opts.StartMonitor || a.cfg.Player.AutoMonitor) {
 		if err := a.opts.Player.StartSystemMonitor(); err != nil {
-			a.statusNotice = "monitor error: " + err.Error()
+			if a.opts.StartMonitor {
+				a.statusNotice = "monitor error: " + err.Error()
+			}
 		} else {
 			a.statusNotice = "system monitor active"
 		}
@@ -2045,6 +2051,9 @@ func (a *App) playNextTrack() tea.Cmd {
 			next = 0
 		} else {
 			a.syncMPRIS("Stopped")
+			if a.cfg.Player.AutoMonitor && !a.autoMonitorOff && a.opts.Player != nil {
+				_ = a.opts.Player.StartSystemMonitor()
+			}
 			return nil
 		}
 	}
@@ -2085,9 +2094,17 @@ func (a *App) toggleMonitor() {
 		return
 	}
 	if a.opts.Player.Status().State == audio.StateMonitor {
+		a.autoMonitorOff = true
+		if am, ok := a.opts.Player.(interface{ SetAutoMonitor(bool) }); ok {
+			am.SetAutoMonitor(false)
+		}
 		a.opts.Player.Stop()
 		a.statusNotice = "system monitor stopped"
 		return
+	}
+	a.autoMonitorOff = false
+	if am, ok := a.opts.Player.(interface{ SetAutoMonitor(bool) }); ok {
+		am.SetAutoMonitor(a.cfg.Player.AutoMonitor)
 	}
 	a.saveCurrentResumePos()
 	if err := a.opts.Player.StartSystemMonitor(); err != nil {
