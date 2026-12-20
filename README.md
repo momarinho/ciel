@@ -78,7 +78,8 @@ Second-screen system audio visualizer (`cava` mode):
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `--scan` | `false` | Scan configured `music_dirs` on startup |
-| `--add <url>` | `""` | Import a YouTube playlist/video, RSS podcast, `.m3u`/`.m3u8`/`.pls` playlist, or direct audio stream URL on startup |
+| `--subsonic-sync` | `false` | Sync playlists from configured Navidrome / Subsonic server on startup |
+| `--add <url>` | `""` | Import a YouTube playlist/video, RSS podcast, `.m3u`/`.m3u8`/`.pls` file/URL, or direct audio stream URL on startup |
 | `--monitor` | `false` | Start in PipeWire/PulseAudio system audio monitor mode |
 | `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
 | `--vis <mode>` | `""` (uses `config.toml`) | Initial visualizer (`arc-en-ciel`, `bebop`, `cava`, `hyperspace`, `drivers-high`, `scope`) |
@@ -110,6 +111,22 @@ Second-screen system audio visualizer (`cava` mode):
 | `l` | Live Synced Lyrics / Transcript follower |
 | `a` / `d` | AI Copilot / Telemetry & Guardrails |
 | `q` / `Ctrl+C` | Quit |
+
+### Remote Control CLI (`ciel ctl`)
+
+Control a running Ciel instance over Unix socket IPC (`$XDG_RUNTIME_DIR/ciel.sock`):
+
+```bash
+./bin/ciel ctl status
+./bin/ciel ctl playpause
+./bin/ciel ctl next
+./bin/ciel ctl prev
+./bin/ciel ctl mute
+./bin/ciel ctl shuffle
+./bin/ciel ctl repeat
+./bin/ciel ctl seek 90
+./bin/ciel ctl vol 70
+```
 
 ### Overlays
 
@@ -161,6 +178,19 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
 
 [radio]
   custom_servers = [] # optional: self-hosted servers exposing /stations and /<id>/tracks
+
+[subsonic]
+  url = ""                              # optional: Navidrome / Subsonic server URL
+  username = ""
+  password_env = "CIEL_SUBSONIC_PASSWORD"
+
+[scrobble]
+  listenbrainz_enabled = false
+  listenbrainz_token_env = "CIEL_LISTENBRAINZ_TOKEN"
+  lastfm_enabled = false
+  lastfm_api_key_env = "CIEL_LASTFM_API_KEY"
+  lastfm_secret_env = "CIEL_LASTFM_SECRET"
+  lastfm_session_env = "CIEL_LASTFM_SESSION_KEY"
 
 [youtube]
   cookies_from = "" # set e.g. "firefox" or "chromium" only if you need private playlists

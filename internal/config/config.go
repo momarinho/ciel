@@ -14,9 +14,26 @@ type Config struct {
 	Audio      AudioConfig      `toml:"audio"`
 	Visualizer VisualizerConfig `toml:"visualizer"`
 	Radio      RadioConfig      `toml:"radio"`
+	Subsonic   SubsonicConfig   `toml:"subsonic"`
+	Scrobble   ScrobbleConfig   `toml:"scrobble"`
 	YouTube    YouTubeConfig    `toml:"youtube"`
 	Sidecar    SidecarConfig    `toml:"sidecar"`
 	LLM        LLMConfig        `toml:"llm"`
+}
+
+type SubsonicConfig struct {
+	URL         string `toml:"url"`
+	Username    string `toml:"username"`
+	PasswordEnv string `toml:"password_env"`
+}
+
+type ScrobbleConfig struct {
+	ListenBrainzEnabled  bool   `toml:"listenbrainz_enabled"`
+	ListenBrainzTokenEnv string `toml:"listenbrainz_token_env"`
+	LastFMEnabled        bool   `toml:"lastfm_enabled"`
+	LastFMAPIKeyEnv      string `toml:"lastfm_api_key_env"`
+	LastFMSecretEnv      string `toml:"lastfm_secret_env"`
+	LastFMSessionEnv     string `toml:"lastfm_session_env"`
 }
 
 type AudioConfig struct {
@@ -481,6 +498,17 @@ func Default() Config {
 		Visualizer: DefaultVisualizer(),
 		Radio: RadioConfig{
 			CustomServers: []string{},
+		},
+		Subsonic: SubsonicConfig{
+			PasswordEnv: "CIEL_SUBSONIC_PASSWORD",
+		},
+		Scrobble: ScrobbleConfig{
+			ListenBrainzEnabled:  false,
+			ListenBrainzTokenEnv: "CIEL_LISTENBRAINZ_TOKEN",
+			LastFMEnabled:        false,
+			LastFMAPIKeyEnv:      "CIEL_LASTFM_API_KEY",
+			LastFMSecretEnv:      "CIEL_LASTFM_SECRET",
+			LastFMSessionEnv:     "CIEL_LASTFM_SESSION_KEY",
 		},
 		YouTube: YouTubeConfig{
 			CookiesFrom: "",

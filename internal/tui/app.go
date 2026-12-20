@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,8 +14,10 @@ import (
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 	"github.com/momarinho/ciel/internal/db"
+	"github.com/momarinho/ciel/internal/ipc"
 	"github.com/momarinho/ciel/internal/mpris"
 	"github.com/momarinho/ciel/internal/provider"
+	"github.com/momarinho/ciel/internal/scrobble"
 	"github.com/momarinho/ciel/internal/sidecar"
 	"github.com/momarinho/ciel/internal/tui/modals"
 )
@@ -78,9 +81,11 @@ type Options struct {
 	RSS        *provider.RSSProvider
 	Radio      *provider.RadioProvider
 	MPRIS      *mpris.Server
+	Scrobbler  *scrobble.Scrobbler
 	Sidecar    SidecarAPI
 	Events     chan tea.Msg
 	ThemesDir  string
+	OnStatus   func(ipc.StatusInfo)
 
 	StartMonitor    bool
 	StartFullscreen bool
@@ -94,6 +99,11 @@ type MPRISSetPosMsg struct{ PosSec int }
 type MPRISSetVolumeMsg struct{ Volume float64 }
 type MPRISSetShuffleMsg struct{ Shuffle bool }
 type MPRISSetLoopMsg struct{ Repeat string }
+type IPCCommandMsg struct{ Req ipc.Request }
+type albumArtLoadedMsg struct {
+	mediaID string
+	art     string
+}
 type IngestEventMsg struct{ Event sidecar.IngestEvent }
 type SidecarHealthMsg struct {
 	Health sidecar.HealthResponse
@@ -255,6 +265,10 @@ type App struct {
 	playlistsModal *modals.PlaylistsModal
 	telemetryLogs  []sidecar.TelemetryLog
 	lastPreloadURI string
+	artMediaID     string
+	artRendered    string
+	scrobbleSentID string
+	playStartedAt  int64
 }
 
 func NewApp(opts Options) *App {
@@ -856,6 +870,24 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.cfg.Player.Repeat = a.repeat
 		a.syncMPRISCurrent()
 		return a, tea.Batch(cmds...)
+
+	case IPCCommandMsg:
+		var cmds []tea.Cmd
+		if a.opts.Events != nil {
+			cmds = append(cmds, waitForEvent(a.opts.Events))
+		}
+		if cmd := a.handleIPCCommand(msg.Req); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+		a.publishIPCStatus()
+		return a, tea.Batch(cmds...)
+
+	case albumArtLoadedMsg:
+		if a.playingItem != nil && a.playingItem.ID == msg.mediaID {
+			a.artMediaID = msg.mediaID
+			a.artRendered = msg.art
+		}
+		return a, nil
 
 	case tea.MouseMsg:
 		return a.handleMouse(msg)
@@ -1849,6 +1881,8 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 	}
 	a.saveCurrentResumePos()
 	a.lastPreloadURI = ""
+	a.scrobbleSentID = ""
+	a.playStartedAt = time.Now().Unix()
 	a.playingIdx = idx
 	a.items[idx].PlayCount++
 	a.items[idx].LastPlayedAt.String = time.Now().UTC().Format(time.RFC3339)
@@ -1873,6 +1907,30 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 			return nil
 		})
 	}
+	if a.opts.Scrobbler != nil && a.opts.Scrobbler.Enabled() && !provider.IsLiveRadioItem(it) && it.Artist != "" {
+		tr := scrobble.Track{Artist: it.Artist, Title: it.Title, Album: it.Album, DurationSec: it.DurationSec, StartedAt: a.playStartedAt}
+		cmds = append(cmds, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer cancel()
+			_ = a.opts.Scrobbler.NowPlaying(ctx, tr)
+			return nil
+		})
+	}
+	if it.SourceType == "local" && it.ID != a.artMediaID {
+		artID := it.ID
+		artPath := it.SourceURI
+		cmds = append(cmds, func() tea.Msg {
+			img, err := LoadLocalAlbumArt(artPath)
+			if err != nil {
+				return albumArtLoadedMsg{mediaID: artID}
+			}
+			return albumArtLoadedMsg{mediaID: artID, art: RenderImageHalfBlock(img, 16, 4)}
+		})
+	} else if it.SourceType != "local" {
+		a.artMediaID = ""
+		a.artRendered = ""
+	}
+	a.publishIPCStatus()
 	if a.overlay == OverlayLyrics {
 		a.lyricsModal.SetTrack(it.ID, it.Title, it.Artist)
 		cmds = append(cmds, a.fetchChunksCmd(it.ID))
@@ -2506,12 +2564,114 @@ func (a *App) maybePreloadNextTrack() {
 	go func() { _ = a.opts.Player.Preload(uri) }()
 }
 
+func (a *App) handleIPCCommand(req ipc.Request) tea.Cmd {
+	switch req.Cmd {
+	case "playpause", "toggle":
+		a.togglePlayPause()
+	case "next":
+		return a.playNextTrack()
+	case "prev":
+		return a.playPrevTrack()
+	case "stop":
+		if a.opts.Player != nil {
+			a.opts.Player.Stop()
+		}
+		a.syncMPRIS("Stopped")
+	case "mute":
+		a.toggleMute()
+	case "shuffle":
+		a.shuffle = !a.shuffle
+		a.cfg.Player.Shuffle = a.shuffle
+		a.persistPlayerState()
+		a.syncMPRISCurrent()
+	case "repeat":
+		switch a.repeat {
+		case "off":
+			a.repeat = "all"
+		case "all":
+			a.repeat = "one"
+		default:
+			a.repeat = "off"
+		}
+		a.cfg.Player.Repeat = a.repeat
+		a.persistPlayerState()
+		a.syncMPRISCurrent()
+	case "seek":
+		if sec, err := strconv.Atoi(strings.TrimSpace(req.Arg)); err == nil {
+			a.seekAbsolute(sec)
+		}
+	case "vol", "volume":
+		if pct, err := strconv.Atoi(strings.TrimSpace(req.Arg)); err == nil {
+			v := clampFloat(float64(pct)/100.0, 0, 1)
+			if a.opts.Player != nil {
+				a.opts.Player.SetVolume(v)
+			}
+			a.muted = v == 0
+			if v > 0 {
+				a.preMuteVol = v
+			}
+			a.cfg.Player.Volume = v
+			a.persistPlayerState()
+			a.syncMPRISCurrent()
+		}
+	}
+	return nil
+}
+
+func (a *App) publishIPCStatus() {
+	if a.opts.OnStatus == nil {
+		return
+	}
+	info := ipc.StatusInfo{
+		State:   "stopped",
+		Volume:  a.cfg.Player.Volume,
+		Shuffle: a.shuffle,
+		Repeat:  a.repeat,
+	}
+	if a.opts.Player != nil {
+		st := a.opts.Player.Status()
+		info.State = st.State.String()
+		info.PositionSec = int(st.PositionSec)
+		info.Volume = st.Volume
+	}
+	if a.playingItem != nil {
+		info.Title = a.playingItem.Title
+		info.Artist = a.playingItem.Artist
+		info.SourceType = a.playingItem.SourceType
+		info.DurationSec = a.playingItem.DurationSec
+	}
+	a.opts.OnStatus(info)
+}
+
+func (a *App) maybeScrobbleCurrent() {
+	if a.opts.Scrobbler == nil || !a.opts.Scrobbler.Enabled() || a.opts.Player == nil || a.playingItem == nil {
+		return
+	}
+	it := *a.playingItem
+	if provider.IsLiveRadioItem(it) || it.Artist == "" || it.DurationSec < 30 || a.scrobbleSentID == it.ID {
+		return
+	}
+	pos := int(a.opts.Player.Status().PositionSec)
+	if pos < min(240, it.DurationSec/2) {
+		return
+	}
+	a.scrobbleSentID = it.ID
+	tr := scrobble.Track{Artist: it.Artist, Title: it.Title, Album: it.Album, DurationSec: it.DurationSec, StartedAt: a.playStartedAt}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		_ = a.opts.Scrobbler.Scrobble(ctx, tr)
+	}()
+}
+
 func (a *App) maybeSaveResumePos() {
 	if time.Since(a.lastSaveAt) < 5*time.Second {
 		return
 	}
 	a.saveCurrentResumePos()
 	a.maybePreloadNextTrack()
+	a.maybeScrobbleCurrent()
+	a.publishIPCStatus()
 	if a.opts.MPRIS != nil && a.opts.Player != nil {
 		st := a.opts.Player.Status()
 		if st.State == audio.StatePlaying || st.State == audio.StatePaused {
@@ -2856,6 +3016,12 @@ func (a *App) renderSidePanels(w, h int) string {
 			miniBar(int(st.BufferFill*100), 100, barW, a.theme),
 			int(st.BufferFill*100),
 		))
+	}
+
+	if a.artRendered != "" && h >= 14 {
+		lines = append(lines, border.Render(strings.Repeat("─", w)))
+		artLines := strings.Split(a.artRendered, "\n")
+		lines = append(lines, artLines...)
 	}
 
 	for len(lines) < h {

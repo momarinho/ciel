@@ -334,7 +334,17 @@ func TestRadioOverlayPlaySeekAndRAGGuard(t *testing.T) {
 	if playCmd == nil {
 		t.Fatalf("expected resolve/play command for radio station")
 	}
-	app.Update(playCmd())
+	if m := playCmd(); m != nil {
+		if batch, ok := m.(tea.BatchMsg); ok {
+			for _, sub := range batch {
+				if sub != nil {
+					app.Update(sub())
+				}
+			}
+		} else {
+			app.Update(m)
+		}
+	}
 	if mp.status.State != audio.StatePlaying {
 		t.Fatalf("expected player to play radio stream")
 	}
@@ -436,7 +446,22 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 	if playCmd == nil {
 		t.Fatalf("expected play cmd for filtered track")
 	}
-	app.Update(playCmd())
+	runCmd := func(c tea.Cmd) {
+		if c == nil {
+			return
+		}
+		m := c()
+		if batch, ok := m.(tea.BatchMsg); ok {
+			for _, sub := range batch {
+				if sub != nil {
+					app.Update(sub())
+				}
+			}
+			return
+		}
+		app.Update(m)
+	}
+	runCmd(playCmd)
 	if app.playingItem == nil || app.playingItem.ID != "t2" {
 		t.Fatalf("expected filtered track t2 playing, got %+v", app.playingItem)
 	}
