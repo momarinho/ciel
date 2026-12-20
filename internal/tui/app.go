@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"sort"
 	"strings"
 	"time"
 
@@ -64,6 +65,7 @@ const (
 	OverlayRadio
 	OverlayHelp
 	OverlayEQ
+	OverlayPlaylists
 )
 
 type Options struct {
@@ -156,9 +158,22 @@ type radioTracksMsg struct {
 	err          error
 }
 
+type playlistsLoadedMsg struct {
+	playlists []db.Playlist
+	notice    string
+	err       error
+}
+
+type playlistItemsLoadedMsg struct {
+	id    string
+	name  string
+	items []db.MediaItem
+	err   error
+}
+
 type sourceTabDef struct {
 	label      string
-	sourceType string // "" = all
+	sourceType string // "" = all, "fav" = favorites, "recent" = played history
 }
 
 var sourceTabs = []sourceTabDef{
@@ -167,6 +182,8 @@ var sourceTabs = []sourceTabDef{
 	{label: "YouTube", sourceType: "youtube"},
 	{label: "Podcasts", sourceType: "rss"},
 	{label: "Radio", sourceType: "radio"},
+	{label: "Favorites", sourceType: "fav"},
+	{label: "Recent", sourceType: "recent"},
 }
 
 type App struct {
@@ -193,6 +210,7 @@ type App struct {
 	library            []db.MediaItem
 	items              []db.MediaItem
 	sourceTab          int
+	customPlaylistID   string
 	customPlaylistName string
 	queueFilter        string
 	queueFiltering     bool
@@ -234,6 +252,7 @@ type App struct {
 	telemetryModal *modals.TelemetryModal
 	radioModal     *modals.RadioModal
 	eqModal        *modals.EQModal
+	playlistsModal *modals.PlaylistsModal
 	telemetryLogs  []sidecar.TelemetryLog
 	lastPreloadURI string
 }
@@ -293,6 +312,7 @@ func NewApp(opts Options) *App {
 		telemetryModal: modals.NewTelemetryModal(),
 		radioModal:     modals.NewRadioModal(radioCats),
 		eqModal:        modals.NewEQModal(opts.Config.Audio.EQ.Enabled, opts.Config.Audio.EQ.Preset, opts.Config.Audio.EQ.Bands),
+		playlistsModal: modals.NewPlaylistsModal(),
 	}
 }
 
@@ -368,7 +388,9 @@ func (a *App) importURLCmd(rawURL string) tea.Cmd {
 		var err error
 
 		lower := strings.ToLower(rawURL)
-		if strings.Contains(lower, "youtube.com") || strings.Contains(lower, "youtu.be") {
+		if provider.IsLocalPlaylistFile(rawURL) {
+			fetched, err = provider.ImportPlaylistFile(rawURL)
+		} else if strings.Contains(lower, "youtube.com") || strings.Contains(lower, "youtu.be") {
 			if a.opts.Resolver == nil || a.opts.Resolver.YouTube == nil {
 				return libraryLoadedMsg{err: fmt.Errorf("youtube provider unavailable")}
 			}
@@ -564,6 +586,7 @@ func (a *App) loadCustomPlaylist(name string, stations []provider.RadioStation, 
 	if playIdx < 0 || playIdx >= len(items) {
 		playIdx = 0
 	}
+	a.customPlaylistID = ""
 	a.customPlaylistName = name
 	a.queueFilter = ""
 	a.queueFiltering = false
@@ -599,10 +622,31 @@ func (a *App) playRadioSelection(selected provider.RadioStation) tea.Cmd {
 
 func (a *App) applySourceTab() {
 	tab := sourceTabs[a.sourceTab]
+	a.customPlaylistID = ""
 	a.customPlaylistName = ""
-	if tab.sourceType == "" {
+	switch tab.sourceType {
+	case "":
 		a.items = append([]db.MediaItem(nil), a.library...)
-	} else {
+	case "fav":
+		filtered := make([]db.MediaItem, 0, len(a.library))
+		for _, it := range a.library {
+			if it.IsFavorite {
+				filtered = append(filtered, it)
+			}
+		}
+		a.items = filtered
+	case "recent":
+		filtered := make([]db.MediaItem, 0, len(a.library))
+		for _, it := range a.library {
+			if it.PlayCount > 0 {
+				filtered = append(filtered, it)
+			}
+		}
+		sort.Slice(filtered, func(i, j int) bool {
+			return filtered[i].LastPlayedAt.String > filtered[j].LastPlayedAt.String
+		})
+		a.items = filtered
+	default:
 		filtered := make([]db.MediaItem, 0, len(a.library))
 		for _, it := range a.library {
 			if it.SourceType == tab.sourceType {
@@ -902,6 +946,30 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.radioModal.SetTracks(msg.heading, msg.tracks, msg.err)
 		return a, nil
 
+	case playlistsLoadedMsg:
+		a.playlistsModal.SetPlaylists(msg.playlists, msg.err)
+		if msg.notice != "" {
+			a.statusNotice = msg.notice
+		}
+		return a, nil
+
+	case playlistItemsLoadedMsg:
+		if msg.err != nil {
+			a.statusNotice = "playlist error: " + msg.err.Error()
+			return a, nil
+		}
+		a.customPlaylistID = msg.id
+		a.customPlaylistName = msg.name
+		a.queueFilter = ""
+		a.queueFiltering = false
+		a.items = msg.items
+		a.cursor = 0
+		a.scroll = 0
+		a.syncPlayingIdx()
+		a.overlay = OverlayNone
+		a.statusNotice = fmt.Sprintf("playlist: %s (%d)", msg.name, len(msg.items))
+		return a, nil
+
 	case tea.KeyMsg:
 		return a.handleKey(msg)
 	}
@@ -1010,6 +1078,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.overlay = OverlayNone
 		}
 		return a, nil
+	case OverlayPlaylists:
+		return a.handlePlaylistsKey(msg)
 	}
 
 	// Fullscreen visualizer mode keys.
@@ -1144,6 +1214,11 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "e":
 		a.eqModal.Open(a.cfg.Audio.EQ.Enabled, a.cfg.Audio.EQ.Preset, a.cfg.Audio.EQ.Bands)
 		a.overlay = OverlayEQ
+	case "F":
+		return a, a.toggleFavoriteSelected()
+	case "P":
+		a.overlay = OverlayPlaylists
+		return a, a.fetchPlaylistsCmd("")
 	case "x", "delete":
 		return a, a.removeSelectedItem()
 	case "esc":
@@ -1775,12 +1850,29 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 	a.saveCurrentResumePos()
 	a.lastPreloadURI = ""
 	a.playingIdx = idx
+	a.items[idx].PlayCount++
+	a.items[idx].LastPlayedAt.String = time.Now().UTC().Format(time.RFC3339)
+	a.items[idx].LastPlayedAt.Valid = true
+	for i := range a.library {
+		if a.library[i].ID == a.items[idx].ID {
+			a.library[i].PlayCount = a.items[idx].PlayCount
+			a.library[i].LastPlayedAt = a.items[idx].LastPlayedAt
+			break
+		}
+	}
 	itCopy := a.items[idx]
 	a.playingItem = &itCopy
 	a.loading = true
 	a.statusNotice = "loading stream..."
 	it := a.items[idx]
 	cmds := []tea.Cmd{a.resolveAndPlayCmd(it, forcedStartSec)}
+	if a.opts.Store != nil {
+		id := it.ID
+		cmds = append(cmds, func() tea.Msg {
+			_ = a.opts.Store.RecordPlay(context.Background(), id)
+			return nil
+		})
+	}
 	if a.overlay == OverlayLyrics {
 		a.lyricsModal.SetTrack(it.ID, it.Title, it.Artist)
 		cmds = append(cmds, a.fetchChunksCmd(it.ID))
@@ -2072,6 +2164,22 @@ func (a *App) removeSelectedItem() tea.Cmd {
 	realIdx := vis[a.cursor]
 	target := a.items[realIdx]
 
+	// If viewing a saved SQLite playlist, remove from playlist_items only.
+	if a.customPlaylistID != "" && a.opts.Store != nil {
+		plID := a.customPlaylistID
+		id := target.ID
+		a.items = append(a.items[:realIdx], a.items[realIdx+1:]...)
+		a.syncPlayingIdx()
+		if a.cursor >= len(a.visibleItemIndices()) {
+			a.cursor = max(0, len(a.visibleItemIndices())-1)
+		}
+		a.statusNotice = "removed from playlist: " + truncate(target.Title, 20)
+		return func() tea.Msg {
+			_ = a.opts.Store.RemoveFromPlaylist(context.Background(), plID, id)
+			return nil
+		}
+	}
+
 	// If viewing a temporary custom playlist, remove only from the active playlist.
 	if a.customPlaylistName != "" {
 		a.items = append(a.items[:realIdx], a.items[realIdx+1:]...)
@@ -2187,6 +2295,158 @@ func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				}
 				a.cursor = clickedVPos
 			}
+		}
+	}
+	return a, nil
+}
+
+func (a *App) toggleFavoriteSelected() tea.Cmd {
+	vis := a.visibleItemIndices()
+	if len(vis) == 0 || a.cursor < 0 || a.cursor >= len(vis) {
+		return nil
+	}
+	idx := vis[a.cursor]
+	a.items[idx].IsFavorite = !a.items[idx].IsFavorite
+	fav := a.items[idx].IsFavorite
+	id := a.items[idx].ID
+	for i := range a.library {
+		if a.library[i].ID == id {
+			a.library[i].IsFavorite = fav
+			break
+		}
+	}
+	if a.playingItem != nil && a.playingItem.ID == id {
+		a.playingItem.IsFavorite = fav
+	}
+	if fav {
+		a.statusNotice = "favorited ♥ " + truncate(a.items[idx].Title, 22)
+	} else {
+		a.statusNotice = "unfavorited " + truncate(a.items[idx].Title, 22)
+	}
+	if sourceTabs[a.sourceTab].sourceType == "fav" && a.customPlaylistName == "" {
+		a.applySourceTab()
+	}
+	if a.opts.Store != nil {
+		return func() tea.Msg {
+			_, _ = a.opts.Store.ToggleFavorite(context.Background(), id)
+			return nil
+		}
+	}
+	return nil
+}
+
+func (a *App) fetchPlaylistsCmd(notice string) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Store == nil {
+			return playlistsLoadedMsg{notice: notice}
+		}
+		pls, err := a.opts.Store.ListPlaylists(context.Background())
+		return playlistsLoadedMsg{playlists: pls, notice: notice, err: err}
+	}
+}
+
+func (a *App) handlePlaylistsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	act := a.playlistsModal.HandleKey(msg)
+	switch act {
+	case modals.PlaylistActionClose:
+		a.overlay = OverlayNone
+	case modals.PlaylistActionOpen:
+		if pl, ok := a.playlistsModal.Selected(); ok {
+			return a, func() tea.Msg {
+				if a.opts.Store == nil {
+					return playlistItemsLoadedMsg{id: pl.ID, name: pl.Name, err: fmt.Errorf("db unavailable")}
+				}
+				items, err := a.opts.Store.ListPlaylistItems(context.Background(), pl.ID)
+				return playlistItemsLoadedMsg{id: pl.ID, name: pl.Name, items: items, err: err}
+			}
+		}
+	case modals.PlaylistActionCreate:
+		name := strings.TrimSpace(a.playlistsModal.Input)
+		if name == "" || a.opts.Store == nil {
+			return a, nil
+		}
+		id := provider.DeterministicID("pl", name)
+		return a, func() tea.Msg {
+			if err := a.opts.Store.CreatePlaylist(context.Background(), id, name); err != nil {
+				return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
+			}
+			pls, err := a.opts.Store.ListPlaylists(context.Background())
+			return playlistsLoadedMsg{playlists: pls, notice: "created playlist: " + name, err: err}
+		}
+	case modals.PlaylistActionDelete:
+		if pl, ok := a.playlistsModal.Selected(); ok && a.opts.Store != nil {
+			return a, func() tea.Msg {
+				if err := a.opts.Store.DeletePlaylist(context.Background(), pl.ID); err != nil {
+					return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
+				}
+				pls, err := a.opts.Store.ListPlaylists(context.Background())
+				return playlistsLoadedMsg{playlists: pls, notice: "deleted playlist: " + pl.Name, err: err}
+			}
+		}
+	case modals.PlaylistActionAddCurrent:
+		pl, ok := a.playlistsModal.Selected()
+		if !ok || a.opts.Store == nil {
+			return a, nil
+		}
+		var target *db.MediaItem
+		if vis := a.visibleItemIndices(); len(vis) > 0 && a.cursor >= 0 && a.cursor < len(vis) {
+			it := a.items[vis[a.cursor]]
+			target = &it
+		} else if a.playingItem != nil {
+			it := *a.playingItem
+			target = &it
+		}
+		if target == nil {
+			a.statusNotice = "no track selected"
+			return a, nil
+		}
+		item := *target
+		return a, func() tea.Msg {
+			ctx := context.Background()
+			_ = a.opts.Store.UpsertMediaItem(ctx, item)
+			if err := a.opts.Store.AddToPlaylist(ctx, pl.ID, item.ID); err != nil {
+				return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
+			}
+			pls, err := a.opts.Store.ListPlaylists(ctx)
+			return playlistsLoadedMsg{playlists: pls, notice: fmt.Sprintf("added to %s", pl.Name), err: err}
+		}
+	case modals.PlaylistActionImportFile:
+		p := strings.TrimSpace(a.playlistsModal.Input)
+		if p == "" || a.opts.Store == nil {
+			return a, nil
+		}
+		return a, func() tea.Msg {
+			items, err := provider.ImportPlaylistFile(p)
+			if err != nil {
+				return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
+			}
+			ctx := context.Background()
+			name := strings.TrimSuffix(p[strings.LastIndex(p, "/")+1:], ".m3u8")
+			name = strings.TrimSuffix(name, ".m3u")
+			name = strings.TrimSuffix(name, ".pls")
+			if name == "" {
+				name = "Imported"
+			}
+			plID := provider.DeterministicID("pl", name+":"+p)
+			_ = a.opts.Store.CreatePlaylist(ctx, plID, name)
+			for _, it := range items {
+				_ = a.opts.Store.UpsertMediaItem(ctx, it)
+				_ = a.opts.Store.AddToPlaylist(ctx, plID, it.ID)
+			}
+			pls, lErr := a.opts.Store.ListPlaylists(ctx)
+			return playlistsLoadedMsg{playlists: pls, notice: fmt.Sprintf("imported %s (%d)", name, len(items)), err: lErr}
+		}
+	case modals.PlaylistActionExportFile:
+		p := strings.TrimSpace(a.playlistsModal.Input)
+		if p == "" {
+			return a, nil
+		}
+		itemsCopy := append([]db.MediaItem(nil), a.items...)
+		return a, func() tea.Msg {
+			if err := provider.ExportM3U(p, itemsCopy); err != nil {
+				return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
+			}
+			return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, notice: fmt.Sprintf("exported %d tracks to %s", len(itemsCopy), p)}
 		}
 	}
 	return a, nil
@@ -2370,6 +2630,8 @@ func (a *App) View() string {
 		body = a.renderHelp(innerW, bodyH)
 	case OverlayEQ:
 		body = a.eqModal.View(innerW, bodyH, a.modalPalette())
+	case OverlayPlaylists:
+		body = a.playlistsModal.View(innerW, bodyH, a.modalPalette())
 	default:
 		if a.layout == LayoutCockpit && innerW >= 72 {
 			body = a.renderCockpitBody(innerW, bodyH)
@@ -2738,12 +3000,16 @@ func (a *App) renderQueue(w, h int) string {
 		if it.Artist != "" {
 			title = it.Artist + " — " + it.Title
 		}
-		avail := max(8, w-len(prefix)-len(rightMeta)-6)
+		favMark := ""
+		if it.IsFavorite {
+			favMark = "♥ "
+		}
+		avail := max(8, w-len(prefix)-len(rightMeta)-len(favMark)-6)
 		numFmt := "%02d"
 		if len(a.items) >= 100 {
 			numFmt = "%03d"
 		}
-		left := fmt.Sprintf("%s"+numFmt+". %s", prefix, idx+1, truncate(title, avail))
+		left := fmt.Sprintf("%s"+numFmt+". %s%s", prefix, idx+1, favMark, truncate(title, avail))
 
 		if vPos == a.cursor {
 			lines = append(lines, joinLR(accent.Render(left), muted.Render(rightMeta), w))
@@ -2863,7 +3129,7 @@ func (a *App) renderHelp(w, h int) string {
 		fg.Render("  z shuffle    r repeat   -/+ vol   M mute   e EQ   [/] speed   S sleep"),
 		"",
 		accent.Render("Playlists & Radio"),
-		fg.Render("  Tab/S-Tab tabs   f filter   A play next   x remove   Esc back"),
+		fg.Render("  Tab/S-Tab tabs   P playlists   F fav   f filter   A next   x remove"),
 		fg.Render("  g radio browser (/ filter, Enter load/play, o peek, s save)"),
 		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)   R scan local dirs"),
 		"",
@@ -2913,6 +3179,8 @@ func (a *App) renderFooter(w int) string {
 		hints = "?/Esc/Enter close"
 	case OverlayEQ:
 		hints = "←→ band · ↑↓ ±1dB · p preset · ␣ on/off · r flat · Enter save · Esc revert"
+	case OverlayPlaylists:
+		hints = "Enter open · a add track · n new · i import · w export · d delete · Esc close"
 	default:
 		if a.queueFiltering {
 			hints = "Type to filter · ↑↓ move · Enter keep · Esc clear"

@@ -71,4 +71,17 @@ CREATE TABLE IF NOT EXISTS telemetry_logs (
     repaired      INTEGER NOT NULL DEFAULT 0,
     top_rrf_score REAL NOT NULL DEFAULT 0.0
 );
+
+CREATE TABLE IF NOT EXISTS playlists (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS playlist_items (
+    playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    media_id    TEXT NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    PRIMARY KEY (playlist_id, media_id)
+);
 `

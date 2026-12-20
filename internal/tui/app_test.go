@@ -620,3 +620,86 @@ accent = "#ff79c6"
 		t.Fatalf("expected EQ persisted to config.toml, got %+v err=%v", reloaded.Audio.EQ, err)
 	}
 }
+
+func TestBlock3FavoritesHistoryAndPlaylists(t *testing.T) {
+	dir := t.TempDir()
+	store, err := db.Open(filepath.Join(dir, "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	item := db.MediaItem{ID: "loc_1", SourceType: "local", SourceURI: "/tmp/lofi.flac", MediaKind: "music", Title: "Warm Tape", Artist: "Beats", DurationSec: 120}
+	if err := store.UpsertMediaItem(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+
+	mp := newMockPlayer()
+	app := NewApp(Options{
+		Config: config.Default(),
+		Store:  store,
+		Player: mp,
+	})
+	app.Update(app.loadLibraryCmd("")())
+
+	// Toggle favorite ('F') and check Favorites tab.
+	_, favCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
+	if favCmd != nil {
+		app.Update(favCmd())
+	}
+	if !app.items[0].IsFavorite {
+		t.Fatalf("expected item favorited")
+	}
+	app.sourceTab = 5 // Favorites
+	app.applySourceTab()
+	if len(app.items) != 1 || app.items[0].ID != "loc_1" {
+		t.Fatalf("expected Favorites tab to include loc_1, got %+v", app.items)
+	}
+	if out := app.View(); !strings.Contains(out, "♥") {
+		t.Fatalf("expected heart badge in Favorites view, got:\n%s", out)
+	}
+
+	// Play track to record history and check Recent tab.
+	_, playCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if playCmd != nil {
+		playCmd()
+	}
+	app.sourceTab = 6 // Recent
+	app.applySourceTab()
+	if len(app.items) != 1 || app.items[0].PlayCount != 1 {
+		t.Fatalf("expected Recent tab to show loc_1 with play_count=1, got %+v", app.items)
+	}
+
+	// Open Playlists ('P'), create playlist, add current track, and open it.
+	_, listCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
+	if app.overlay != OverlayPlaylists || listCmd == nil {
+		t.Fatalf("expected OverlayPlaylists after 'P'")
+	}
+	app.Update(listCmd())
+
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	for _, r := range "Focus" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	_, createCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if createCmd == nil {
+		t.Fatalf("expected create playlist cmd")
+	}
+	app.Update(createCmd())
+
+	_, addCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	if addCmd == nil {
+		t.Fatalf("expected add-to-playlist cmd")
+	}
+	app.Update(addCmd())
+
+	_, openCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if openCmd == nil {
+		t.Fatalf("expected open playlist cmd")
+	}
+	app.Update(openCmd())
+	if app.customPlaylistName != "Focus" || len(app.items) != 1 || app.items[0].ID != "loc_1" {
+		t.Fatalf("expected Focus playlist loaded with loc_1, name=%q items=%+v", app.customPlaylistName, app.items)
+	}
+}

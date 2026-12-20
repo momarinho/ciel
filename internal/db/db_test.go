@@ -52,6 +52,40 @@ func TestStoreLifecycle(t *testing.T) {
 		t.Fatalf("EnqueueIngestion failed: id=%d err=%v", jobID, err)
 	}
 
+	// Favorites, play history, and persistent playlists.
+	fav, err := store.ToggleFavorite(ctx, item.ID)
+	if err != nil || !fav {
+		t.Fatalf("expected favorite=true, got %v err=%v", fav, err)
+	}
+	if err := store.RecordPlay(ctx, item.ID); err != nil {
+		t.Fatalf("RecordPlay failed: %v", err)
+	}
+	items, err = store.ListMediaItems(ctx)
+	if err != nil || !items[0].IsFavorite || items[0].PlayCount != 1 || !items[0].LastPlayedAt.Valid {
+		t.Fatalf("expected favorite+play history persisted, got %+v err=%v", items, err)
+	}
+
+	if err := store.CreatePlaylist(ctx, "pl_lofi", "Lofi Focus"); err != nil {
+		t.Fatalf("CreatePlaylist: %v", err)
+	}
+	if err := store.AddToPlaylist(ctx, "pl_lofi", item.ID); err != nil {
+		t.Fatalf("AddToPlaylist: %v", err)
+	}
+	pls, err := store.ListPlaylists(ctx)
+	if err != nil || len(pls) != 1 || pls[0].ItemCount != 1 {
+		t.Fatalf("expected 1 playlist with 1 item, got %+v err=%v", pls, err)
+	}
+	plItems, err := store.ListPlaylistItems(ctx, "pl_lofi")
+	if err != nil || len(plItems) != 1 || plItems[0].ID != item.ID {
+		t.Fatalf("expected playlist item %q, got %+v err=%v", item.ID, plItems, err)
+	}
+	if err := store.RemoveFromPlaylist(ctx, "pl_lofi", item.ID); err != nil {
+		t.Fatalf("RemoveFromPlaylist: %v", err)
+	}
+	if err := store.DeletePlaylist(ctx, "pl_lofi"); err != nil {
+		t.Fatalf("DeletePlaylist: %v", err)
+	}
+
 	if err := store.DeleteMediaItem(ctx, item.ID); err != nil {
 		t.Fatalf("DeleteMediaItem failed: %v", err)
 	}

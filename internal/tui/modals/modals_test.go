@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/momarinho/ciel/internal/db"
 	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/sidecar"
 )
@@ -194,5 +195,24 @@ func TestEQModalControlsAndRevert(t *testing.T) {
 	}
 	if act := eq.HandleKey(tea.KeyMsg{Type: tea.KeyEsc}); act != EQActionRevert || eq.Enabled || eq.Preset != "flat" {
 		t.Fatalf("expected Esc to revert EQ state, got enabled=%v preset=%q act=%v", eq.Enabled, eq.Preset, act)
+	}
+}
+
+func TestPlaylistsModalCreateOpenAndExport(t *testing.T) {
+	pm := NewPlaylistsModal()
+	pm.Open([]db.Playlist{{ID: "pl_1", Name: "Night Drive", ItemCount: 12}})
+
+	if out := pm.View(80, 10, testPalette()); !strings.Contains(out, "Night Drive") || !strings.Contains(out, "12 tracks") {
+		t.Fatalf("expected playlist rendered, got:\n%s", out)
+	}
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != PlaylistActionOpen {
+		t.Fatalf("expected PlaylistActionOpen, got %v", act)
+	}
+	pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	for _, r := range "Chill" {
+		pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != PlaylistActionCreate || pm.Input != "Chill" {
+		t.Fatalf("expected PlaylistActionCreate with input Chill, got act=%v input=%q", act, pm.Input)
 	}
 }
