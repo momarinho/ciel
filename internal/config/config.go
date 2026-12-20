@@ -23,20 +23,71 @@ type RadioConfig struct {
 }
 
 type VisualizerConfig struct {
-	Mode           string   `toml:"mode"`            // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope
-	BarStyle       string   `toml:"bar_style"`       // cava | led | block | dot
-	Bars           int      `toml:"bars"`            // 0 = auto
-	BarWidth       int      `toml:"bar_width"`       // 1..6
-	BarSpacing     int      `toml:"bar_spacing"`     // 0..4
-	Orientation    string   `toml:"orientation"`     // bottom | top | center | stereo-mirror
-	Reverse        bool     `toml:"reverse"`
-	Gradient       []string `toml:"gradient"`        // empty = interpolate active theme Low -> Mid -> High -> Peak
-	PeakHold       bool     `toml:"peak_hold"`
-	PeakChar       string   `toml:"peak_char"`
-	Monstercat     bool     `toml:"monstercat"`
-	Gravity        float64  `toml:"gravity"`
-	NoiseReduction float64  `toml:"noise_reduction"`
-	Sensitivity    float64  `toml:"sensitivity"`
+	Mode           string            `toml:"mode"`            // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope
+	BarStyle       string            `toml:"bar_style"`       // cava | led | block | dot
+	Bars           int               `toml:"bars"`            // 0 = auto
+	BarWidth       int               `toml:"bar_width"`       // 1..6
+	BarSpacing     int               `toml:"bar_spacing"`     // 0..4
+	Orientation    string            `toml:"orientation"`     // bottom | top | center | stereo-mirror
+	Reverse        bool              `toml:"reverse"`
+	Gradient       []string          `toml:"gradient"`        // empty = interpolate active theme Low -> Mid -> High -> Peak
+	PeakHold       bool              `toml:"peak_hold"`
+	PeakChar       string            `toml:"peak_char"`
+	Monstercat     bool              `toml:"monstercat"`
+	Gravity        float64           `toml:"gravity"`
+	NoiseReduction float64           `toml:"noise_reduction"`
+	Sensitivity    float64           `toml:"sensitivity"`
+	ArcEnCiel      ArcEnCielConfig   `toml:"arc_en_ciel"`
+	Bebop          BebopConfig       `toml:"bebop"`
+	Hyperspace     HyperspaceConfig  `toml:"hyperspace"`
+	DriversHigh    DriversHighConfig `toml:"drivers_high"`
+	Scope          ScopeConfig       `toml:"scope"`
+}
+
+type ArcEnCielConfig struct {
+	WaveCount int     `toml:"wave_count"` // 1..3
+	Style     string  `toml:"style"`      // line | filled | dotted
+	Amplitude float64 `toml:"amplitude"`  // 0.4..1.6
+	Speed     float64 `toml:"speed"`      // 0.2..3.0
+	Mirror    bool    `toml:"mirror"`
+	Palette   string  `toml:"palette"`    // theme | prism | ocean | sunset | mono
+}
+
+type BebopConfig struct {
+	BarWidth   int    `toml:"bar_width"`   // 1..4
+	BarSpacing int    `toml:"bar_spacing"` // 0..3
+	PeakHold   bool   `toml:"peak_hold"`
+	Mirror     bool   `toml:"mirror"`
+	Palette    string `toml:"palette"`     // theme | noir | amber | ocean | mono
+}
+
+type HyperspaceConfig struct {
+	Stars     int     `toml:"stars"`      // 24..160
+	Trail     float64 `toml:"trail"`      // 0.5..3.0
+	Speed     float64 `toml:"speed"`      // 0.2..3.0
+	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
+	Direction string  `toml:"direction"`  // forward | reverse
+	Palette   string  `toml:"palette"`    // theme | cyan | amber | crimson | mono
+}
+
+type ScopeConfig struct {
+	Style     string  `toml:"style"`     // line | mirror | bars | dots
+	Gain      float64 `toml:"gain"`      // 0.4..2.5
+	Baseline  bool    `toml:"baseline"`
+	Thickness bool    `toml:"thickness"`
+	Palette   string  `toml:"palette"`   // theme | phosphor | amber | cyan | mono
+}
+
+type DriversHighConfig struct {
+	SunStyle    string  `toml:"sun_style"`    // striped | solid | ring | off
+	Skyline     string  `toml:"skyline"`      // eq | mountains | off
+	Palette     string  `toml:"palette"`      // theme | outrun | synth | emerald | mono
+	Stars       bool    `toml:"stars"`
+	Horizon     float64 `toml:"horizon"`      // 0.20..0.60
+	Speed       float64 `toml:"speed"`        // 0.2..3.0
+	GridDensity int     `toml:"grid_density"` // 4..12
+	RoadLanes   int     `toml:"road_lanes"`   // 2..8
+	BeatPulse   float64 `toml:"beat_pulse"`   // 0.0..2.0
 }
 
 type PlayerConfig struct {
@@ -78,6 +129,194 @@ type CloudLLMConfig struct {
 	ChatModel string `toml:"chat_model"`
 }
 
+func DefaultArcEnCiel() ArcEnCielConfig {
+	return ArcEnCielConfig{
+		WaveCount: 3,
+		Style:     "line",
+		Amplitude: 1.0,
+		Speed:     1.0,
+		Mirror:    false,
+		Palette:   "theme",
+	}
+}
+
+func (a *ArcEnCielConfig) Normalize() {
+	if a.WaveCount < 1 || a.WaveCount > 3 {
+		a.WaveCount = 3
+	}
+	switch strings.ToLower(strings.TrimSpace(a.Style)) {
+	case "line", "filled", "dotted":
+		a.Style = strings.ToLower(strings.TrimSpace(a.Style))
+	default:
+		a.Style = "line"
+	}
+	if a.Amplitude < 0.4 || a.Amplitude > 1.6 {
+		a.Amplitude = 1.0
+	}
+	if a.Speed < 0.2 || a.Speed > 3.0 {
+		a.Speed = 1.0
+	}
+	switch strings.ToLower(strings.TrimSpace(a.Palette)) {
+	case "theme", "prism", "ocean", "sunset", "mono":
+		a.Palette = strings.ToLower(strings.TrimSpace(a.Palette))
+	default:
+		a.Palette = "theme"
+	}
+}
+
+func DefaultBebop() BebopConfig {
+	return BebopConfig{
+		BarWidth:   2,
+		BarSpacing: 1,
+		PeakHold:   true,
+		Mirror:     false,
+		Palette:    "theme",
+	}
+}
+
+func (b *BebopConfig) Normalize() {
+	if b.BarWidth < 1 || b.BarWidth > 4 {
+		b.BarWidth = 2
+	}
+	if b.BarSpacing < 0 || b.BarSpacing > 3 {
+		b.BarSpacing = 1
+	}
+	switch strings.ToLower(strings.TrimSpace(b.Palette)) {
+	case "theme", "noir", "amber", "ocean", "mono":
+		b.Palette = strings.ToLower(strings.TrimSpace(b.Palette))
+	default:
+		b.Palette = "theme"
+	}
+}
+
+func DefaultHyperspace() HyperspaceConfig {
+	return HyperspaceConfig{
+		Stars:     72,
+		Trail:     1.0,
+		Speed:     1.0,
+		BeatPulse: 1.0,
+		Direction: "forward",
+		Palette:   "theme",
+	}
+}
+
+func (h *HyperspaceConfig) Normalize() {
+	if h.Stars < 24 || h.Stars > 160 {
+		h.Stars = 72
+	}
+	if h.Trail < 0.5 || h.Trail > 3.0 {
+		h.Trail = 1.0
+	}
+	if h.Speed < 0.2 || h.Speed > 3.0 {
+		h.Speed = 1.0
+	}
+	if h.BeatPulse < 0 || h.BeatPulse > 2.0 {
+		h.BeatPulse = 1.0
+	}
+	switch strings.ToLower(strings.TrimSpace(h.Direction)) {
+	case "forward", "reverse":
+		h.Direction = strings.ToLower(strings.TrimSpace(h.Direction))
+	default:
+		h.Direction = "forward"
+	}
+	switch strings.ToLower(strings.TrimSpace(h.Palette)) {
+	case "theme", "cyan", "amber", "crimson", "mono":
+		h.Palette = strings.ToLower(strings.TrimSpace(h.Palette))
+	default:
+		h.Palette = "theme"
+	}
+}
+
+func DefaultScope() ScopeConfig {
+	return ScopeConfig{
+		Style:     "line",
+		Gain:      1.0,
+		Baseline:  true,
+		Thickness: false,
+		Palette:   "theme",
+	}
+}
+
+func (s *ScopeConfig) Normalize() {
+	switch strings.ToLower(strings.TrimSpace(s.Style)) {
+	case "line", "mirror", "bars", "dots":
+		s.Style = strings.ToLower(strings.TrimSpace(s.Style))
+	default:
+		s.Style = "line"
+	}
+	if s.Gain < 0.4 || s.Gain > 2.5 {
+		s.Gain = 1.0
+	}
+	switch strings.ToLower(strings.TrimSpace(s.Palette)) {
+	case "theme", "phosphor", "amber", "cyan", "mono":
+		s.Palette = strings.ToLower(strings.TrimSpace(s.Palette))
+	default:
+		s.Palette = "theme"
+	}
+}
+
+func DefaultDriversHigh() DriversHighConfig {
+	return DriversHighConfig{
+		SunStyle:    "striped",
+		Skyline:     "eq",
+		Palette:     "theme",
+		Stars:       true,
+		Horizon:     0.35,
+		Speed:       1.0,
+		GridDensity: 6,
+		RoadLanes:   4,
+		BeatPulse:   1.0,
+	}
+}
+
+func (d *DriversHighConfig) Normalize() {
+	switch strings.ToLower(strings.TrimSpace(d.SunStyle)) {
+	case "striped", "solid", "ring", "off":
+		d.SunStyle = strings.ToLower(strings.TrimSpace(d.SunStyle))
+	default:
+		d.SunStyle = "striped"
+	}
+
+	switch strings.ToLower(strings.TrimSpace(d.Skyline)) {
+	case "eq", "mountains", "off":
+		d.Skyline = strings.ToLower(strings.TrimSpace(d.Skyline))
+	default:
+		d.Skyline = "eq"
+	}
+
+	switch strings.ToLower(strings.TrimSpace(d.Palette)) {
+	case "theme", "outrun", "synth", "emerald", "mono":
+		d.Palette = strings.ToLower(strings.TrimSpace(d.Palette))
+	default:
+		d.Palette = "theme"
+	}
+
+	if d.Horizon < 0.20 || d.Horizon > 0.60 {
+		d.Horizon = 0.35
+	}
+	if d.Speed < 0.2 || d.Speed > 3.0 {
+		d.Speed = 1.0
+	}
+	if d.GridDensity < 4 {
+		d.GridDensity = 6
+	}
+	if d.GridDensity > 12 {
+		d.GridDensity = 12
+	}
+	if d.RoadLanes < 2 {
+		d.RoadLanes = 4
+	}
+	if d.RoadLanes > 8 {
+		d.RoadLanes = 8
+	}
+	if d.BeatPulse < 0 {
+		d.BeatPulse = 0
+	}
+	if d.BeatPulse > 2.0 {
+		d.BeatPulse = 2.0
+	}
+}
+
 func DefaultVisualizer() VisualizerConfig {
 	return VisualizerConfig{
 		Mode:           "arc-en-ciel",
@@ -94,6 +333,11 @@ func DefaultVisualizer() VisualizerConfig {
 		Gravity:        1.0,
 		NoiseReduction: 0.77,
 		Sensitivity:    1.0,
+		ArcEnCiel:      DefaultArcEnCiel(),
+		Bebop:          DefaultBebop(),
+		Hyperspace:     DefaultHyperspace(),
+		DriversHigh:    DefaultDriversHigh(),
+		Scope:          DefaultScope(),
 	}
 }
 
@@ -161,6 +405,11 @@ func (v *VisualizerConfig) Normalize() {
 	if v.Gradient == nil {
 		v.Gradient = []string{}
 	}
+	v.ArcEnCiel.Normalize()
+	v.Bebop.Normalize()
+	v.Hyperspace.Normalize()
+	v.DriversHigh.Normalize()
+	v.Scope.Normalize()
 }
 
 func Default() Config {

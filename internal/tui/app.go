@@ -60,6 +60,7 @@ const (
 	OverlayTelemetry
 	OverlayVisConfig
 	OverlayRadio
+	OverlayHelp
 )
 
 type Options struct {
@@ -183,6 +184,8 @@ type App struct {
 	items              []db.MediaItem
 	sourceTab          int
 	customPlaylistName string
+	queueFilter        string
+	queueFiltering     bool
 	cursor             int
 	scroll             int
 	playingIdx         int
@@ -538,6 +541,8 @@ func (a *App) loadCustomPlaylist(name string, stations []provider.RadioStation, 
 		playIdx = 0
 	}
 	a.customPlaylistName = name
+	a.queueFilter = ""
+	a.queueFiltering = false
 	a.items = items
 	a.cursor = playIdx
 	a.scroll = 0
@@ -590,6 +595,8 @@ func (a *App) applySourceTab() {
 }
 
 func (a *App) cycleSourceTab(dir int) {
+	a.queueFilter = ""
+	a.queueFiltering = false
 	if a.customPlaylistName != "" {
 		// Leaving a temporary radio playlist returns cleanly to library tabs.
 		a.customPlaylistName = ""
@@ -901,6 +908,12 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return a, nil
+	case OverlayHelp:
+		switch msg.String() {
+		case "esc", "?", "f1", "q", "enter":
+			a.overlay = OverlayNone
+		}
+		return a, nil
 	}
 
 	// Fullscreen visualizer mode keys.
@@ -927,21 +940,62 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
+	// Live queue filter typing mode ('f').
+	if a.queueFiltering {
+		switch msg.String() {
+		case "esc":
+			a.queueFiltering = false
+			a.queueFilter = ""
+			a.cursor = 0
+			a.scroll = 0
+		case "enter":
+			a.queueFiltering = false
+		case "backspace":
+			if len(a.queueFilter) > 0 {
+				r := []rune(a.queueFilter)
+				a.queueFilter = string(r[:len(r)-1])
+				a.cursor = 0
+				a.scroll = 0
+			}
+		case "up":
+			if a.cursor > 0 {
+				a.cursor--
+			}
+		case "down":
+			if vis := a.visibleItemIndices(); a.cursor < len(vis)-1 {
+				a.cursor++
+			}
+		default:
+			if len(msg.Runes) > 0 {
+				a.queueFilter += string(msg.Runes)
+				a.cursor = 0
+				a.scroll = 0
+			}
+		}
+		return a, nil
+	}
+
+	visIndices := a.visibleItemIndices()
+
 	switch msg.String() {
 	case "q":
 		a.shutdown()
 		return a, tea.Quit
+	case "?", "f1":
+		a.overlay = OverlayHelp
+	case "f":
+		a.queueFiltering = true
 	case "up", "k":
 		if a.cursor > 0 {
 			a.cursor--
 		}
 	case "down", "j":
-		if a.cursor < len(a.items)-1 {
+		if a.cursor < len(visIndices)-1 {
 			a.cursor++
 		}
 	case "enter":
-		if len(a.items) > 0 {
-			return a, a.startTrackAt(a.cursor)
+		if len(visIndices) > 0 && a.cursor < len(visIndices) {
+			return a, a.startTrackAt(visIndices[a.cursor])
 		}
 	case " ":
 		a.togglePlayPause()
@@ -984,6 +1038,12 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.theme = NextTheme(a.theme.Name)
 		a.statusNotice = "theme: " + a.theme.Name
 	case "esc":
+		if a.queueFilter != "" {
+			a.queueFilter = ""
+			a.cursor = 0
+			a.scroll = 0
+			return a, nil
+		}
 		if a.customPlaylistName != "" {
 			a.overlay = OverlayRadio
 			return a, nil
@@ -1010,8 +1070,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		a.statusNotice = "repeat: " + a.repeat
 	case "A":
-		if len(a.items) > 0 {
-			it := a.items[a.cursor]
+		if vis := a.visibleItemIndices(); len(vis) > 0 && a.cursor < len(vis) {
+			it := a.items[vis[a.cursor]]
 			a.playNextIDs = append(a.playNextIDs, it.ID)
 			a.statusNotice = "play next: " + truncate(it.Title, 36)
 		}
@@ -1023,8 +1083,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.statusNotice = "scanning local music dirs..."
 		return a, a.scanLocalCmd()
 	case "i":
-		if len(a.items) > 0 {
-			return a, a.enqueueIngestCmd(a.items[a.cursor])
+		if vis := a.visibleItemIndices(); len(vis) > 0 && a.cursor < len(vis) {
+			return a, a.enqueueIngestCmd(a.items[vis[a.cursor]])
 		}
 	case "/":
 		a.searchModal.Reset()
@@ -1032,7 +1092,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "l":
 		idx := a.playingIdx
 		if idx < 0 || idx >= len(a.items) {
-			idx = a.cursor
+			if vis := a.visibleItemIndices(); a.cursor >= 0 && a.cursor < len(vis) {
+				idx = vis[a.cursor]
+			}
 		}
 		if idx >= 0 && idx < len(a.items) {
 			it := a.items[idx]
@@ -1166,6 +1228,265 @@ var visConfigFields = []visConfigField{
 	},
 }
 
+var driversHighSunStyles = []string{"striped", "solid", "ring", "off"}
+var driversHighSkylines = []string{"eq", "mountains", "off"}
+var driversHighPalettes = []string{"theme", "outrun", "synth", "emerald", "mono"}
+
+var driversHighConfigFields = []visConfigField{
+	visConfigFields[0], // Mode
+	{
+		label: "Sun Style",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.DriversHigh.SunStyle },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.DriversHigh.SunStyle = cycleString(driversHighSunStyles, c.DriversHigh.SunStyle, dir)
+		},
+	},
+	{
+		label: "Skyline",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.DriversHigh.Skyline },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.DriversHigh.Skyline = cycleString(driversHighSkylines, c.DriversHigh.Skyline, dir)
+		},
+	},
+	{
+		label: "Palette",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.DriversHigh.Palette },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.DriversHigh.Palette = cycleString(driversHighPalettes, c.DriversHigh.Palette, dir)
+		},
+	},
+	{
+		label: "Stars",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.DriversHigh.Stars) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.DriversHigh.Stars = !c.DriversHigh.Stars },
+	},
+	{
+		label: "Horizon",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d%%", int(c.DriversHigh.Horizon*100+0.5)) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.DriversHigh.Horizon = round2(clampFloat(c.DriversHigh.Horizon+float64(dir)*0.05, 0.20, 0.60))
+		},
+	},
+	{
+		label: "Speed",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.DriversHigh.Speed) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.DriversHigh.Speed = round2(clampFloat(c.DriversHigh.Speed+float64(dir)*0.2, 0.2, 3.0))
+		},
+	},
+	{
+		label: "Grid Density",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.DriversHigh.GridDensity) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.DriversHigh.GridDensity = clampInt(c.DriversHigh.GridDensity+dir, 4, 12)
+		},
+	},
+	{
+		label: "Road Lanes",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.DriversHigh.RoadLanes) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.DriversHigh.RoadLanes = clampInt(c.DriversHigh.RoadLanes+dir, 2, 8)
+		},
+	},
+	{
+		label: "Beat Pulse",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.DriversHigh.BeatPulse) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.DriversHigh.BeatPulse = round2(clampFloat(c.DriversHigh.BeatPulse+float64(dir)*0.2, 0.0, 2.0))
+		},
+	},
+}
+
+var arcEnCielStyles = []string{"line", "filled", "dotted"}
+var arcEnCielPalettes = []string{"theme", "prism", "ocean", "sunset", "mono"}
+
+var arcEnCielConfigFields = []visConfigField{
+	visConfigFields[0], // Mode
+	{
+		label: "Wave Count",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.ArcEnCiel.WaveCount) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.WaveCount = clampInt(c.ArcEnCiel.WaveCount+dir, 1, 3)
+		},
+	},
+	{
+		label: "Style",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.Style },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.Style = cycleString(arcEnCielStyles, c.ArcEnCiel.Style, dir)
+		},
+	},
+	{
+		label: "Palette",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.Palette },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.Palette = cycleString(arcEnCielPalettes, c.ArcEnCiel.Palette, dir)
+		},
+	},
+	{
+		label: "Mirror",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.Mirror) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.Mirror = !c.ArcEnCiel.Mirror },
+	},
+	{
+		label: "Amplitude",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.ArcEnCiel.Amplitude) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.Amplitude = round2(clampFloat(c.ArcEnCiel.Amplitude+float64(dir)*0.1, 0.4, 1.6))
+		},
+	},
+	{
+		label: "Speed",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.ArcEnCiel.Speed) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.Speed = round2(clampFloat(c.ArcEnCiel.Speed+float64(dir)*0.2, 0.2, 3.0))
+		},
+	},
+}
+
+var bebopPalettes = []string{"theme", "noir", "amber", "ocean", "mono"}
+
+var bebopConfigFields = []visConfigField{
+	visConfigFields[0], // Mode
+	{
+		label: "Bar Width",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.Bebop.BarWidth) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Bebop.BarWidth = clampInt(c.Bebop.BarWidth+dir, 1, 4)
+		},
+	},
+	{
+		label: "Bar Spacing",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.Bebop.BarSpacing) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Bebop.BarSpacing = clampInt(c.Bebop.BarSpacing+dir, 0, 3)
+		},
+	},
+	{
+		label: "Palette",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Bebop.Palette },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Bebop.Palette = cycleString(bebopPalettes, c.Bebop.Palette, dir)
+		},
+	},
+	{
+		label: "Peak Hold",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Bebop.PeakHold) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Bebop.PeakHold = !c.Bebop.PeakHold },
+	},
+	{
+		label: "Mirror",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Bebop.Mirror) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Bebop.Mirror = !c.Bebop.Mirror },
+	},
+	visConfigFields[9],  // Sensitivity (shared FFT)
+	visConfigFields[10], // Gravity (shared FFT)
+}
+
+var hyperspaceDirections = []string{"forward", "reverse"}
+var hyperspacePalettes = []string{"theme", "cyan", "amber", "crimson", "mono"}
+
+var hyperspaceConfigFields = []visConfigField{
+	visConfigFields[0], // Mode
+	{
+		label: "Stars",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.Hyperspace.Stars) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Hyperspace.Stars = clampInt(c.Hyperspace.Stars+dir*12, 24, 160)
+		},
+	},
+	{
+		label: "Direction",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Hyperspace.Direction },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Hyperspace.Direction = cycleString(hyperspaceDirections, c.Hyperspace.Direction, dir)
+		},
+	},
+	{
+		label: "Palette",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Hyperspace.Palette },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Hyperspace.Palette = cycleString(hyperspacePalettes, c.Hyperspace.Palette, dir)
+		},
+	},
+	{
+		label: "Trail",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Hyperspace.Trail) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Hyperspace.Trail = round2(clampFloat(c.Hyperspace.Trail+float64(dir)*0.25, 0.5, 3.0))
+		},
+	},
+	{
+		label: "Speed",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Hyperspace.Speed) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Hyperspace.Speed = round2(clampFloat(c.Hyperspace.Speed+float64(dir)*0.2, 0.2, 3.0))
+		},
+	},
+	{
+		label: "Beat Pulse",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Hyperspace.BeatPulse) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Hyperspace.BeatPulse = round2(clampFloat(c.Hyperspace.BeatPulse+float64(dir)*0.2, 0.0, 2.0))
+		},
+	},
+}
+
+var scopeStyles = []string{"line", "mirror", "bars", "dots"}
+var scopePalettes = []string{"theme", "phosphor", "amber", "cyan", "mono"}
+
+var scopeConfigFields = []visConfigField{
+	visConfigFields[0], // Mode
+	{
+		label: "Style",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Scope.Style },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Scope.Style = cycleString(scopeStyles, c.Scope.Style, dir)
+		},
+	},
+	{
+		label: "Palette",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Scope.Palette },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Scope.Palette = cycleString(scopePalettes, c.Scope.Palette, dir)
+		},
+	},
+	{
+		label: "Gain",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Scope.Gain) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Scope.Gain = round2(clampFloat(c.Scope.Gain+float64(dir)*0.1, 0.4, 2.5))
+		},
+	},
+	{
+		label: "Baseline",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Scope.Baseline) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Scope.Baseline = !c.Scope.Baseline },
+	},
+	{
+		label: "Thickness",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Scope.Thickness) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Scope.Thickness = !c.Scope.Thickness },
+	},
+}
+
+func (a *App) activeVisConfigFields() []visConfigField {
+	switch a.vis.Mode {
+	case VisArcEnCiel:
+		return arcEnCielConfigFields
+	case VisBebop:
+		return bebopConfigFields
+	case VisHyperspace:
+		return hyperspaceConfigFields
+	case VisDriversHigh:
+		return driversHighConfigFields
+	case VisPodcastScope:
+		return scopeConfigFields
+	default:
+		return visConfigFields
+	}
+}
+
 func (a *App) openVisConfig() {
 	a.cfg.Visualizer.Normalize()
 	a.prevVisCfg = a.cfg.Visualizer
@@ -1186,6 +1507,10 @@ func (a *App) applyVisConfig() {
 }
 
 func (a *App) handleVisConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	fields := a.activeVisConfigFields()
+	if a.visCursor >= len(fields) {
+		a.visCursor = 0
+	}
 	switch msg.String() {
 	case "esc", "c":
 		a.cfg.Visualizer = a.prevVisCfg
@@ -1208,16 +1533,16 @@ func (a *App) handleVisConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	case "down", "j":
-		if a.visCursor < len(visConfigFields)-1 {
+		if a.visCursor < len(fields)-1 {
 			a.visCursor++
 		}
 		return a, nil
 	case "left", "h":
-		visConfigFields[a.visCursor].step(&a.cfg.Visualizer, &a.vis.Mode, -1)
+		fields[a.visCursor].step(&a.cfg.Visualizer, &a.vis.Mode, -1)
 		a.applyVisConfig()
 		return a, nil
 	case "right", "l", " ":
-		visConfigFields[a.visCursor].step(&a.cfg.Visualizer, &a.vis.Mode, 1)
+		fields[a.visCursor].step(&a.cfg.Visualizer, &a.vis.Mode, 1)
 		a.applyVisConfig()
 		return a, nil
 	}
@@ -1623,6 +1948,8 @@ func (a *App) View() string {
 		body = a.telemetryModal.View(innerW, bodyH, a.modalPalette())
 	case OverlayRadio:
 		body = a.radioModal.View(innerW, bodyH, a.modalPalette())
+	case OverlayHelp:
+		body = a.renderHelp(innerW, bodyH)
 	default:
 		if a.layout == LayoutCockpit && innerW >= 72 {
 			body = a.renderCockpitBody(innerW, bodyH)
@@ -1720,7 +2047,14 @@ func (a *App) renderHeader(w int) string {
 	bar := accent.Render(strings.Repeat("━", filled)) +
 		muted.Render(strings.Repeat("─", max(0, barW-filled)))
 
-	line3 := muted.Render(timeStr) + " " + bar + muted.Render(metaStr)
+	metaStyled := muted.Render(fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed))
+	if a.shuffle {
+		metaStyled += accent.Render("  SHF")
+	}
+	if a.repeat != "off" {
+		metaStyled += accent.Render("  RPT:" + strings.ToUpper(a.repeat))
+	}
+	line3 := muted.Render(timeStr) + " " + bar + metaStyled
 	return strings.Join([]string{line1, line2, line3}, "\n")
 }
 
@@ -1828,10 +2162,28 @@ func (a *App) renderSidePanels(w, h int) string {
 	return strings.Join(lines[:h], "\n")
 }
 
+func (a *App) visibleItemIndices() []int {
+	q := strings.ToLower(strings.TrimSpace(a.queueFilter))
+	out := make([]int, 0, len(a.items))
+	for i, it := range a.items {
+		if q == "" {
+			out = append(out, i)
+			continue
+		}
+		hay := strings.ToLower(it.Title + " " + it.Artist + " " + it.SourceType)
+		if strings.Contains(hay, q) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 func (a *App) renderQueue(w, h int) string {
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	visIdx := a.visibleItemIndices()
 
 	// Top line: active playlist / source tabs bar.
 	var tabLine string
@@ -1842,7 +2194,7 @@ func (a *App) renderQueue(w, h int) string {
 		}
 		rpt := "[RPT:" + strings.ToUpper(a.repeat) + "]"
 		left := accent.Render("▸ "+truncate(a.customPlaylistName, max(8, w-42))) + "  " + muted.Render(shf+" "+rpt)
-		right := muted.Render(fmt.Sprintf("%d/%d · Esc radio · Tab lib", min(a.cursor+1, len(a.items)), len(a.items)))
+		right := muted.Render(fmt.Sprintf("%d/%d · Esc radio · Tab lib", min(a.cursor+1, len(visIdx)), len(visIdx)))
 		tabLine = joinLR(left, right, w)
 	} else {
 		var parts []string
@@ -1854,37 +2206,54 @@ func (a *App) renderQueue(w, h int) string {
 			}
 		}
 		left := strings.Join(parts, "  ")
-		right := muted.Render(fmt.Sprintf("%d/%d", min(a.cursor+1, len(a.items)), len(a.items)))
-		if len(a.items) == 0 {
+		right := muted.Render(fmt.Sprintf("%d/%d", min(a.cursor+1, len(visIdx)), len(visIdx)))
+		if len(visIdx) == 0 {
 			right = muted.Render("0 items")
 		}
 		tabLine = joinLR(left, right, w)
 	}
 
-	listH := max(1, h-1)
-	if len(a.items) == 0 {
+	headerLines := []string{tabLine}
+	if a.queueFiltering || a.queueFilter != "" {
+		cur := ""
+		if a.queueFiltering {
+			cur = "█"
+		}
+		headerLines = append(headerLines, fg.Render("filter> "+truncate(a.queueFilter, max(8, w-10))+cur))
+	}
+
+	listH := max(1, h-len(headerLines))
+	if len(visIdx) == 0 {
 		lines := make([]string, h)
-		lines[0] = tabLine
-		if h > 1 {
-			if a.sourceTab == 0 {
-				lines[1] = muted.Render("Library is empty.")
+		copy(lines, headerLines)
+		pos := len(headerLines)
+		if pos < h {
+			if a.queueFilter != "" {
+				lines[pos] = muted.Render("No tracks match filter. Press Esc to clear.")
+			} else if a.sourceTab == 0 {
+				lines[pos] = muted.Render("Library is empty.")
 			} else {
-				lines[1] = muted.Render("No items in " + sourceTabs[a.sourceTab].label + ". Press Tab to switch source.")
+				lines[pos] = muted.Render("No items in " + sourceTabs[a.sourceTab].label + ". Press Tab to switch source.")
 			}
 		}
-		if h > 3 {
-			lines[3] = fg.Render("  R") + muted.Render("  Scan local music_dirs from config.toml")
-		}
-		if h > 4 {
-			lines[4] = fg.Render("  u") + muted.Render("  Import YouTube, RSS podcast, or radio URL")
-		}
-		if h > 5 {
-			lines[5] = fg.Render("  g") + muted.Render("  Open Radio Browser (categories & playlists)")
+		if a.queueFilter == "" {
+			if pos+2 < h {
+				lines[pos+2] = fg.Render("  R") + muted.Render("  Scan local music_dirs from config.toml")
+			}
+			if pos+3 < h {
+				lines[pos+3] = fg.Render("  u") + muted.Render("  Import YouTube, RSS podcast, or radio URL")
+			}
+			if pos+4 < h {
+				lines[pos+4] = fg.Render("  g") + muted.Render("  Open Radio Browser (categories & playlists)")
+			}
 		}
 		return strings.Join(lines, "\n")
 	}
 
 	// Keep cursor in viewport.
+	if a.cursor >= len(visIdx) {
+		a.cursor = max(0, len(visIdx)-1)
+	}
 	if a.cursor < a.scroll {
 		a.scroll = a.cursor
 	}
@@ -1893,18 +2262,19 @@ func (a *App) renderQueue(w, h int) string {
 	}
 
 	lines := make([]string, 0, h)
-	lines = append(lines, tabLine)
+	lines = append(lines, headerLines...)
 	for row := 0; row < listH; row++ {
-		idx := a.scroll + row
-		if idx >= len(a.items) {
+		vPos := a.scroll + row
+		if vPos >= len(visIdx) {
 			lines = append(lines, "")
 			continue
 		}
+		idx := visIdx[vPos]
 		it := a.items[idx]
 		prefix := "  "
 		if idx == a.playingIdx {
 			prefix = "▶ "
-		} else if idx == a.cursor {
+		} else if vPos == a.cursor {
 			prefix = "> "
 		}
 
@@ -1935,7 +2305,7 @@ func (a *App) renderQueue(w, h int) string {
 		}
 		left := fmt.Sprintf("%s"+numFmt+". %s", prefix, idx+1, truncate(title, avail))
 
-		if idx == a.cursor {
+		if vPos == a.cursor {
 			lines = append(lines, joinLR(accent.Render(left), muted.Render(rightMeta), w))
 		} else if idx == a.playingIdx {
 			lines = append(lines, joinLR(fg.Bold(true).Render(left), muted.Render(rightMeta), w))
@@ -1943,7 +2313,7 @@ func (a *App) renderQueue(w, h int) string {
 			lines = append(lines, joinLR(fg.Render(left), muted.Render(rightMeta), w))
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines[:min(h, len(lines))], "\n")
 }
 
 func (a *App) renderThemePicker(w, h int) string {
@@ -1988,8 +2358,13 @@ func (a *App) renderVisConfig(w, h int) string {
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
 
+	fields := a.activeVisConfigFields()
+	if a.visCursor >= len(fields) {
+		a.visCursor = 0
+	}
+
 	lines := make([]string, 0, h)
-	title := "VISUALIZER CONFIG  (live preview · ←/→ adjust · Enter save · Esc revert)"
+	title := "VISUALIZER CONFIG · " + strings.ToUpper(a.vis.Mode.String()) + "  (←/→ adjust · Enter save · Esc revert)"
 	lines = append(lines, accent.Render(truncate(title, w)))
 
 	avail := max(1, h-1)
@@ -1998,8 +2373,8 @@ func (a *App) renderVisConfig(w, h int) string {
 		start = a.visCursor - avail + 1
 	}
 
-	for i := start; i < len(visConfigFields) && len(lines) < h; i++ {
-		f := visConfigFields[i]
+	for i := start; i < len(fields) && len(lines) < h; i++ {
+		f := fields[i]
 		val := f.value(a.cfg.Visualizer, a.vis.Mode)
 		row := fmt.Sprintf("%-16s  < %s >", f.label, val)
 		if i == a.visCursor {
@@ -2010,7 +2385,7 @@ func (a *App) renderVisConfig(w, h int) string {
 	}
 
 	for len(lines) < h {
-		if len(lines) == h-1 && len(a.cfg.Visualizer.Gradient) == 0 {
+		if len(lines) == h-1 && a.vis.Mode == VisCava && len(a.cfg.Visualizer.Gradient) == 0 {
 			lines = append(lines, muted.Render(truncate("  gradient: theme (Low → Mid → High → Peak) · override via config.toml", w)))
 		} else {
 			lines = append(lines, "")
@@ -2035,9 +2410,46 @@ func (a *App) renderAddURL(w, h int) string {
 	return strings.Join(lines, "\n")
 }
 
+func (a *App) renderHelp(w, h int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	rows := []string{
+		accent.Render("KEYBOARD SHORTCUTS") + muted.Render("  (press ?, Esc, or Enter to close)"),
+		"",
+		accent.Render("Playback"),
+		fg.Render("  Enter play   Space pause/resume   n/N next/prev   ←/→ seek ±10s"),
+		fg.Render("  z shuffle    r repeat (off/all/one)   -/+ volume   [/] speed"),
+		"",
+		accent.Render("Playlists & Radio"),
+		fg.Render("  Tab/S-Tab source tabs   f filter list   A play next   Esc back"),
+		fg.Render("  g radio browser (/ filter, Enter load/play, o peek, s save)"),
+		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)   R scan local dirs"),
+		"",
+		accent.Render("Visuals, Themes & AI"),
+		fg.Render("  v cycle vis   V fullscreen   c vis config   t/T theme   m monitor"),
+		fg.Render("  p compact/cockpit   / RAG search   l lyrics   a AI   i ingest   d stats"),
+	}
+
+	lines := make([]string, 0, h)
+	for i := 0; i < len(rows) && i < h; i++ {
+		lines = append(lines, truncate(rows[i], w))
+	}
+	for len(lines) < h {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines[:h], "\n")
+}
+
 func (a *App) renderFooter(w int) string {
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent)
+
+	st := audio.Status{}
+	if a.opts.Player != nil {
+		st = a.opts.Player.Status()
+	}
 
 	var hints string
 	switch a.overlay {
@@ -2057,8 +2469,32 @@ func (a *App) renderFooter(w int) string {
 		hints = "r refresh · ↑↓ scroll · d/Esc close"
 	case OverlayRadio:
 		hints = "↑↓ nav · / filter · Enter load/play · o peek · s save · Esc back"
+	case OverlayHelp:
+		hints = "?/Esc/Enter close"
 	default:
-		hints = "↵ play · Tab list · g radio · z shf · r rpt · v/V vis · c cfg · / ai · q quit"
+		if a.queueFiltering {
+			hints = "Type to filter · ↑↓ move · Enter keep · Esc clear"
+		} else {
+			isLive := a.playingItem != nil && provider.IsLiveRadioItem(*a.playingItem)
+			switch st.State {
+			case audio.StateMonitor:
+				hints = "m stop mon · v/V vis · c cfg · t theme · ? help · q quit"
+			case audio.StatePlaying:
+				if isLive {
+					hints = "␣ pause · g radio · -/+ vol · v/V vis · c cfg · ? help · q quit"
+				} else {
+					hints = "␣ pause · n/N skip · ←→ seek · z shf · r rpt · -/+ vol · [/] spd · f filter · ? help"
+				}
+			case audio.StatePaused:
+				if isLive {
+					hints = "␣ resume · g radio · -/+ vol · v/V vis · c cfg · ? help · q quit"
+				} else {
+					hints = "␣ resume · n/N skip · ←→ seek · z shf · r rpt · -/+ vol · f filter · ? help"
+				}
+			default:
+				hints = "↵ play · Tab list · f filter · g radio · u url · v/V vis · c cfg · ? help · q quit"
+			}
+		}
 	}
 
 	if a.statusNotice != "" {

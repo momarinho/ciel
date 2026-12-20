@@ -391,3 +391,118 @@ func TestRadioOverlayPlaySeekAndRAGGuard(t *testing.T) {
 		t.Fatalf("expected shuffle ON notice, shuffle=%v notice=%q", app.shuffle, app.statusNotice)
 	}
 }
+
+func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
+	mp := newMockPlayer()
+	app := NewApp(Options{
+		Config: config.Default(),
+		Player: mp,
+	})
+	app.width = 120
+	app.height = 30
+	app.Update(libraryLoadedMsg{
+		items: []db.MediaItem{
+			{ID: "t1", SourceType: "local", SourceURI: "/tmp/a.mp3", MediaKind: "music", Title: "Morning Coffee"},
+			{ID: "t2", SourceType: "local", SourceURI: "/tmp/b.mp3", MediaKind: "music", Title: "Midnight Rain"},
+		},
+	})
+
+	// Stopped footer shows play hint.
+	if out := app.View(); !strings.Contains(out, "↵ play") || !strings.Contains(out, "? help") {
+		t.Fatalf("expected stopped footer controls, got:\n%s", out)
+	}
+
+	// Filter with 'f' to isolate second track, keep filter, then Enter to play real index 1.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	for _, r := range "rain" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter}) // exit filter typing, keep filter
+	if app.queueFilter != "rain" || app.queueFiltering {
+		t.Fatalf("expected active filter 'rain', got filter=%q typing=%v", app.queueFilter, app.queueFiltering)
+	}
+	_, playCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if playCmd == nil {
+		t.Fatalf("expected play cmd for filtered track")
+	}
+	app.Update(playCmd())
+	if app.playingItem == nil || app.playingItem.ID != "t2" {
+		t.Fatalf("expected filtered track t2 playing, got %+v", app.playingItem)
+	}
+
+	// Clear filter with Esc.
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.queueFilter != "" {
+		t.Fatalf("expected Esc to clear queue filter, got %q", app.queueFilter)
+	}
+
+	// While playing normal track, footer switches to playback controls.
+	app.statusNotice = ""
+	if out := app.View(); !strings.Contains(out, "␣ pause") || !strings.Contains(out, "n/N skip") || !strings.Contains(out, "z shf") {
+		t.Fatalf("expected playing footer controls, got:\n%s", out)
+	}
+
+	// Paused switches to resume hint.
+	mp.status.State = audio.StatePaused
+	if out := app.View(); !strings.Contains(out, "␣ resume") {
+		t.Fatalf("expected paused footer controls, got:\n%s", out)
+	}
+
+	// Live radio hides seek/skip controls.
+	mp.status.State = audio.StatePlaying
+	live := db.MediaItem{ID: "r1", SourceType: "radio", SourceURI: "https://example.com/live", TagsJSON: `["radio","live"]`}
+	app.playingItem = &live
+	if out := app.View(); strings.Contains(out, "←→ seek") || strings.Contains(out, "n/N skip") {
+		t.Fatalf("expected live radio footer to omit seek/skip, got:\n%s", out)
+	}
+
+	// '?' opens full shortcuts help overlay; Esc closes it.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	if app.overlay != OverlayHelp {
+		t.Fatalf("expected OverlayHelp on '?'")
+	}
+	if out := app.View(); !strings.Contains(out, "KEYBOARD SHORTCUTS") {
+		t.Fatalf("expected help overlay contents, got:\n%s", out)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.overlay != OverlayNone {
+		t.Fatalf("expected Esc to close OverlayHelp")
+	}
+
+	// Switch to Driver's High and open 'c' to verify mode-aware config fields.
+	app.vis.Mode = VisDriversHigh
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if out := app.View(); !strings.Contains(out, "Sun Style") || !strings.Contains(out, "Skyline") || !strings.Contains(out, "Palette") {
+		t.Fatalf("expected Driver's High config options in overlay, got:\n%s", out)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyDown})  // Sun Style
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // striped -> solid
+	if app.cfg.Visualizer.DriversHigh.SunStyle != "solid" {
+		t.Fatalf("expected live preview to set sun_style='solid', got %q", app.cfg.Visualizer.DriversHigh.SunStyle)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.cfg.Visualizer.DriversHigh.SunStyle != "striped" {
+		t.Fatalf("expected Esc to revert sun_style to 'striped', got %q", app.cfg.Visualizer.DriversHigh.SunStyle)
+	}
+
+	// Verify every other visualizer shows its own dedicated fields in 'c'.
+	cases := []struct {
+		mode VisMode
+		want string
+	}{
+		{VisArcEnCiel, "Wave Count"},
+		{VisBebop, "Bar Width"},
+		{VisCava, "Monstercat"},
+		{VisHyperspace, "Direction"},
+		{VisDriversHigh, "Skyline"},
+		{VisPodcastScope, "Thickness"},
+	}
+	for _, tc := range cases {
+		app.vis.Mode = tc.mode
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+		if out := app.View(); !strings.Contains(out, tc.want) {
+			t.Fatalf("mode %s: expected overlay field %q, got:\n%s", tc.mode, tc.want, out)
+		}
+		app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	}
+}
