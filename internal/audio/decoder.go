@@ -34,8 +34,16 @@ func isYouTubeURL(source string) bool {
 	return strings.Contains(lower, "youtube.com/") || strings.Contains(lower, "youtu.be/")
 }
 
+func isHTTPStream(source string) bool {
+	lower := strings.ToLower(strings.TrimSpace(source))
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
 func buildFFmpegArgs(source string, seekSec int, speed float64) []string {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
+	if isHTTPStream(source) {
+		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5")
+	}
 	if seekSec > 0 {
 		args = append(args, "-ss", strconv.Itoa(seekSec))
 	}

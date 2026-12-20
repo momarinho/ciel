@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/sidecar"
 )
 
@@ -114,5 +115,58 @@ func TestCopilotTelemetryAndSparkline(t *testing.T) {
 	}, nil)
 	if out := tm.View(80, 10, testPalette()); !strings.Contains(out, "qwen2.5:3b") || !strings.Contains(out, "pass 100%") {
 		t.Fatalf("expected telemetry table, got:\n%s", out)
+	}
+}
+
+func TestRadioModalCategoriesStationsAndBack(t *testing.T) {
+	rm := NewRadioModal(provider.DefaultRadioCategories())
+	if rm.ViewMode != RadioViewCategories {
+		t.Fatalf("expected initial view to be categories")
+	}
+	if out := rm.View(80, 10, testPalette()); !strings.Contains(out, "RADIO / CATEGORIES") || !strings.Contains(out, "Lofi") {
+		t.Fatalf("expected categories list, got:\n%s", out)
+	}
+
+	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != RadioActionOpenCategory {
+		t.Fatalf("expected RadioActionOpenCategory, got %v", act)
+	}
+	rm.SetStations("Lofi", []provider.RadioStation{
+		{ID: "rad_1", Name: "Night Lofi", StreamURL: "https://example.com/lofi.mp3", Codec: "MP3", Bitrate: 128, Country: "BR", IsLive: true},
+		{ID: "rad_2", Name: "Jazz Beats", StreamURL: "https://example.com/jazz.mp3", Codec: "AAC", Bitrate: 192, Country: "US", IsLive: true},
+	}, nil)
+	if rm.ViewMode != RadioViewStations {
+		t.Fatalf("expected RadioViewStations after SetStations")
+	}
+	// Test '/' live filter inside Stations view.
+	rm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	for _, r := range "jazz" {
+		rm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	if st, ok := rm.ActiveStation(); !ok || st.Name != "Jazz Beats" {
+		t.Fatalf("expected filter to isolate 'Jazz Beats', got %+v ok=%v", st, ok)
+	}
+	// First Esc clears filter, keeping user inside Stations view.
+	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyEsc}); act != RadioActionNone || rm.ViewMode != RadioViewStations {
+		t.Fatalf("expected first Esc to clear filter in Stations view, act=%v mode=%v", act, rm.ViewMode)
+	}
+	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}); act != RadioActionSave {
+		t.Fatalf("expected RadioActionSave on 's', got %v", act)
+	}
+	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != RadioActionPlay {
+		t.Fatalf("expected RadioActionPlay on Enter, got %v", act)
+	}
+	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyEsc}); act != RadioActionNone || rm.ViewMode != RadioViewCategories {
+		t.Fatalf("expected Esc from stations to return to categories, act=%v mode=%v", act, rm.ViewMode)
+	}
+
+	// Custom playlist stations: Enter loads whole playlist directly; 'o' peeks tracks.
+	rm.SetStations("Custom", []provider.RadioStation{
+		{ID: "lofi", Name: "Lofi", ServerURL: "https://example.com", TrackCount: 120, IsLive: false},
+	}, nil)
+	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}}); act != RadioActionOpenTracks {
+		t.Fatalf("expected RadioActionOpenTracks on 'o', got %v", act)
+	}
+	if act := rm.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != RadioActionLoadPlaylist {
+		t.Fatalf("expected RadioActionLoadPlaylist on Enter for playlist station, got %v", act)
 	}
 }

@@ -27,7 +27,7 @@ func NewResolver(yt *YouTubeProvider) *Resolver {
 
 func (r *Resolver) ResolveStream(_ context.Context, item db.MediaItem) (string, error) {
 	switch item.SourceType {
-	case "local", "rss", "youtube":
+	case "local", "rss", "youtube", "radio":
 		return item.SourceURI, nil
 	default:
 		return "", fmt.Errorf("unsupported source type: %q", item.SourceType)

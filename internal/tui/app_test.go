@@ -9,6 +9,7 @@ import (
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 	"github.com/momarinho/ciel/internal/db"
+	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/sidecar"
 )
 
@@ -241,5 +242,152 @@ func TestCopilotTelemetryAndCockpitSparkline(t *testing.T) {
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
 	if out := app.View(); !strings.Contains(out, "Router: local (100%)") || !strings.Contains(out, "LLM ms:") {
 		t.Fatalf("expected Cockpit telemetry sparkline, got:\n%s", out)
+	}
+}
+
+func TestVisualizerConfigOverlayLivePreviewAndRevert(t *testing.T) {
+	mp := newMockPlayer()
+	cfg := config.Default()
+	cfg.Visualizer.Mode = "cava"
+	app := NewApp(Options{
+		Config:   cfg,
+		Player:   mp,
+		StartVis: VisCava,
+	})
+
+	// Open visualizer config overlay with 'c'.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if app.overlay != OverlayVisConfig {
+		t.Fatalf("expected OverlayVisConfig after pressing 'c'")
+	}
+	if out := app.View(); !strings.Contains(out, "VISUALIZER CONFIG") {
+		t.Fatalf("expected visualizer config UI in view")
+	}
+
+	// Move down to Bar Style ('cava' -> 'led') and verify live preview update.
+	origStyle := app.cfg.Visualizer.BarStyle
+	app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if app.cfg.Visualizer.BarStyle == origStyle {
+		t.Fatalf("expected live preview to change bar_style from %q", origStyle)
+	}
+	if app.vis.Cava.BarStyle != app.cfg.Visualizer.BarStyle {
+		t.Fatalf("expected Visualizer.Cava.BarStyle to stay synced")
+	}
+
+	// Esc reverts to previous config.
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.overlay != OverlayNone {
+		t.Fatalf("expected OverlayNone after Esc")
+	}
+	if app.cfg.Visualizer.BarStyle != origStyle {
+		t.Fatalf("expected Esc to revert bar_style to %q, got %q", origStyle, app.cfg.Visualizer.BarStyle)
+	}
+
+	// Re-open, change Orientation, and Enter to commit.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyDown}) // bar style
+	app.Update(tea.KeyMsg{Type: tea.KeyDown}) // orientation
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.cfg.Visualizer.Orientation != "top" {
+		t.Fatalf("expected orientation 'top' committed on Enter, got %q", app.cfg.Visualizer.Orientation)
+	}
+}
+
+func TestRadioOverlayPlaySeekAndRAGGuard(t *testing.T) {
+	mp := newMockPlayer()
+	app := NewApp(Options{
+		Config: config.Default(),
+		Player: mp,
+		Radio:  provider.NewRadioProvider(nil),
+	})
+
+	// Open radio browser ('g') and verify it starts on categories (no auto-search).
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	if app.overlay != OverlayRadio {
+		t.Fatalf("expected OverlayRadio after pressing 'g'")
+	}
+	if out := app.View(); !strings.Contains(out, "RADIO / CATEGORIES") || !strings.Contains(out, "Lofi") {
+		t.Fatalf("expected radio categories view, got:\n%s", out)
+	}
+
+	// Simulate loaded station and play it.
+	app.Update(radioStationsMsg{
+		heading: "Lofi",
+		stations: []provider.RadioStation{
+			{ID: "rad_lofi", Name: "Chill Lofi 24/7", StreamURL: "https://stream.example.com/lofi.mp3", Codec: "MP3", Bitrate: 128, IsLive: true},
+		},
+	})
+	_, playCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if playCmd == nil {
+		t.Fatalf("expected resolve/play command for radio station")
+	}
+	app.Update(playCmd())
+	if mp.status.State != audio.StatePlaying {
+		t.Fatalf("expected player to play radio stream")
+	}
+
+	// Seeking a live radio stream should be blocked.
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if app.statusNotice != "cannot seek live radio" {
+		t.Fatalf("expected live seek guard notice, got %q", app.statusNotice)
+	}
+
+	// Ingesting a live radio stream into RAG should be blocked.
+	_, ingCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	if ingCmd == nil {
+		t.Fatalf("expected ingest guard message cmd")
+	}
+	app.Update(ingCmd())
+	if !strings.Contains(app.statusNotice, "cannot ingest live radio") {
+		t.Fatalf("expected live radio RAG guard notice, got %q", app.statusNotice)
+	}
+
+	// Verify radio playlist is isolated from YouTube library and shuffle prints feedback.
+	app.Update(libraryLoadedMsg{
+		items: []db.MediaItem{
+			{ID: "yt_1", SourceType: "youtube", SourceURI: "https://youtu.be/1", MediaKind: "music", Title: "YT Track"},
+			{ID: "loc_1", SourceType: "local", SourceURI: "/tmp/a.mp3", MediaKind: "music", Title: "Local Track"},
+		},
+	})
+	if app.customPlaylistName != "LIVE: Chill Lofi 24/7" || len(app.items) != 1 || app.items[0].SourceType != "radio" {
+		t.Fatalf("expected live radio to stay isolated as single LIVE item, name=%q items=%+v", app.customPlaylistName, app.items)
+	}
+
+	// Verify loading a playlist-style custom server station populates actual tracks.
+	app.Update(radioTracksMsg{
+		heading:      "Lofi",
+		loadPlaylist: true,
+		tracks: []provider.RadioStation{
+			{ID: "t1", Name: "Chill LoFi Beat", Artist: "AurosonMusic", StreamURL: "https://example.com/t1", IsLive: false},
+			{ID: "t2", Name: "Heat Wave", Artist: "AvapXia", StreamURL: "https://example.com/t2", IsLive: false},
+		},
+	})
+	if app.customPlaylistName != "Lofi" || len(app.items) != 2 {
+		t.Fatalf("expected 2 tracks loaded into Lofi playlist, name=%q count=%d", app.customPlaylistName, len(app.items))
+	}
+	if out := app.View(); !strings.Contains(out, "Chill LoFi Beat") || !strings.Contains(out, "Heat Wave") {
+		t.Fatalf("expected track titles rendered in main playlist view, got:\n%s", out)
+	}
+
+	// Tab returns to library tabs and separates sources.
+	app.Update(tea.KeyMsg{Type: tea.KeyTab}) // All
+	if len(app.items) != 2 || app.customPlaylistName != "" {
+		t.Fatalf("expected Tab to return to All library (2 items), got %d name=%q", len(app.items), app.customPlaylistName)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyTab}) // Local
+	if len(app.items) != 1 || app.items[0].ID != "loc_1" {
+		t.Fatalf("expected Local tab to contain only local track, got %+v", app.items)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyTab}) // YouTube
+	if len(app.items) != 1 || app.items[0].ID != "yt_1" {
+		t.Fatalf("expected YouTube tab to contain only youtube track, got %+v", app.items)
+	}
+
+	// Toggle shuffle ('z') shows clear notice.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
+	if !app.shuffle || app.statusNotice != "shuffle: ON" {
+		t.Fatalf("expected shuffle ON notice, shuffle=%v notice=%q", app.shuffle, app.statusNotice)
 	}
 }

@@ -58,6 +58,8 @@ const (
 	OverlayLyrics
 	OverlayCopilot
 	OverlayTelemetry
+	OverlayVisConfig
+	OverlayRadio
 )
 
 type Options struct {
@@ -68,6 +70,7 @@ type Options struct {
 	Resolver   *provider.Resolver
 	Local      *provider.LocalProvider
 	RSS        *provider.RSSProvider
+	Radio      *provider.RadioProvider
 	MPRIS      *mpris.Server
 	Sidecar    SidecarAPI
 	Events     chan tea.Msg
@@ -130,6 +133,32 @@ type telemetryLoadedMsg struct {
 	err  error
 }
 
+type radioStationsMsg struct {
+	heading  string
+	stations []provider.RadioStation
+	err      error
+}
+
+type radioTracksMsg struct {
+	heading      string
+	tracks       []provider.RadioStation
+	loadPlaylist bool
+	err          error
+}
+
+type sourceTabDef struct {
+	label      string
+	sourceType string // "" = all
+}
+
+var sourceTabs = []sourceTabDef{
+	{label: "All", sourceType: ""},
+	{label: "Local", sourceType: "local"},
+	{label: "YouTube", sourceType: "youtube"},
+	{label: "Podcasts", sourceType: "rss"},
+	{label: "Radio", sourceType: "radio"},
+}
+
 type App struct {
 	opts      Options
 	cfg       config.Config
@@ -143,25 +172,36 @@ type App struct {
 	vis        *Visualizer
 	analyzer   *audio.Analyzer
 	sampleBuf  []float64
+	sampleBufL []float64
+	sampleBufR []float64
 	frame      audio.Frame
 	fps        int
 	width      int
 	height     int
 
-	items        []db.MediaItem
-	cursor       int
-	scroll       int
-	playingIdx   int
-	playNextIDs  []string
-	shuffle      bool
-	repeat       string // off | all | one
-	statusNotice string
-	lastSaveAt   time.Time
+	library            []db.MediaItem
+	items              []db.MediaItem
+	sourceTab          int
+	customPlaylistName string
+	cursor             int
+	scroll             int
+	playingIdx         int
+	playingItem        *db.MediaItem
+	playNextIDs        []string
+	shuffle            bool
+	repeat             string // off | all | one
+	statusNotice       string
+	lastSaveAt         time.Time
 
 	// Theme picker state
 	themeCursor int
 	themeFilter string
 	themeTyping bool
+
+	// Visualizer config overlay state
+	visCursor   int
+	prevVisCfg  config.VisualizerConfig
+	prevVisMode VisMode
 
 	// Add URL modal state
 	urlInput string
@@ -176,6 +216,7 @@ type App struct {
 	lyricsModal    *modals.LyricsModal
 	copilotModal   *modals.CopilotModal
 	telemetryModal *modals.TelemetryModal
+	radioModal     *modals.RadioModal
 	telemetryLogs  []sidecar.TelemetryLog
 }
 
@@ -185,15 +226,34 @@ func NewApp(opts Options) *App {
 		fps = 60
 	}
 	theme := ThemeByName(opts.Config.Player.Theme)
+	visCfg := opts.Config.Visualizer
+	visCfg.Normalize()
+	vis := NewVisualizer(opts.StartVis)
+	vis.SetCavaConfig(visCfg)
+	analyzer := audio.NewAnalyzer()
+	analyzer.SetConfig(audio.AnalyzerConfig{
+		NoiseReduction: visCfg.NoiseReduction,
+		Gravity:        visCfg.Gravity,
+		Sensitivity:    visCfg.Sensitivity,
+		Monstercat:     visCfg.Monstercat,
+	})
+	var radioCats []provider.RadioCategory
+	if opts.Radio != nil {
+		radioCats = opts.Radio.Categories()
+	} else {
+		radioCats = provider.DefaultRadioCategories()
+	}
 	return &App{
 		opts:        opts,
 		cfg:         opts.Config,
 		theme:       theme,
 		prevTheme:   theme,
 		fullscreen:  opts.StartFullscreen,
-		vis:         NewVisualizer(opts.StartVis),
-		analyzer:    audio.NewAnalyzer(),
+		vis:         vis,
+		analyzer:    analyzer,
 		sampleBuf:   make([]float64, audio.FFTSize),
+		sampleBufL:  make([]float64, audio.FFTSize),
+		sampleBufR:  make([]float64, audio.FFTSize),
 		fps:         fps,
 		playingIdx:  -1,
 		shuffle:     opts.Config.Player.Shuffle,
@@ -205,6 +265,7 @@ func NewApp(opts Options) *App {
 		lyricsModal:    modals.NewLyricsModal(),
 		copilotModal:   modals.NewCopilotModal(),
 		telemetryModal: modals.NewTelemetryModal(),
+		radioModal:     modals.NewRadioModal(radioCats),
 	}
 }
 
@@ -285,11 +346,21 @@ func (a *App) importURLCmd(rawURL string) tea.Cmd {
 				return libraryLoadedMsg{err: fmt.Errorf("youtube provider unavailable")}
 			}
 			fetched, err = a.opts.Resolver.YouTube.FetchURL(ctx, rawURL)
+		} else if a.opts.Radio != nil && provider.IsRadioURL(rawURL) {
+			fetched, err = a.opts.Radio.ImportURL(ctx, rawURL)
 		} else {
-			if a.opts.RSS == nil {
-				return libraryLoadedMsg{err: fmt.Errorf("rss provider unavailable")}
+			if a.opts.RSS != nil {
+				fetched, err = a.opts.RSS.FetchFeed(ctx, rawURL)
+			} else {
+				err = fmt.Errorf("rss provider unavailable")
 			}
-			fetched, err = a.opts.RSS.FetchFeed(ctx, rawURL)
+			// Fallback: probe extensionless Icecast/Shoutcast streams or playlists.
+			if err != nil && a.opts.Radio != nil {
+				if rItems, rErr := a.opts.Radio.ImportURL(ctx, rawURL); rErr == nil && len(rItems) > 0 {
+					fetched = rItems
+					err = nil
+				}
+			}
 		}
 		if err != nil {
 			return libraryLoadedMsg{err: err}
@@ -328,6 +399,11 @@ func (a *App) resolveAndPlayCmd(item db.MediaItem, forcedStartSec int) tea.Cmd {
 }
 
 func (a *App) enqueueIngestCmd(item db.MediaItem) tea.Cmd {
+	if provider.IsLiveRadioItem(item) {
+		return func() tea.Msg {
+			return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title, err: fmt.Errorf("cannot ingest live radio stream")}
+		}
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -395,6 +471,150 @@ func (a *App) agentCommandCmd(prompt string) tea.Cmd {
 	}
 }
 
+func (a *App) fetchRadioCategoryCmd(cat provider.RadioCategory) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Radio == nil {
+			return radioStationsMsg{heading: cat.Label, err: fmt.Errorf("radio provider unavailable")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		if cat.ServerURL != "" {
+			stations, err := a.opts.Radio.FetchCustomServerStations(ctx, cat.ServerURL)
+			return radioStationsMsg{heading: cat.Label, stations: stations, err: err}
+		}
+		stations, err := a.opts.Radio.SearchStations(ctx, "", cat.Tag, 30)
+		return radioStationsMsg{heading: cat.Label, stations: stations, err: err}
+	}
+}
+
+func (a *App) searchRadioCmd(query string) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Radio == nil {
+			return radioStationsMsg{heading: query, err: fmt.Errorf("radio provider unavailable")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		stations, err := a.opts.Radio.SearchStations(ctx, query, "", 30)
+		return radioStationsMsg{heading: query, stations: stations, err: err}
+	}
+}
+
+func (a *App) fetchRadioTracksCmd(st provider.RadioStation, loadPlaylist bool) tea.Cmd {
+	return func() tea.Msg {
+		if a.opts.Radio == nil {
+			return radioTracksMsg{heading: st.Name, loadPlaylist: loadPlaylist, err: fmt.Errorf("radio provider unavailable")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		tracks, err := a.opts.Radio.FetchCustomServerTracks(ctx, st.ServerURL, st.ID, st.Name, st.TracksURL)
+		return radioTracksMsg{heading: st.Name, tracks: tracks, loadPlaylist: loadPlaylist, err: err}
+	}
+}
+
+func (a *App) saveRadioStationCmd(st provider.RadioStation) tea.Cmd {
+	item := provider.StationToMediaItem(st)
+	return func() tea.Msg {
+		if a.opts.Store != nil {
+			if err := a.opts.Store.UpsertMediaItem(context.Background(), item); err != nil {
+				return libraryLoadedMsg{err: err}
+			}
+			items, err := a.opts.Store.ListMediaItems(context.Background())
+			return libraryLoadedMsg{items: items, notice: "saved radio: " + truncate(item.Title, 24), err: err}
+		}
+		return libraryLoadedMsg{items: append(append([]db.MediaItem(nil), a.library...), item), notice: "saved radio: " + truncate(item.Title, 24)}
+	}
+}
+
+func (a *App) loadCustomPlaylist(name string, stations []provider.RadioStation, playIdx int) tea.Cmd {
+	if len(stations) == 0 {
+		a.statusNotice = "playlist is empty"
+		return nil
+	}
+	items := make([]db.MediaItem, len(stations))
+	for i, st := range stations {
+		items[i] = provider.StationToMediaItem(st)
+	}
+	if playIdx < 0 || playIdx >= len(items) {
+		playIdx = 0
+	}
+	a.customPlaylistName = name
+	a.items = items
+	a.cursor = playIdx
+	a.scroll = 0
+	a.playNextIDs = nil
+	a.overlay = OverlayNone
+	a.statusNotice = fmt.Sprintf("playlist: %s (%d)", truncate(name, 20), len(items))
+	return a.startTrackAtWithSeek(playIdx, 0)
+}
+
+func (a *App) playRadioSelection(selected provider.RadioStation) tea.Cmd {
+	// Track-based playlist: load all tracks as a dedicated active playlist.
+	if a.radioModal.ViewMode == modals.RadioViewTracks && len(a.radioModal.Tracks) > 0 {
+		name := "Playlist"
+		if a.radioModal.Heading != "" {
+			name = a.radioModal.Heading
+		}
+		playIdx := 0
+		for i, st := range a.radioModal.Tracks {
+			if st.ID == selected.ID && st.StreamURL == selected.StreamURL {
+				playIdx = i
+				break
+			}
+		}
+		return a.loadCustomPlaylist(name, a.radioModal.Tracks, playIdx)
+	}
+
+	// Live-only station: play just that station without dumping search results as a fake playlist.
+	return a.loadCustomPlaylist("LIVE: "+selected.Name, []provider.RadioStation{selected}, 0)
+}
+
+func (a *App) applySourceTab() {
+	tab := sourceTabs[a.sourceTab]
+	a.customPlaylistName = ""
+	if tab.sourceType == "" {
+		a.items = append([]db.MediaItem(nil), a.library...)
+	} else {
+		filtered := make([]db.MediaItem, 0, len(a.library))
+		for _, it := range a.library {
+			if it.SourceType == tab.sourceType {
+				filtered = append(filtered, it)
+			}
+		}
+		a.items = filtered
+	}
+	if a.cursor >= len(a.items) {
+		a.cursor = max(0, len(a.items)-1)
+	}
+	a.scroll = 0
+	a.syncPlayingIdx()
+}
+
+func (a *App) cycleSourceTab(dir int) {
+	if a.customPlaylistName != "" {
+		// Leaving a temporary radio playlist returns cleanly to library tabs.
+		a.customPlaylistName = ""
+		a.sourceTab = 0
+	} else {
+		a.sourceTab = (a.sourceTab + dir + len(sourceTabs)) % len(sourceTabs)
+	}
+	a.applySourceTab()
+	a.statusNotice = "view: " + sourceTabs[a.sourceTab].label
+}
+
+func (a *App) syncPlayingIdx() {
+	if a.playingItem == nil {
+		a.playingIdx = -1
+		return
+	}
+	a.playingIdx = -1
+	for i, it := range a.items {
+		if it.ID == a.playingItem.ID && it.SourceURI == a.playingItem.SourceURI {
+			a.playingIdx = i
+			return
+		}
+	}
+}
+
 func (a *App) fetchTelemetryCmd(limit int) tea.Cmd {
 	return func() tea.Msg {
 		if a.opts.Sidecar == nil {
@@ -417,9 +637,16 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		if a.opts.Player != nil {
 			if tap := a.opts.Player.Tap(); tap != nil {
-				tap.Snapshot(a.sampleBuf)
-				bars := max(16, (a.width-6)/3)
-				a.frame = a.analyzer.Analyze(a.sampleBuf, bars)
+				tap.SnapshotStereo(a.sampleBufL, a.sampleBufR)
+				visW := max(16, a.width-4)
+				if a.fullscreen {
+					visW = max(16, a.width)
+				}
+				bars := CavaBarCount(visW, a.cfg.Visualizer)
+				if a.vis.Mode != VisCava {
+					bars = max(16, (a.width-6)/3)
+				}
+				a.frame = a.analyzer.AnalyzeStereo(a.sampleBufL, a.sampleBufR, bars)
 			}
 			a.maybeSaveResumePos()
 		}
@@ -431,9 +658,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.statusNotice = "error: " + msg.err.Error()
 			return a, nil
 		}
-		a.items = msg.items
-		if a.cursor >= len(a.items) {
-			a.cursor = max(0, len(a.items)-1)
+		a.library = msg.items
+		if a.customPlaylistName == "" {
+			a.applySourceTab()
 		}
 		if msg.notice != "" {
 			a.statusNotice = msg.notice
@@ -442,8 +669,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case streamResolvedMsg:
 		a.loading = false
-		if a.playingIdx < 0 || a.playingIdx >= len(a.items) || a.items[a.playingIdx].ID != msg.item.ID {
-			return a, nil
+		if a.playingItem == nil || a.playingItem.ID != msg.item.ID {
+			if a.playingIdx < 0 || a.playingIdx >= len(a.items) || a.items[a.playingIdx].ID != msg.item.ID {
+				return a, nil
+			}
 		}
 		if msg.err != nil {
 			a.statusNotice = "stream error: " + msg.err.Error()
@@ -578,6 +807,17 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.telemetryModal.SetLogs(msg.logs, msg.err)
 		return a, nil
 
+	case radioStationsMsg:
+		a.radioModal.SetStations(msg.heading, msg.stations, msg.err)
+		return a, nil
+
+	case radioTracksMsg:
+		if msg.loadPlaylist && msg.err == nil {
+			return a, a.loadCustomPlaylist(msg.heading, msg.tracks, 0)
+		}
+		a.radioModal.SetTracks(msg.heading, msg.tracks, msg.err)
+		return a, nil
+
 	case tea.KeyMsg:
 		return a.handleKey(msg)
 	}
@@ -593,6 +833,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch a.overlay {
 	case OverlayThemes:
 		return a.handleThemeKey(msg)
+	case OverlayVisConfig:
+		return a.handleVisConfigKey(msg)
 	case OverlayAddURL:
 		return a.handleAddURLKey(msg)
 	case OverlaySearch:
@@ -634,6 +876,31 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return a, a.fetchTelemetryCmd(20)
 		}
 		return a, nil
+	case OverlayRadio:
+		switch a.radioModal.HandleKey(msg) {
+		case modals.RadioActionClose:
+			a.overlay = OverlayNone
+		case modals.RadioActionOpenCategory:
+			return a, a.fetchRadioCategoryCmd(a.radioModal.SelectedCat)
+		case modals.RadioActionSearch:
+			return a, a.searchRadioCmd(a.radioModal.Query)
+		case modals.RadioActionOpenTracks:
+			return a, a.fetchRadioTracksCmd(a.radioModal.SelectedSt, false)
+		case modals.RadioActionLoadPlaylist:
+			if a.radioModal.ViewMode == modals.RadioViewTracks && len(a.radioModal.Tracks) > 0 {
+				return a, a.loadCustomPlaylist(a.radioModal.Heading, a.radioModal.Tracks, a.radioModal.TrCursor)
+			}
+			return a, a.fetchRadioTracksCmd(a.radioModal.SelectedSt, true)
+		case modals.RadioActionPlay:
+			if st, ok := a.radioModal.ActiveStation(); ok {
+				return a, a.playRadioSelection(st)
+			}
+		case modals.RadioActionSave:
+			if st, ok := a.radioModal.ActiveStation(); ok {
+				return a, a.saveRadioStationCmd(st)
+			}
+		}
+		return a, nil
 	}
 
 	// Fullscreen visualizer mode keys.
@@ -643,6 +910,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.fullscreen = false
 		case "v":
 			a.vis.NextMode()
+		case "c":
+			a.openVisConfig()
 		case "m":
 			a.toggleMonitor()
 		case "t":
@@ -696,6 +965,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.vis.NextMode()
 	case "V":
 		a.fullscreen = true
+	case "c":
+		a.openVisConfig()
 	case "p":
 		if a.layout == LayoutCompact {
 			a.layout = LayoutCockpit
@@ -712,8 +983,22 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "T":
 		a.theme = NextTheme(a.theme.Name)
 		a.statusNotice = "theme: " + a.theme.Name
+	case "esc":
+		if a.customPlaylistName != "" {
+			a.overlay = OverlayRadio
+			return a, nil
+		}
+	case "tab":
+		a.cycleSourceTab(1)
+	case "shift+tab":
+		a.cycleSourceTab(-1)
 	case "z":
 		a.shuffle = !a.shuffle
+		if a.shuffle {
+			a.statusNotice = "shuffle: ON"
+		} else {
+			a.statusNotice = "shuffle: OFF"
+		}
 	case "r":
 		switch a.repeat {
 		case "off":
@@ -723,6 +1008,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		default:
 			a.repeat = "off"
 		}
+		a.statusNotice = "repeat: " + a.repeat
 	case "A":
 		if len(a.items) > 0 {
 			it := a.items[a.cursor]
@@ -762,6 +1048,15 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.telemetryModal.Loading = true
 		a.overlay = OverlayTelemetry
 		return a, a.fetchTelemetryCmd(20)
+	case "g":
+		var cats []provider.RadioCategory
+		if a.opts.Radio != nil {
+			cats = a.opts.Radio.Categories()
+		} else {
+			cats = provider.DefaultRadioCategories()
+		}
+		a.radioModal.Open(cats)
+		a.overlay = OverlayRadio
 	}
 	return a, nil
 }
@@ -772,6 +1067,161 @@ func (a *App) openThemePicker() {
 	a.themeTyping = false
 	a.themeCursor = ThemeIndex(a.theme.Name)
 	a.overlay = OverlayThemes
+}
+
+type visConfigField struct {
+	label string
+	value func(c config.VisualizerConfig, mode VisMode) string
+	step  func(c *config.VisualizerConfig, mode *VisMode, dir int)
+}
+
+var visBarStyles = []string{"cava", "led", "block", "dot"}
+var visOrientations = []string{"bottom", "top", "center", "stereo-mirror"}
+
+var visConfigFields = []visConfigField{
+	{
+		label: "Mode",
+		value: func(_ config.VisualizerConfig, mode VisMode) string { return mode.String() },
+		step: func(c *config.VisualizerConfig, mode *VisMode, dir int) {
+			next := (int(*mode) + dir + int(visModeCount)) % int(visModeCount)
+			*mode = VisMode(next)
+			c.Mode = mode.Slug()
+		},
+	},
+	{
+		label: "Bar Style",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.BarStyle },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.BarStyle = cycleString(visBarStyles, c.BarStyle, dir)
+		},
+	},
+	{
+		label: "Orientation",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Orientation },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Orientation = cycleString(visOrientations, c.Orientation, dir)
+		},
+	},
+	{
+		label: "Bar Width",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.BarWidth) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.BarWidth = clampInt(c.BarWidth+dir, 1, 6)
+		},
+	},
+	{
+		label: "Bar Spacing",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.BarSpacing) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.BarSpacing = clampInt(c.BarSpacing+dir, 0, 4)
+		},
+	},
+	{
+		label: "Bars (0=auto)",
+		value: func(c config.VisualizerConfig, _ VisMode) string {
+			if c.Bars == 0 {
+				return "auto"
+			}
+			return fmt.Sprintf("%d", c.Bars)
+		},
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Bars = clampInt(c.Bars+dir*4, 0, 128)
+		},
+	},
+	{
+		label: "Reverse",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Reverse) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Reverse = !c.Reverse },
+	},
+	{
+		label: "Peak Hold",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.PeakHold) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.PeakHold = !c.PeakHold },
+	},
+	{
+		label: "Monstercat",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Monstercat) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Monstercat = !c.Monstercat },
+	},
+	{
+		label: "Sensitivity",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Sensitivity) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Sensitivity = round2(clampFloat(c.Sensitivity+float64(dir)*0.1, 0.2, 3.0))
+		},
+	},
+	{
+		label: "Gravity",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Gravity) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Gravity = round2(clampFloat(c.Gravity+float64(dir)*0.1, 0.2, 3.0))
+		},
+	},
+	{
+		label: "Noise Reduction",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.2f", c.NoiseReduction) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.NoiseReduction = round2(clampFloat(c.NoiseReduction+float64(dir)*0.05, 0.0, 0.95))
+		},
+	},
+}
+
+func (a *App) openVisConfig() {
+	a.cfg.Visualizer.Normalize()
+	a.prevVisCfg = a.cfg.Visualizer
+	a.prevVisMode = a.vis.Mode
+	a.visCursor = 0
+	a.overlay = OverlayVisConfig
+}
+
+func (a *App) applyVisConfig() {
+	a.cfg.Visualizer.Normalize()
+	a.vis.SetCavaConfig(a.cfg.Visualizer)
+	a.analyzer.SetConfig(audio.AnalyzerConfig{
+		NoiseReduction: a.cfg.Visualizer.NoiseReduction,
+		Gravity:        a.cfg.Visualizer.Gravity,
+		Sensitivity:    a.cfg.Visualizer.Sensitivity,
+		Monstercat:     a.cfg.Visualizer.Monstercat,
+	})
+}
+
+func (a *App) handleVisConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "c":
+		a.cfg.Visualizer = a.prevVisCfg
+		a.vis.Mode = a.prevVisMode
+		a.applyVisConfig()
+		a.overlay = OverlayNone
+		return a, nil
+	case "enter":
+		a.cfg.Visualizer.Mode = a.vis.Mode.Slug()
+		a.applyVisConfig()
+		if a.opts.ConfigPath != "" {
+			_ = config.Save(a.opts.ConfigPath, a.cfg)
+		}
+		a.statusNotice = "visualizer config saved"
+		a.overlay = OverlayNone
+		return a, nil
+	case "up", "k":
+		if a.visCursor > 0 {
+			a.visCursor--
+		}
+		return a, nil
+	case "down", "j":
+		if a.visCursor < len(visConfigFields)-1 {
+			a.visCursor++
+		}
+		return a, nil
+	case "left", "h":
+		visConfigFields[a.visCursor].step(&a.cfg.Visualizer, &a.vis.Mode, -1)
+		a.applyVisConfig()
+		return a, nil
+	case "right", "l", " ":
+		visConfigFields[a.visCursor].step(&a.cfg.Visualizer, &a.vis.Mode, 1)
+		a.applyVisConfig()
+		return a, nil
+	}
+	return a, nil
 }
 
 func (a *App) filteredThemes() []Theme {
@@ -884,6 +1334,8 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 	}
 	a.saveCurrentResumePos()
 	a.playingIdx = idx
+	itCopy := a.items[idx]
+	a.playingItem = &itCopy
 	a.loading = true
 	a.statusNotice = "loading stream..."
 	it := a.items[idx]
@@ -1047,6 +1499,10 @@ func (a *App) seekRelative(deltaSec int) {
 	if a.opts.Player == nil {
 		return
 	}
+	if a.playingItem != nil && provider.IsLiveRadioItem(*a.playingItem) {
+		a.statusNotice = "cannot seek live radio"
+		return
+	}
 	st := a.opts.Player.Status()
 	if st.State != audio.StatePlaying && st.State != audio.StatePaused {
 		return
@@ -1149,6 +1605,8 @@ func (a *App) View() string {
 	switch a.overlay {
 	case OverlayThemes:
 		body = a.renderThemePicker(innerW, bodyH)
+	case OverlayVisConfig:
+		body = a.renderVisConfig(innerW, bodyH)
 	case OverlayAddURL:
 		body = a.renderAddURL(innerW, bodyH)
 	case OverlaySearch:
@@ -1163,6 +1621,8 @@ func (a *App) View() string {
 		body = a.copilotModal.View(innerW, bodyH, a.modalPalette())
 	case OverlayTelemetry:
 		body = a.telemetryModal.View(innerW, bodyH, a.modalPalette())
+	case OverlayRadio:
+		body = a.radioModal.View(innerW, bodyH, a.modalPalette())
 	default:
 		if a.layout == LayoutCockpit && innerW >= 72 {
 			body = a.renderCockpitBody(innerW, bodyH)
@@ -1213,8 +1673,8 @@ func (a *App) renderHeader(w int) string {
 	switch {
 	case st.State == audio.StateMonitor:
 		trackText = accent.Render("● SYSTEM MONITOR") + muted.Render("  @DEFAULT_MONITOR@")
-	case a.playingIdx >= 0 && a.playingIdx < len(a.items):
-		it := a.items[a.playingIdx]
+	case a.playingItem != nil:
+		it := *a.playingItem
 		dur = it.DurationSec
 		badge := muted.Render("[" + strings.ToUpper(it.SourceType) + "] ")
 		label := it.Title
@@ -1223,7 +1683,7 @@ func (a *App) renderHeader(w int) string {
 		}
 		trackText = badge + fg.Render(truncate(label, max(12, w-26)))
 	default:
-		trackText = muted.Render("♪ No track loaded  (press R to scan local, u to add YouTube/RSS)")
+		trackText = muted.Render("♪ No track loaded  (R local · u URL · g radio)")
 	}
 
 	stateTag := muted.Render("■ Stopped")
@@ -1238,7 +1698,11 @@ func (a *App) renderHeader(w int) string {
 	line2 := joinLR(trackText, stateTag, w)
 
 	posSec := int(st.PositionSec)
-	timeStr := fmt.Sprintf("%s / %s", formatMMSS(posSec), formatMMSS(dur))
+	durStr := formatMMSS(dur)
+	if a.playingItem != nil && provider.IsLiveRadioItem(*a.playingItem) {
+		durStr = "LIVE"
+	}
+	timeStr := fmt.Sprintf("%s / %s", formatMMSS(posSec), durStr)
 	metaStr := fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed)
 	if a.shuffle {
 		metaStr += "  SHF"
@@ -1369,17 +1833,53 @@ func (a *App) renderQueue(w, h int) string {
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
 
+	// Top line: active playlist / source tabs bar.
+	var tabLine string
+	if a.customPlaylistName != "" {
+		shf := "[SHF:OFF]"
+		if a.shuffle {
+			shf = "[SHF:ON]"
+		}
+		rpt := "[RPT:" + strings.ToUpper(a.repeat) + "]"
+		left := accent.Render("▸ "+truncate(a.customPlaylistName, max(8, w-42))) + "  " + muted.Render(shf+" "+rpt)
+		right := muted.Render(fmt.Sprintf("%d/%d · Esc radio · Tab lib", min(a.cursor+1, len(a.items)), len(a.items)))
+		tabLine = joinLR(left, right, w)
+	} else {
+		var parts []string
+		for i, tab := range sourceTabs {
+			if i == a.sourceTab {
+				parts = append(parts, accent.Render("["+tab.label+"]"))
+			} else {
+				parts = append(parts, muted.Render(tab.label))
+			}
+		}
+		left := strings.Join(parts, "  ")
+		right := muted.Render(fmt.Sprintf("%d/%d", min(a.cursor+1, len(a.items)), len(a.items)))
+		if len(a.items) == 0 {
+			right = muted.Render("0 items")
+		}
+		tabLine = joinLR(left, right, w)
+	}
+
+	listH := max(1, h-1)
 	if len(a.items) == 0 {
 		lines := make([]string, h)
-		lines[0] = muted.Render("Library is empty.")
-		if h > 2 {
-			lines[2] = fg.Render("  R") + muted.Render("  Scan local music_dirs from config.toml")
+		lines[0] = tabLine
+		if h > 1 {
+			if a.sourceTab == 0 {
+				lines[1] = muted.Render("Library is empty.")
+			} else {
+				lines[1] = muted.Render("No items in " + sourceTabs[a.sourceTab].label + ". Press Tab to switch source.")
+			}
 		}
 		if h > 3 {
-			lines[3] = fg.Render("  u") + muted.Render("  Import a YouTube playlist/video or RSS podcast URL")
+			lines[3] = fg.Render("  R") + muted.Render("  Scan local music_dirs from config.toml")
 		}
 		if h > 4 {
-			lines[4] = fg.Render("  m") + muted.Render("  Toggle System Audio Monitor (cava mode)")
+			lines[4] = fg.Render("  u") + muted.Render("  Import YouTube, RSS podcast, or radio URL")
+		}
+		if h > 5 {
+			lines[5] = fg.Render("  g") + muted.Render("  Open Radio Browser (categories & playlists)")
 		}
 		return strings.Join(lines, "\n")
 	}
@@ -1388,12 +1888,13 @@ func (a *App) renderQueue(w, h int) string {
 	if a.cursor < a.scroll {
 		a.scroll = a.cursor
 	}
-	if a.cursor >= a.scroll+h {
-		a.scroll = a.cursor - h + 1
+	if a.cursor >= a.scroll+listH {
+		a.scroll = a.cursor - listH + 1
 	}
 
 	lines := make([]string, 0, h)
-	for row := 0; row < h; row++ {
+	lines = append(lines, tabLine)
+	for row := 0; row < listH; row++ {
 		idx := a.scroll + row
 		if idx >= len(a.items) {
 			lines = append(lines, "")
@@ -1416,14 +1917,23 @@ func (a *App) renderQueue(w, h int) string {
 			src = src[:3]
 		}
 		dur := formatMMSS(it.DurationSec)
+		if provider.IsLiveRadioItem(it) {
+			dur = "LIVE "
+		} else if it.SourceType == "radio" && it.DurationSec == 0 {
+			dur = " TRK "
+		}
 		rightMeta := fmt.Sprintf(" %s %s %s", src, ragBadge, dur)
 
 		title := it.Title
 		if it.Artist != "" {
 			title = it.Artist + " — " + it.Title
 		}
-		avail := max(8, w-len(prefix)-len(rightMeta)-4)
-		left := fmt.Sprintf("%s%02d %s", prefix, idx+1, truncate(title, avail))
+		avail := max(8, w-len(prefix)-len(rightMeta)-6)
+		numFmt := "%02d"
+		if len(a.items) >= 100 {
+			numFmt = "%03d"
+		}
+		left := fmt.Sprintf("%s"+numFmt+". %s", prefix, idx+1, truncate(title, avail))
 
 		if idx == a.cursor {
 			lines = append(lines, joinLR(accent.Render(left), muted.Render(rightMeta), w))
@@ -1473,13 +1983,49 @@ func (a *App) renderThemePicker(w, h int) string {
 	return strings.Join(lines[:h], "\n")
 }
 
+func (a *App) renderVisConfig(w, h int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	lines := make([]string, 0, h)
+	title := "VISUALIZER CONFIG  (live preview · ←/→ adjust · Enter save · Esc revert)"
+	lines = append(lines, accent.Render(truncate(title, w)))
+
+	avail := max(1, h-1)
+	start := 0
+	if a.visCursor >= avail {
+		start = a.visCursor - avail + 1
+	}
+
+	for i := start; i < len(visConfigFields) && len(lines) < h; i++ {
+		f := visConfigFields[i]
+		val := f.value(a.cfg.Visualizer, a.vis.Mode)
+		row := fmt.Sprintf("%-16s  < %s >", f.label, val)
+		if i == a.visCursor {
+			lines = append(lines, accent.Render("▸ "+truncate(row, max(8, w-2))))
+		} else {
+			lines = append(lines, fg.Render("  "+truncate(row, max(8, w-2))))
+		}
+	}
+
+	for len(lines) < h {
+		if len(lines) == h-1 && len(a.cfg.Visualizer.Gradient) == 0 {
+			lines = append(lines, muted.Render(truncate("  gradient: theme (Low → Mid → High → Peak) · override via config.toml", w)))
+		} else {
+			lines = append(lines, "")
+		}
+	}
+	return strings.Join(lines[:h], "\n")
+}
+
 func (a *App) renderAddURL(w, h int) string {
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
 
 	lines := make([]string, h)
-	lines[0] = accent.Render("Import YouTube Playlist / Video or RSS Podcast Feed")
+	lines[0] = accent.Render("Import YouTube, RSS Podcast, Radio Stream (.m3u/.m3u8/.pls) or Audio URL")
 	if h > 2 {
 		lines[2] = fg.Render("> " + truncate(a.urlInput, max(10, w-4)) + "█")
 	}
@@ -1497,6 +2043,8 @@ func (a *App) renderFooter(w int) string {
 	switch a.overlay {
 	case OverlayThemes:
 		hints = "↑↓ preview · Enter apply · / filter · Esc cancel"
+	case OverlayVisConfig:
+		hints = "↑↓ field · ←→ adjust · Enter save · Esc revert"
 	case OverlayAddURL:
 		hints = "Enter import · Esc cancel"
 	case OverlaySearch:
@@ -1507,8 +2055,10 @@ func (a *App) renderFooter(w int) string {
 		hints = "Enter ask/jump · ↑↓ cite · Esc close"
 	case OverlayTelemetry:
 		hints = "r refresh · ↑↓ scroll · d/Esc close"
+	case OverlayRadio:
+		hints = "↑↓ nav · / filter · Enter load/play · o peek · s save · Esc back"
 	default:
-		hints = "↵ play · ␣ pause · / search · l lyrics · a ai · d stats · v/V vis · m mon · p mode · q quit"
+		hints = "↵ play · Tab list · g radio · z shf · r rpt · v/V vis · c cfg · / ai · q quit"
 	}
 
 	if a.statusNotice != "" {
@@ -1576,4 +2126,50 @@ func miniBar(val, total, w int, t Theme) string {
 	}
 	return lipgloss.NewStyle().Foreground(t.Accent).Render(strings.Repeat("█", filled)) +
 		lipgloss.NewStyle().Foreground(t.Border).Render(strings.Repeat("░", max(0, w-filled)))
+}
+
+func cycleString(options []string, current string, dir int) string {
+	idx := 0
+	for i, s := range options {
+		if s == current {
+			idx = i
+			break
+		}
+	}
+	next := (idx + dir + len(options)) % len(options)
+	return options[next]
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func clampFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func round2(v float64) float64 {
+	if v < 0 {
+		return float64(int(v*100-0.5)) / 100
+	}
+	return float64(int(v*100+0.5)) / 100
+}
+
+func boolOnOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
 }

@@ -70,8 +70,13 @@ func TestBuildFFmpegArgs(t *testing.T) {
 	}
 
 	normal := buildFFmpegArgs("track.flac", 0, 1.0)
-	if slices.Contains(normal, "-af") || slices.Contains(normal, "-ss") {
-		t.Fatalf("unexpected -af or -ss for default playback: %v", normal)
+	if slices.Contains(normal, "-af") || slices.Contains(normal, "-ss") || slices.Contains(normal, "-reconnect") {
+		t.Fatalf("unexpected -af, -ss, or -reconnect for default local playback: %v", normal)
+	}
+
+	httpArgs := buildFFmpegArgs("https://stream.example.com/lofi.mp3", 0, 1.0)
+	if !slices.Contains(httpArgs, "-reconnect") || !slices.Contains(httpArgs, "-reconnect_streamed") || !slices.Contains(httpArgs, "-reconnect_delay_max") {
+		t.Fatalf("expected reconnect flags for HTTP stream: %v", httpArgs)
 	}
 }
 

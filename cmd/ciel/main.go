@@ -21,7 +21,7 @@ import (
 func main() {
 	monitorFlag := flag.Bool("monitor", false, "start in system audio monitor mode (cava-style)")
 	fullscreenFlag := flag.Bool("fullscreen", false, "start in fullscreen visualizer mode")
-	visFlag := flag.String("vis", "arc-en-ciel", "visualizer mode (arc-en-ciel, bebop, hyperspace, drivers-high, scope)")
+	visFlag := flag.String("vis", "", "visualizer mode (arc-en-ciel, bebop, cava, hyperspace, drivers-high, scope)")
 	themeFlag := flag.String("theme", "", "override theme name")
 	scanFlag := flag.Bool("scan", false, "scan configured local music_dirs on startup")
 	addFlag := flag.String("add", "", "import a YouTube playlist/video or RSS podcast URL on startup")
@@ -52,6 +52,7 @@ func main() {
 	localProv := provider.NewLocalProvider()
 	ytProv := provider.NewYouTubeProvider(cfg.YouTube.CookiesFrom)
 	rssProv := provider.NewRSSProvider()
+	radioProv := provider.NewRadioProvider(cfg.Radio.CustomServers)
 	resolver := provider.NewResolver(ytProv)
 
 	ctx := context.Background()
@@ -64,10 +65,19 @@ func main() {
 	}
 	if u := strings.TrimSpace(*addFlag); u != "" {
 		var imported []db.MediaItem
-		if strings.Contains(strings.ToLower(u), "youtu") {
+		lower := strings.ToLower(u)
+		if strings.Contains(lower, "youtu") {
 			imported, err = ytProv.FetchURL(ctx, u)
+		} else if provider.IsRadioURL(u) {
+			imported, err = radioProv.ImportURL(ctx, u)
 		} else {
 			imported, err = rssProv.FetchFeed(ctx, u)
+			if err != nil {
+				if rItems, rErr := radioProv.ImportURL(ctx, u); rErr == nil && len(rItems) > 0 {
+					imported = rItems
+					err = nil
+				}
+			}
 		}
 		if err != nil {
 			log.Printf("import %s: %v", u, err)
@@ -130,6 +140,11 @@ func main() {
 		}()
 	}
 
+	startVisName := cfg.Visualizer.Mode
+	if strings.TrimSpace(*visFlag) != "" {
+		startVisName = *visFlag
+	}
+
 	app := tui.NewApp(tui.Options{
 		ConfigPath:      cfgPath,
 		Config:          cfg,
@@ -138,12 +153,13 @@ func main() {
 		Resolver:        resolver,
 		Local:           localProv,
 		RSS:             rssProv,
+		Radio:           radioProv,
 		MPRIS:           mprisSrv,
 		Sidecar:         sidecarAPI,
 		Events:          events,
 		StartMonitor:    *monitorFlag,
 		StartFullscreen: *fullscreenFlag,
-		StartVis:        tui.ParseVisMode(*visFlag),
+		StartVis:        tui.ParseVisMode(startVisName),
 	})
 
 	p := tea.NewProgram(app, tea.WithAltScreen())
