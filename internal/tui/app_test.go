@@ -54,10 +54,10 @@ func TestAppModesAndThemeRevert(t *testing.T) {
 		Player: mp,
 	})
 
-	// Toggle Cockpit mode with 'p'.
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	// Toggle Cockpit mode with 'o'.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
 	if app.layout != LayoutCockpit {
-		t.Fatalf("expected LayoutCockpit after pressing p")
+		t.Fatalf("expected LayoutCockpit after pressing o")
 	}
 	if out := app.View(); !strings.Contains(out, "RAG / INGEST") {
 		t.Fatalf("expected Cockpit view to render RAG / INGEST panel")
@@ -75,10 +75,10 @@ func TestAppModesAndThemeRevert(t *testing.T) {
 		t.Fatalf("expected Esc to revert theme to %q, got %q", orig, app.theme.Name)
 	}
 
-	// Toggle System Monitor mode with 'm'.
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	// Toggle System Monitor mode with 'M'.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'M'}})
 	if !mp.monitor {
-		t.Fatalf("expected System Monitor mode to activate on 'm'")
+		t.Fatalf("expected System Monitor mode to activate on 'M'")
 	}
 }
 
@@ -130,10 +130,10 @@ func TestSearchJumpLyricsAndSSE(t *testing.T) {
 		},
 	})
 
-	// Open Search (/), type query, run, and select result to seek to 95s.
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	// Open Search (Ctrl+F), type query, run, and select result to seek to 95s.
+	app.Update(tea.KeyMsg{Type: tea.KeyCtrlF})
 	if app.overlay != OverlaySearch {
-		t.Fatalf("expected OverlaySearch after '/'")
+		t.Fatalf("expected OverlaySearch after Ctrl+F")
 	}
 	for _, r := range "wal" {
 		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
@@ -175,7 +175,7 @@ func TestSearchJumpLyricsAndSSE(t *testing.T) {
 		t.Fatalf("expected yt_1 enqueued, got %v", ms.enqueued)
 	}
 
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
 	app.Update(IngestEventMsg{Event: sidecar.IngestEvent{MediaID: "yt_1", Status: "running", Stage: "subtitles", Pending: 1}})
 	if out := app.View(); !strings.Contains(out, "Sidecar: subtitles") {
 		t.Fatalf("expected Cockpit to show live SSE stage, got:\n%s", out)
@@ -249,8 +249,8 @@ func TestCopilotTelemetryAndCockpitSparkline(t *testing.T) {
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
-	// Switch to Cockpit ('p') and verify Router + Braille sparkline.
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	// Switch to Cockpit ('o') and verify Router + Braille sparkline.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
 	if out := app.View(); !strings.Contains(out, "Router: local (100%)") || !strings.Contains(out, "LLM ms:") {
 		t.Fatalf("expected Cockpit telemetry sparkline, got:\n%s", out)
 	}
@@ -433,8 +433,8 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 		t.Fatalf("expected stopped footer controls, got:\n%s", out)
 	}
 
-	// Filter with 'f' to isolate second track, keep filter, then Enter to play real index 1.
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	// Filter with '/' to isolate second track, keep filter, then Enter to play real index 1.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
 	for _, r := range "rain" {
 		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
@@ -474,7 +474,7 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 
 	// While playing normal track, footer switches to playback controls.
 	app.statusNotice = ""
-	if out := app.View(); !strings.Contains(out, "␣ pause") || !strings.Contains(out, "n/N skip") || !strings.Contains(out, "z shf") {
+	if out := app.View(); !strings.Contains(out, "␣ pause") || !strings.Contains(out, "n/N skip") || !strings.Contains(out, "s shf") {
 		t.Fatalf("expected playing footer controls, got:\n%s", out)
 	}
 
@@ -580,13 +580,13 @@ accent = "#ff79c6"
 		},
 	})
 
-	// Mute / Unmute ('M') restores previous volume.
+	// Mute / Unmute ('m') restores previous volume.
 	mp.status.Volume = 0.75
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'M'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
 	if !app.muted || mp.status.Volume != 0 {
 		t.Fatalf("expected muted at 0, muted=%v vol=%.2f", app.muted, mp.status.Volume)
 	}
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'M'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
 	if app.muted || mp.status.Volume != 0.75 {
 		t.Fatalf("expected unmuted back to 0.75, muted=%v vol=%.2f", app.muted, mp.status.Volume)
 	}
@@ -670,8 +670,8 @@ func TestBlock3FavoritesHistoryAndPlaylists(t *testing.T) {
 	})
 	app.Update(app.loadLibraryCmd("")())
 
-	// Toggle favorite ('F') and check Favorites tab.
-	_, favCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
+	// Toggle favorite ('f') and check Favorites tab.
+	_, favCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
 	if favCmd != nil {
 		app.Update(favCmd())
 	}
@@ -698,10 +698,10 @@ func TestBlock3FavoritesHistoryAndPlaylists(t *testing.T) {
 		t.Fatalf("expected Recent tab to show loc_1 with play_count=1, got %+v", app.items)
 	}
 
-	// Open Playlists ('P'), create playlist, add current track, and open it.
-	_, listCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
+	// Open Playlists ('p'), create playlist, add current track, and open it.
+	_, listCmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
 	if app.overlay != OverlayPlaylists || listCmd == nil {
-		t.Fatalf("expected OverlayPlaylists after 'P'")
+		t.Fatalf("expected OverlayPlaylists after 'p'")
 	}
 	app.Update(listCmd())
 
@@ -772,10 +772,10 @@ func TestAutoMonitorStartsOnInitAndResumesAfterQueueEnd(t *testing.T) {
 		t.Fatalf("expected auto monitor to resume after queue ends, monitor=%v state=%v", mp.monitor, mp.status.State)
 	}
 
-	// Pressing 'm' manually disables auto monitor.
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	// Pressing 'M' manually disables auto monitor.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'M'}})
 	if mp.monitor || !app.autoMonitorOff {
-		t.Fatalf("expected 'm' to turn auto monitor off, monitor=%v off=%v", mp.monitor, app.autoMonitorOff)
+		t.Fatalf("expected 'M' to turn auto monitor off, monitor=%v off=%v", mp.monitor, app.autoMonitorOff)
 	}
 }
 

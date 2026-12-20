@@ -113,7 +113,7 @@ func (m *PlaylistsModal) HandleKey(msg tea.KeyMsg) PlaylistAction {
 	}
 
 	switch msg.String() {
-	case "esc", "P":
+	case "esc", "p", "P":
 		return PlaylistActionClose
 	case "up", "k":
 		if m.Cursor > 0 {

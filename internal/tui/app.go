@@ -1211,7 +1211,41 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "c":
 			a.openVisConfig()
 		case "m":
+			a.toggleMute()
+		case "M":
 			a.toggleMonitor()
+		case "n", ">":
+			return a, a.playNextTrack()
+		case "N", "<":
+			return a, a.playPrevTrack()
+		case "left":
+			a.seekRelative(-10)
+		case "right":
+			a.seekRelative(10)
+		case "-", "_":
+			a.adjustVolume(-0.05)
+		case "+", "=":
+			a.adjustVolume(0.05)
+		case "s", "z":
+			a.setShuffle(!a.shuffle)
+			a.persistPlayerState()
+			a.syncMPRISCurrent()
+		case "r":
+			switch a.repeat {
+			case "off":
+				a.repeat = "all"
+			case "all":
+				a.repeat = "one"
+			default:
+				a.repeat = "off"
+			}
+			a.cfg.Player.Repeat = a.repeat
+			a.persistPlayerState()
+			a.syncMPRISCurrent()
+		case "e":
+			a.fullscreen = false
+			a.eqModal.Open(a.cfg.Audio.EQ.Enabled, a.cfg.Audio.EQ.Preset, a.cfg.Audio.EQ.Bands)
+			a.overlay = OverlayEQ
 		case "t":
 			a.openThemePicker()
 		case "T":
@@ -1227,7 +1261,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	// Live queue filter typing mode ('f').
+	// Live queue filter typing mode ('/').
 	if a.queueFiltering {
 		switch msg.String() {
 		case "esc":
@@ -1270,7 +1304,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	case "?", "f1":
 		a.overlay = OverlayHelp
-	case "f":
+	case "/":
 		a.queueFiltering = true
 	case "up", "k":
 		if a.cursor > 0 {
@@ -1286,9 +1320,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case " ":
 		a.togglePlayPause()
-	case "n":
+	case "n", ">":
 		return a, a.playNextTrack()
-	case "N":
+	case "N", "<":
 		return a, a.playPrevTrack()
 	case "left":
 		a.seekRelative(-10)
@@ -1308,7 +1342,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.fullscreen = true
 	case "c":
 		a.openVisConfig()
-	case "p":
+	case "o":
 		if a.layout == LayoutCompact {
 			a.layout = LayoutCockpit
 			if a.opts.Sidecar != nil {
@@ -1318,6 +1352,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.layout = LayoutCompact
 		}
 	case "m":
+		a.toggleMute()
+	case "M":
 		a.toggleMonitor()
 	case "t":
 		a.openThemePicker()
@@ -1326,16 +1362,14 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.cfg.Player.Theme = a.theme.Name
 		a.persistPlayerState()
 		a.statusNotice = "theme: " + a.theme.Name
-	case "M":
-		a.toggleMute()
 	case "S":
 		a.cycleSleepTimer()
 	case "e":
 		a.eqModal.Open(a.cfg.Audio.EQ.Enabled, a.cfg.Audio.EQ.Preset, a.cfg.Audio.EQ.Bands)
 		a.overlay = OverlayEQ
-	case "F":
+	case "f":
 		return a, a.toggleFavoriteSelected()
-	case "P":
+	case "p":
 		a.overlay = OverlayPlaylists
 		return a, a.fetchPlaylistsCmd("")
 	case "x", "delete":
@@ -1355,7 +1389,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.cycleSourceTab(1)
 	case "shift+tab":
 		a.cycleSourceTab(-1)
-	case "z":
+	case "s", "z":
 		a.setShuffle(!a.shuffle)
 		a.persistPlayerState()
 		a.syncMPRISCurrent()
@@ -1394,7 +1428,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if vis := a.visibleItemIndices(); len(vis) > 0 && a.cursor < len(vis) {
 			return a, a.enqueueIngestCmd(a.items[vis[a.cursor]])
 		}
-	case "/":
+	case "ctrl+f":
 		a.searchModal.Reset()
 		a.overlay = OverlaySearch
 	case "l":
@@ -3394,17 +3428,17 @@ func (a *App) renderHelp(w, h int) string {
 		accent.Render("KEYBOARD SHORTCUTS") + muted.Render("  (press ?, Esc, or Enter to close)"),
 		"",
 		accent.Render("Playback"),
-		fg.Render("  Enter play   Space pause/resume   n/N next/prev   ←/→ seek ±10s"),
-		fg.Render("  z shuffle    r repeat   -/+ vol   M mute   e EQ   [/] speed   S sleep"),
+		fg.Render("  Enter play   Space pause/resume   n/> next   N/< prev   ←/→ seek"),
+		fg.Render("  s/z shuffle  r repeat   -/+ vol   m mute   e EQ   [/] spd   S sleep"),
 		"",
 		accent.Render("Playlists & Radio"),
-		fg.Render("  Tab/S-Tab tabs   P playlists   F fav   f filter   A next   x remove"),
+		fg.Render("  Tab/S-Tab tabs   p playlists   f fav   / filter   A next   x remove"),
 		fg.Render("  g radio browser (/ filter, Enter load/play, o peek, s save)"),
 		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)   R scan local dirs"),
 		"",
 		accent.Render("Visuals, Themes & AI"),
-		fg.Render("  v cycle vis   V fullscreen   c vis config   t/T theme   m monitor"),
-		fg.Render("  p compact/cockpit   / RAG search   l lyrics   a AI   i ingest   d stats"),
+		fg.Render("  v cycle vis   V fullscreen   c vis config   t/T theme   M monitor"),
+		fg.Render("  o compact/cockpit   Ctrl+F RAG   l lyrics   a AI   i ingest   d stats"),
 	}
 
 	lines := make([]string, 0, h)
@@ -3457,21 +3491,21 @@ func (a *App) renderFooter(w int) string {
 			isLive := a.playingItem != nil && provider.IsLiveRadioItem(*a.playingItem)
 			switch st.State {
 			case audio.StateMonitor:
-				hints = "m stop mon · v/V vis · c cfg · t theme · ? help · q quit"
+				hints = "M stop mon · v/V vis · c cfg · t theme · ? help · q quit"
 			case audio.StatePlaying:
 				if isLive {
-					hints = "␣ pause · g radio · -/+ vol · v/V vis · c cfg · ? help · q quit"
+					hints = "␣ pause · m mute · g radio · -/+ vol · v/V vis · c cfg · ? help · q quit"
 				} else {
-					hints = "␣ pause · n/N skip · ←→ seek · z shf · r rpt · -/+ vol · [/] spd · f filter · ? help"
+					hints = "␣ pause · n/N skip · ←→ seek · s shf · r rpt · m mute · -/+ vol · / filter · ? help"
 				}
 			case audio.StatePaused:
 				if isLive {
-					hints = "␣ resume · g radio · -/+ vol · v/V vis · c cfg · ? help · q quit"
+					hints = "␣ resume · m mute · g radio · -/+ vol · v/V vis · c cfg · ? help · q quit"
 				} else {
-					hints = "␣ resume · n/N skip · ←→ seek · z shf · r rpt · -/+ vol · f filter · ? help"
+					hints = "␣ resume · n/N skip · ←→ seek · s shf · r rpt · m mute · -/+ vol · / filter · ? help"
 				}
 			default:
-				hints = "↵ play · Tab list · f filter · g radio · u url · v/V vis · c cfg · ? help · q quit"
+				hints = "↵ play · Tab list · / filter · p playlists · g radio · v/V vis · c cfg · ? help · q quit"
 			}
 		}
 	}

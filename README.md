@@ -33,13 +33,13 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 - **Standalone Resilience:** The Go player stays at 60 FPS and 100% functional even if the Python sidecar or Ollama is offline.
 - **6 Fully Customizable Visualizers (`v` cycle, `V` fullscreen, `c` live config):** `Arc-en-Ciel`, `Bebop`, **`Cava`** (stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, `Driver's High` (with audio-reactive horizon EQ skyline), and `Podcast Scope` — every mode has dedicated live-preview settings in `c` and `config.toml`.
 - **10-Band Real-Time Equalizer (`e`) & Gapless Playback:** Pure-Go biquad EQ bank with 7 presets (`flat`, `lofi-warm`, `bass-boost`, `vocal`, `rock`, `electronic`, `late-night`) plus gapless next-track pre-buffering.
-- **Radio Browser, Playlists & Favorites (`g`, `P`, `F`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`P`), Favorites (`F`), and `Recent` history tabs.
+- **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p`), Favorites (`f`), and `Recent` history tabs.
 - **Built-in + External Themes (`t`, `T`):** 23 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
 - **Auto System-Audio Monitor (`auto_monitor = true`):** Opens right into live PC audio (`● PC AUDIO`) so the visualizer reacts to system output when idle or paused, switching seamlessly to track audio on play.
-- **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`f`), visible Fisher-Yates shuffle (`z`), Mute (`M`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
-- **Source Tabs & Playlists (`Tab`, `P`, `F`):** Dedicated `All`, `Local`, `YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`, and `Music` tabs (configurable via `default_tab`).
-- **Compact & Cockpit Layouts (`p`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
-- **Hybrid RAG Search (`/`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
+- **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
+- **Source Tabs & Playlists (`Tab`, `p`, `f`):** Dedicated `All`, `Local`, `YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`, and `Music` tabs (configurable via `default_tab`).
+- **Compact & Cockpit Layouts (`o`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
+- **Hybrid RAG Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
 - **Live Synced Lyrics & Transcripts (`l`):** Auto-follows playback position across timestamped chunks.
 - **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with jumpable `[MM:SS]` citations) through deterministic SQLite guardrails, with live observability in `d` and Cockpit.
 
@@ -49,7 +49,7 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 - **Python:** 3.12+ / 3.13 with [`uv`](https://docs.astral.sh/uv/)
 - **Media tools:** `ffmpeg`, `ffprobe`, `yt-dlp`
 - **Optional:**
-  - `parec` (PipeWire / PulseAudio) for `--monitor` / `m` system-audio visualizer mode
+  - `parec` (PipeWire / PulseAudio) for `--monitor` / `M` system-audio visualizer mode
   - [Ollama](https://ollama.com/) (`qwen2.5:3b` + `nomic-embed-text`) for local embeddings & local Copilot
   - `CIEL_CLOUD_API_KEY` env var for OpenAI-compatible cloud escalation
 
@@ -105,22 +105,22 @@ Installs `/usr/bin/ciel`, the optional sidecar under `/usr/share/ciel/sidecar`, 
 | Key | Action |
 | :--- | :--- |
 | `Enter` / `Space` | Play selected track / Pause-Resume |
-| `n` / `N` | Next / Previous track |
+| `n` / `>` and `N` / `<` | Next / Previous track |
 | `←` / `→` | Seek -10s / +10s |
 | `[` / `]` | Playback speed -0.25x / +0.25x (`0.5x`–`2.0x`) |
-| `-` / `+` / `M` | Volume -5% / +5% / Toggle mute |
+| `-` / `+` / `m` | Volume -5% / +5% / Toggle mute |
 | `e` / `S` | 10-band Equalizer (`p` presets) / Sleep timer (`15m`–`60m` / `off`) |
-| `z` / `r` | Toggle visible Fisher-Yates shuffle / Cycle repeat (`off` → `all` → `one`) |
-| `A` / `F` / `x` | Queue Play-Next / Toggle Favorite (`♥`) / Remove track |
-| `P` / `f` / `?` | Saved Playlists (`.m3u`/`.pls` import & export) / Live queue filter / Shortcuts help |
+| `s` (or `z`) / `r` | Toggle visible Fisher-Yates shuffle / Cycle repeat (`off` → `all` → `one`) |
+| `A` / `f` / `x` | Queue Play-Next / Toggle Favorite (`♥`) / Remove track |
+| `p` / `/` / `?` | Saved Playlists (`.m3u`/`.pls` import & export) / Live queue filter / Shortcuts help |
 | `v` / `V` / `c` | Cycle visualizer / Toggle fullscreen visualizer / Per-mode live `[visualizer]` config |
 | `g` / `Tab` | Open Radio Browser (`/` filter, `Enter` load/play) / Cycle source tabs (`All` · `Local` · `YouTube` · `Podcasts` · `Radio` · `Favorites` · `Recent` · `Music`) |
-| `m` | Toggle PipeWire/PulseAudio system monitor |
-| `p` | Toggle Compact / Cockpit layout |
+| `M` | Toggle PipeWire/PulseAudio system monitor |
+| `o` | Toggle Compact / Cockpit layout |
 | `t` / `T` | Live-preview Theme Picker / Cycle theme |
-| `R` / `u` | Scan local `music_dirs` / Import YouTube or RSS URL |
+| `R` / `u` | Scan local `music_dirs` / Import YouTube, RSS, `.m3u`/`.pls`, or stream URL |
 | `i` | Enqueue selected track for RAG ingestion (live SSE progress) |
-| `/` | Hybrid RAG Search |
+| `Ctrl+F` | Hybrid RAG Search |
 | `l` | Live Synced Lyrics / Transcript follower |
 | `a` / `d` | AI Copilot / Telemetry & Guardrails |
 | `q` / `Ctrl+C` | Quit |
@@ -143,7 +143,7 @@ Control a running Ciel instance over Unix socket IPC (`$XDG_RUNTIME_DIR/ciel.soc
 
 ### Overlays
 
-- **Hybrid Search (`/`):** Type query, `Enter` to search, `Tab` to cycle `ALL`/`MUSIC`/`SPOKEN`, `↑`/`↓` to select hit, `Enter` to play & seek to `start_sec`, `Esc` to close.
+- **Hybrid Search (`Ctrl+F`):** Type query, `Enter` to search, `Tab` to cycle `ALL`/`MUSIC`/`SPOKEN`, `↑`/`↓` to select hit, `Enter` to play & seek to `start_sec`, `Esc` to close.
 - **Lyrics / Transcript (`l`):** `↑`/`↓` or `j`/`k` for manual scroll, `f` or `g` to resume `[FOLLOW]`, `l`/`Esc` to close.
 - **AI Copilot (`a`):** Type prompt, `Enter` to run, `↑`/`↓` to select citation, `Enter` on a citation to jump & seek, `Esc` to close.
 - **Telemetry (`d`):** `r` to refresh, `↑`/`↓` to scroll, `d`/`Esc` to close.
@@ -151,7 +151,7 @@ Control a running Ciel instance over Unix socket IPC (`$XDG_RUNTIME_DIR/ciel.soc
 - **Visualizer Config (`c`):** `↑`/`↓` select field, `←`/`→` (or `h`/`l`/`Space`) live-adjust style/orientation/width/spacing/Monstercat/gravity/sensitivity, `Enter` save, `Esc` revert.
 - **Radio Browser (`g`):** `↑`/`↓` navigate categories/stations/tracks, `/` search (categories) or live filter (stations/tracks), `Enter` load playlist or play live stream, `o` peek playlist tracks, `s` save to library, `Esc` go back/close.
 - **Equalizer (`e`):** `←`/`→` select band, `↑`/`↓` adjust `±1 dB`, `p`/`Tab` cycle presets, `Space` toggle on/off, `r` reset flat, `Enter` save to `config.toml`, `Esc` revert.
-- **Playlists (`P`):** `Enter` open, `a` add selected/playing track, `n` new playlist, `i` import local `.m3u`/`.m3u8`/`.pls`, `w` export active list to `.m3u`, `d`/`x` delete, `Esc` close.
+- **Playlists (`p`):** `Enter` open, `a` add selected/playing track, `n` new playlist, `i` import local `.m3u`/`.m3u8`/`.pls`, `w` export active list to `.m3u`, `d`/`x` delete, `Esc` close.
 
 ## Configuration
 
