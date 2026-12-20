@@ -1,10 +1,15 @@
 BINARY := bin/ciel
 
-.PHONY: build run test test-py lint-py test-all tidy clean
+.PHONY: build release run test test-py lint-py test-all tidy clean
 
 build:
 	@mkdir -p bin
 	@go build -o $(BINARY) ./cmd/ciel
+
+release:
+	@mkdir -p bin
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o bin/ciel-linux-amd64 ./cmd/ciel
+	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o bin/ciel-linux-arm64 ./cmd/ciel
 
 run: build
 	./$(BINARY)

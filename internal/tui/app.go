@@ -16,6 +16,7 @@ import (
 	"github.com/momarinho/ciel/internal/db"
 	"github.com/momarinho/ciel/internal/ipc"
 	"github.com/momarinho/ciel/internal/mpris"
+	"github.com/momarinho/ciel/internal/plugin"
 	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/scrobble"
 	"github.com/momarinho/ciel/internal/sidecar"
@@ -82,6 +83,7 @@ type Options struct {
 	Radio      *provider.RadioProvider
 	MPRIS      *mpris.Server
 	Scrobbler  *scrobble.Scrobbler
+	Plugins    *plugin.Manager
 	Sidecar    SidecarAPI
 	Events     chan tea.Msg
 	ThemesDir  string
@@ -1929,6 +1931,16 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 	} else if it.SourceType != "local" {
 		a.artMediaID = ""
 		a.artRendered = ""
+	}
+	if a.opts.Plugins != nil {
+		a.opts.Plugins.Dispatch(plugin.Event{
+			Event:       "on_track_change",
+			Title:       it.Title,
+			Artist:      it.Artist,
+			Album:       it.Album,
+			SourceType:  it.SourceType,
+			DurationSec: it.DurationSec,
+		})
 	}
 	a.publishIPCStatus()
 	if a.overlay == OverlayLyrics {

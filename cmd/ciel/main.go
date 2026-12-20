@@ -16,6 +16,7 @@ import (
 	"github.com/momarinho/ciel/internal/db"
 	"github.com/momarinho/ciel/internal/ipc"
 	"github.com/momarinho/ciel/internal/mpris"
+	"github.com/momarinho/ciel/internal/plugin"
 	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/scrobble"
 	"github.com/momarinho/ciel/internal/sidecar"
@@ -61,6 +62,8 @@ func main() {
 	themeFlag := flag.String("theme", "", "override theme name")
 	scanFlag := flag.Bool("scan", false, "scan configured local music_dirs on startup")
 	subsonicSyncFlag := flag.Bool("subsonic-sync", false, "sync playlists from configured Navidrome/Subsonic server on startup")
+	jellyfinSyncFlag := flag.Bool("jellyfin-sync", false, "sync playlists from configured Jellyfin server on startup")
+	plexSyncFlag := flag.Bool("plex-sync", false, "sync playlists from configured Plex server on startup")
 	addFlag := flag.String("add", "", "import a YouTube playlist/video, RSS podcast, .m3u/.pls file, or stream URL on startup")
 	flag.Parse()
 
@@ -95,6 +98,22 @@ func main() {
 		Username:    cfg.Subsonic.Username,
 		PasswordEnv: cfg.Subsonic.PasswordEnv,
 	})
+	jellyfinProv := provider.NewJellyfinProvider(provider.JellyfinConfig{
+		URL:       cfg.Jellyfin.URL,
+		UserID:    cfg.Jellyfin.UserID,
+		APIKeyEnv: cfg.Jellyfin.APIKeyEnv,
+	})
+	plexProv := provider.NewPlexProvider(provider.PlexConfig{
+		URL:       cfg.Plex.URL,
+		TokenEnv:  cfg.Plex.TokenEnv,
+		LibraryID: cfg.Plex.LibraryID,
+	})
+	var pluginMgr *plugin.Manager
+	if cfg.Plugins.Enabled {
+		if pDir, pErr := plugin.DefaultDir(); pErr == nil {
+			pluginMgr = plugin.Load(pDir)
+		}
+	}
 	scrobbler := scrobble.New(scrobble.Config{
 		ListenBrainzEnabled:  cfg.Scrobble.ListenBrainzEnabled,
 		ListenBrainzTokenEnv: cfg.Scrobble.ListenBrainzTokenEnv,
@@ -121,6 +140,38 @@ func main() {
 				plID := provider.DeterministicID("pl", "subsonic:"+pl.ID)
 				_ = store.CreatePlaylist(ctx, plID, pl.Name)
 				if tracks, tErr := subsonicProv.PlaylistTracks(ctx, pl.ID); tErr == nil {
+					for _, tr := range tracks {
+						_ = store.UpsertMediaItem(ctx, tr)
+						_ = store.AddToPlaylist(ctx, plID, tr.ID)
+					}
+				}
+			}
+		}
+	}
+	if *jellyfinSyncFlag && jellyfinProv.Configured() {
+		if pls, err := jellyfinProv.ListPlaylists(ctx); err != nil {
+			log.Printf("jellyfin sync: %v", err)
+		} else {
+			for _, pl := range pls {
+				plID := provider.DeterministicID("pl", "jellyfin:"+pl.ID)
+				_ = store.CreatePlaylist(ctx, plID, pl.Name)
+				if tracks, tErr := jellyfinProv.PlaylistTracks(ctx, pl.ID); tErr == nil {
+					for _, tr := range tracks {
+						_ = store.UpsertMediaItem(ctx, tr)
+						_ = store.AddToPlaylist(ctx, plID, tr.ID)
+					}
+				}
+			}
+		}
+	}
+	if *plexSyncFlag && plexProv.Configured() {
+		if pls, err := plexProv.ListPlaylists(ctx); err != nil {
+			log.Printf("plex sync: %v", err)
+		} else {
+			for _, pl := range pls {
+				plID := provider.DeterministicID("pl", "plex:"+pl.ID)
+				_ = store.CreatePlaylist(ctx, plID, pl.Name)
+				if tracks, tErr := plexProv.PlaylistTracks(ctx, pl.ID); tErr == nil {
 					for _, tr := range tracks {
 						_ = store.UpsertMediaItem(ctx, tr)
 						_ = store.AddToPlaylist(ctx, plID, tr.ID)
@@ -168,6 +219,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("init audio player: %v", err)
 	}
+	player.SetNormalize(audio.NormalizeConfig{
+		Enabled:  cfg.Audio.Normalize.Enabled,
+		Mode:     cfg.Audio.Normalize.Mode,
+		PreampDB: cfg.Audio.Normalize.PreampDB,
+		Limiter:  cfg.Audio.Normalize.Limiter,
+	})
+	player.SetCrossfade(cfg.Audio.CrossfadeSec)
 	defer player.Stop()
 
 	// MPRIS is best-effort; skip silently if D-Bus session bus is absent.
@@ -246,6 +304,7 @@ func main() {
 		Radio:           radioProv,
 		MPRIS:           mprisSrv,
 		Scrobbler:       scrobbler,
+		Plugins:         pluginMgr,
 		Sidecar:         sidecarAPI,
 		Events:          events,
 		ThemesDir:       themesDir,

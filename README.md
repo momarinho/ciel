@@ -79,6 +79,8 @@ Second-screen system audio visualizer (`cava` mode):
 | :--- | :--- | :--- |
 | `--scan` | `false` | Scan configured `music_dirs` on startup |
 | `--subsonic-sync` | `false` | Sync playlists from configured Navidrome / Subsonic server on startup |
+| `--jellyfin-sync` | `false` | Sync playlists from configured Jellyfin server on startup |
+| `--plex-sync` | `false` | Sync playlists from configured Plex server on startup |
 | `--add <url>` | `""` | Import a YouTube playlist/video, RSS podcast, `.m3u`/`.m3u8`/`.pls` file/URL, or direct audio stream URL on startup |
 | `--monitor` | `false` | Start in PipeWire/PulseAudio system audio monitor mode |
 | `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
@@ -155,10 +157,16 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
   mouse = true
 
 [audio]
+  crossfade_sec = 0 # 0 = gapless only, 1..5 = equal-power crossfade seconds
   [audio.eq]
     enabled = false
     preset = "flat"
     bands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  [audio.normalize]
+    enabled = false
+    mode = "track"   # track | album | rms
+    preamp_db = 0.0
+    limiter = true
 
 [visualizer]
   mode = "arc-en-ciel" # arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope
@@ -183,6 +191,19 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
   url = ""                              # optional: Navidrome / Subsonic server URL
   username = ""
   password_env = "CIEL_SUBSONIC_PASSWORD"
+
+[jellyfin]
+  url = ""                              # optional: Jellyfin server URL
+  user_id = ""
+  api_key_env = "CIEL_JELLYFIN_API_KEY"
+
+[plex]
+  url = ""                              # optional: Plex server URL
+  token_env = "CIEL_PLEX_TOKEN"
+  library_id = ""
+
+[plugins]
+  enabled = true                        # loads ~/.config/ciel/plugins/<name>/plugin.toml (JSON-lines hooks)
 
 [scrobble]
   listenbrainz_enabled = false

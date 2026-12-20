@@ -15,10 +15,29 @@ type Config struct {
 	Visualizer VisualizerConfig `toml:"visualizer"`
 	Radio      RadioConfig      `toml:"radio"`
 	Subsonic   SubsonicConfig   `toml:"subsonic"`
+	Jellyfin   JellyfinConfig   `toml:"jellyfin"`
+	Plex       PlexConfig       `toml:"plex"`
+	Plugins    PluginsConfig    `toml:"plugins"`
 	Scrobble   ScrobbleConfig   `toml:"scrobble"`
 	YouTube    YouTubeConfig    `toml:"youtube"`
 	Sidecar    SidecarConfig    `toml:"sidecar"`
 	LLM        LLMConfig        `toml:"llm"`
+}
+
+type JellyfinConfig struct {
+	URL       string `toml:"url"`
+	UserID    string `toml:"user_id"`
+	APIKeyEnv string `toml:"api_key_env"`
+}
+
+type PlexConfig struct {
+	URL       string `toml:"url"`
+	TokenEnv  string `toml:"token_env"`
+	LibraryID string `toml:"library_id"`
+}
+
+type PluginsConfig struct {
+	Enabled bool `toml:"enabled"`
 }
 
 type SubsonicConfig struct {
@@ -37,7 +56,47 @@ type ScrobbleConfig struct {
 }
 
 type AudioConfig struct {
-	EQ EQConfig `toml:"eq"`
+	EQ           EQConfig        `toml:"eq"`
+	Normalize    NormalizeConfig `toml:"normalize"`
+	CrossfadeSec int             `toml:"crossfade_sec"` // 0 = off (gapless), 1..5 = seconds
+}
+
+type NormalizeConfig struct {
+	Enabled  bool    `toml:"enabled"`
+	Mode     string  `toml:"mode"` // track | album | rms
+	PreampDB float64 `toml:"preamp_db"`
+	Limiter  bool    `toml:"limiter"`
+}
+
+func DefaultNormalize() NormalizeConfig {
+	return NormalizeConfig{
+		Enabled:  false,
+		Mode:     "track",
+		PreampDB: 0.0,
+		Limiter:  true,
+	}
+}
+
+func (a *AudioConfig) NormalizeValues() {
+	a.EQ.Normalize()
+	if a.CrossfadeSec < 0 {
+		a.CrossfadeSec = 0
+	}
+	if a.CrossfadeSec > 5 {
+		a.CrossfadeSec = 5
+	}
+	if a.Normalize.PreampDB < -12 {
+		a.Normalize.PreampDB = -12
+	}
+	if a.Normalize.PreampDB > 12 {
+		a.Normalize.PreampDB = 12
+	}
+	switch strings.ToLower(strings.TrimSpace(a.Normalize.Mode)) {
+	case "track", "album", "rms":
+		a.Normalize.Mode = strings.ToLower(strings.TrimSpace(a.Normalize.Mode))
+	default:
+		a.Normalize.Mode = "track"
+	}
 }
 
 type EQConfig struct {
@@ -493,7 +552,9 @@ func Default() Config {
 			Mouse:     true,
 		},
 		Audio: AudioConfig{
-			EQ: DefaultEQ(),
+			EQ:           DefaultEQ(),
+			Normalize:    DefaultNormalize(),
+			CrossfadeSec: 0,
 		},
 		Visualizer: DefaultVisualizer(),
 		Radio: RadioConfig{
@@ -501,6 +562,15 @@ func Default() Config {
 		},
 		Subsonic: SubsonicConfig{
 			PasswordEnv: "CIEL_SUBSONIC_PASSWORD",
+		},
+		Jellyfin: JellyfinConfig{
+			APIKeyEnv: "CIEL_JELLYFIN_API_KEY",
+		},
+		Plex: PlexConfig{
+			TokenEnv: "CIEL_PLEX_TOKEN",
+		},
+		Plugins: PluginsConfig{
+			Enabled: true,
 		},
 		Scrobble: ScrobbleConfig{
 			ListenBrainzEnabled:  false,
@@ -579,7 +649,7 @@ func Load(path string) (Config, error) {
 		return cfg, err
 	}
 	cfg.Player.Normalize()
-	cfg.Audio.EQ.Normalize()
+	cfg.Audio.NormalizeValues()
 	cfg.Visualizer.Normalize()
 	cfg.expandPaths()
 	return cfg, nil

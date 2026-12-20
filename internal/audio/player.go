@@ -48,12 +48,15 @@ type Player struct {
 	ring       *RingBuffer
 	tap        *SampleTap
 	eq         *Equalizer
+	norm       *Normalizer
 	decoder    *Decoder
-	monitor    *Monitor
-	cancel     context.CancelFunc
+	monitor      *Monitor
+	activeReader *tapReader
+	cancel       context.CancelFunc
 	onTrackEnd func()
 
-	// Gapless pre-buffered next track state.
+	// Gapless / crossfade pre-buffered next track state.
+	crossfadeSec   int
 	preloadSource  string
 	preloadSpeed   float64
 	preloadRing    *RingBuffer
@@ -85,6 +88,7 @@ func NewPlayer(onTrackEnd func()) (*Player, error) {
 		otoCtx:     otoCtx,
 		tap:        NewSampleTap(2048),
 		eq:         NewEqualizer(),
+		norm:       NewNormalizer(),
 		speed:      1.0,
 		volume:     1.0,
 		onTrackEnd: onTrackEnd,
@@ -99,6 +103,24 @@ func (p *Player) SetEQ(enabled bool, bands [EQBandCount]float64) {
 	if p.eq != nil {
 		p.eq.Set(enabled, bands)
 	}
+}
+
+func (p *Player) SetNormalize(cfg NormalizeConfig) {
+	if p.norm != nil {
+		p.norm.SetConfig(cfg)
+	}
+}
+
+func (p *Player) SetCrossfade(sec int) {
+	if sec < 0 {
+		sec = 0
+	}
+	if sec > 5 {
+		sec = 5
+	}
+	p.mu.Lock()
+	p.crossfadeSec = sec
+	p.mu.Unlock()
 }
 
 // Preload starts decoding the upcoming track into a bounded PCM buffer for gapless handoff.
@@ -210,6 +232,10 @@ func (p *Player) SetVolume(v float64) {
 	}
 	p.mu.Lock()
 	p.volume = v
+	if p.activeReader != nil {
+		p.activeReader.closeFadeOut()
+		p.activeReader = nil
+	}
 	if p.otoPlayer != nil {
 		p.otoPlayer.SetVolume(v)
 	}
@@ -266,6 +292,21 @@ func (p *Player) positionLocked() float64 {
 }
 
 func (p *Player) startLocked(source string, startSec int, speed float64) error {
+	var fadeOutRing *RingBuffer
+	var fadeOutCancel context.CancelFunc
+	var fadeOutDec *Decoder
+	crossfadeBytes := 0
+	if p.state == StatePlaying && p.ring != nil && p.crossfadeSec > 0 && startSec == 0 && p.source != "" && p.source != source {
+		// Hand ownership of outgoing stream to fade-out mixer inside tapReader.
+		fadeOutRing = p.ring
+		fadeOutCancel = p.cancel
+		fadeOutDec = p.decoder
+		crossfadeBytes = p.crossfadeSec * BytesPerSecond
+		p.ring = nil
+		p.cancel = nil
+		p.decoder = nil
+	}
+
 	p.stopActiveLocked()
 
 	var (
@@ -305,12 +346,20 @@ func (p *Player) startLocked(source string, startSec int, speed float64) error {
 	if p.eq != nil {
 		p.eq.ResetState()
 	}
+	if p.norm != nil {
+		p.norm.ResetTrack()
+	}
 
 	reader := &tapReader{
-		src:       ring,
-		tap:       p.tap,
-		eq:        p.eq,
-		bytesRead: &p.bytesRead,
+		src:            ring,
+		tap:            p.tap,
+		eq:             p.eq,
+		norm:           p.norm,
+		fadeOutSrc:     fadeOutRing,
+		fadeOutCancel:  fadeOutCancel,
+		fadeOutDec:     fadeOutDec,
+		crossfadeTotal: crossfadeBytes,
+		bytesRead:      &p.bytesRead,
 		onEOF: func() {
 			if ctx.Err() == nil && p.onTrackEnd != nil {
 				go p.onTrackEnd()
@@ -325,6 +374,7 @@ func (p *Player) startLocked(source string, startSec int, speed float64) error {
 	p.cancel = cancel
 	p.decoder = dec
 	p.ring = ring
+	p.activeReader = reader
 	p.otoPlayer = otoPlayer
 	p.source = source
 	p.basePosSec = float64(startSec)
@@ -363,6 +413,10 @@ func (p *Player) stopActiveLocked() {
 		p.ring.Close()
 		p.ring = nil
 	}
+	if p.activeReader != nil {
+		p.activeReader.closeFadeOut()
+		p.activeReader = nil
+	}
 	if p.otoPlayer != nil {
 		_ = p.otoPlayer.Close()
 		p.otoPlayer = nil
@@ -397,31 +451,89 @@ func (p *Player) clearPreloadLocked() {
 	p.preloadCtx = nil
 }
 
-// tapReader feeds PCM to oto while applying real-time EQ, byte counting, and visualizer tap.
+// tapReader feeds PCM to oto while applying crossfade, real-time EQ, normalization, byte counting, and visualizer tap.
 type tapReader struct {
-	src       io.Reader
-	tap       *SampleTap
-	eq        *Equalizer
-	bytesRead *atomic.Int64
-	onEOF     func()
-	eofOnce   sync.Once
+	mu             sync.Mutex
+	src            io.Reader
+	tap            *SampleTap
+	eq             *Equalizer
+	norm           *Normalizer
+	fadeOutSrc     *RingBuffer
+	fadeOutCancel  context.CancelFunc
+	fadeOutDec     *Decoder
+	crossfadeTotal int
+	crossfadePos   int
+	bytesRead      *atomic.Int64
+	onEOF          func()
+	eofOnce        sync.Once
+}
+
+func (t *tapReader) closeFadeOut() {
+	t.mu.Lock()
+	cancel := t.fadeOutCancel
+	src := t.fadeOutSrc
+	dec := t.fadeOutDec
+	t.fadeOutCancel = nil
+	t.fadeOutSrc = nil
+	t.fadeOutDec = nil
+	t.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if src != nil {
+		src.Close()
+	}
+	if dec != nil {
+		go func() { _ = dec.Close() }()
+	}
 }
 
 func (t *tapReader) Read(p []byte) (int, error) {
 	n, err := t.src.Read(p)
 	if n > 0 {
+		t.mu.Lock()
+		fo := t.fadeOutSrc
+		total := t.crossfadeTotal
+		pos := t.crossfadePos
+		t.mu.Unlock()
+		if fo != nil && total > 0 {
+			outBuf := make([]byte, n)
+			on, oErr := fo.Read(outBuf)
+			if on > 0 {
+				progress := float64(pos) / float64(total)
+				mixCrossfadePCM(outBuf[:on], p[:on], progress)
+				copy(p[:on], outBuf[:on])
+				t.mu.Lock()
+				t.crossfadePos += on
+				done := t.crossfadePos >= total
+				t.mu.Unlock()
+				if done {
+					t.closeFadeOut()
+				}
+			}
+			if oErr != nil {
+				t.closeFadeOut()
+			}
+		}
 		if t.eq != nil {
 			t.eq.ProcessPCM(p[:n])
+		}
+		if t.norm != nil {
+			t.norm.ProcessPCM(p[:n])
 		}
 		t.bytesRead.Add(int64(n))
 		t.tap.WritePCM(p[:n])
 	}
-	if err == io.EOF && t.bytesRead.Load() > 0 {
-		t.eofOnce.Do(func() {
-			if t.onEOF != nil {
-				t.onEOF()
-			}
-		})
+	if err == io.EOF {
+		t.closeFadeOut()
+		if t.bytesRead.Load() > 0 {
+			t.eofOnce.Do(func() {
+				if t.onEOF != nil {
+					t.onEOF()
+				}
+			})
+		}
 	}
 	return n, err
 }
