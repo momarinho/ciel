@@ -1,6 +1,10 @@
 package mpris
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/godbus/dbus/v5"
+)
 
 func TestLoopStatusConversionsAndSafeTrackID(t *testing.T) {
 	if got := LoopStatusFromRepeat("one"); got != "Track" {
@@ -26,5 +30,41 @@ func TestLoopStatusConversionsAndSafeTrackID(t *testing.T) {
 	}
 	if got := safeTrackID(""); got != "none" {
 		t.Fatalf("expected none, got %q", got)
+	}
+}
+
+func TestPlayerHandlerSeekPositionAndActions(t *testing.T) {
+	srv := &Server{}
+	var seekDelta, posSec int
+	var action Action
+	srv.SetSeekHandler(func(delta int) { seekDelta = delta })
+	srv.SetPositionHandler(func(pos int) { posSec = pos })
+	p := playerHandler{srv: srv, onAction: func(a Action) { action = a }}
+
+	if err := p.Seek(seekOffset(2_500_000_000)); err != nil {
+		t.Fatalf("Seek: %v", err)
+	}
+	if seekDelta != 2500 {
+		t.Fatalf("expected 2500s seek delta, got %d", seekDelta)
+	}
+	if err := p.SetPosition(dbus.ObjectPath("/"), 3_000_000_000); err != nil {
+		t.Fatalf("SetPosition: %v", err)
+	}
+	if posSec != 3000 {
+		t.Fatalf("expected position 3000s, got %d", posSec)
+	}
+	if err := p.SetPosition(dbus.ObjectPath("/"), -5); err != nil {
+		t.Fatalf("SetPosition negative: %v", err)
+	}
+	if posSec != 0 {
+		t.Fatalf("expected negative position clamped to 0, got %d", posSec)
+	}
+	p.PlayPause()
+	if action != ActionPlayPause {
+		t.Fatalf("expected PlayPause action, got %v", action)
+	}
+	p.Stop()
+	if action != ActionStop {
+		t.Fatalf("expected Stop action, got %v", action)
 	}
 }

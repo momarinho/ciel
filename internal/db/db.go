@@ -16,21 +16,23 @@ type Store struct {
 }
 
 type MediaItem struct {
-	ID              string
-	SourceType      string // local | youtube | rss | radio
-	SourceURI       string
-	MediaKind       string // music | spoken | unknown
-	Title           string
-	Artist          string
-	Album           string
-	DurationSec     int
-	LastPositionSec int
-	IsFavorite      bool
-	PlayCount       int
-	LastPlayedAt    sql.NullString
-	TagsJSON        string
-	IndexedAt       sql.NullString
-	CreatedAt       string
+	ID                string
+	SourceType        string // local | youtube | rss | radio
+	SourceURI         string
+	MediaKind         string // music | spoken | unknown
+	Title             string
+	Artist            string
+	Album             string
+	DurationSec       int
+	ReplayGainTrackDB sql.NullFloat64
+	ReplayGainAlbumDB sql.NullFloat64
+	LastPositionSec   int
+	IsFavorite        bool
+	PlayCount         int
+	LastPlayedAt      sql.NullString
+	TagsJSON          string
+	IndexedAt         sql.NullString
+	CreatedAt         string
 }
 
 type Playlist struct {
@@ -99,6 +101,8 @@ func (s *Store) migrate() error {
 		sql string
 	}{
 		{"album", `ALTER TABLE media_items ADD COLUMN album TEXT NOT NULL DEFAULT ''`},
+		{"replaygain_track_db", `ALTER TABLE media_items ADD COLUMN replaygain_track_db REAL`},
+		{"replaygain_album_db", `ALTER TABLE media_items ADD COLUMN replaygain_album_db REAL`},
 		{"is_favorite", `ALTER TABLE media_items ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0`},
 		{"play_count", `ALTER TABLE media_items ADD COLUMN play_count INTEGER NOT NULL DEFAULT 0`},
 		{"last_played_at", `ALTER TABLE media_items ADD COLUMN last_played_at TEXT`},
@@ -114,6 +118,23 @@ func (s *Store) migrate() error {
 }
 
 func (s *Store) UpsertMediaItem(ctx context.Context, item MediaItem) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := upsertMediaItemExec(ctx, tx, item); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type sqlExecutor interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func prepareMediaItem(item MediaItem) MediaItem {
 	if item.TagsJSON == "" {
 		item.TagsJSON = "[]"
 	}
@@ -123,31 +144,88 @@ func (s *Store) UpsertMediaItem(ctx context.Context, item MediaItem) error {
 	if item.CreatedAt == "" {
 		item.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
+	return item
+}
 
-	const q = `
+// upsertMediaItemExec inserts or updates an item and returns the stored ID.
+// It resolves both the stable primary key and the unique source_uri, so remote
+// providers can migrate to canonical URIs without duplicating catalog rows.
+func upsertMediaItemExec(ctx context.Context, q sqlExecutor, item MediaItem) (string, error) {
+	item = prepareMediaItem(item)
+
+	const updateQ = `
+	UPDATE media_items SET
+		source_type = ?,
+		source_uri = ?,
+		media_kind = CASE WHEN ? != 'unknown' THEN ? ELSE media_kind END,
+		title = ?,
+		artist = ?,
+		album = CASE WHEN ? != '' THEN ? ELSE album END,
+		duration_sec = CASE WHEN ? > 0 THEN ? ELSE duration_sec END,
+		replaygain_track_db = ?,
+		replaygain_album_db = ?
+	WHERE id = ?;
+	`
+	updateArgs := func(id string) []any {
+		return []any{
+			item.SourceType, item.SourceURI, item.MediaKind, item.MediaKind,
+			item.Title, item.Artist, item.Album, item.Album,
+			item.DurationSec, item.DurationSec,
+			nullableFloat(item.ReplayGainTrackDB), nullableFloat(item.ReplayGainAlbumDB),
+			id,
+		}
+	}
+	res, err := q.ExecContext(ctx, updateQ, updateArgs(item.ID)...)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return item.ID, nil
+	}
+
+	var existingID string
+	err = q.QueryRowContext(ctx, `SELECT id FROM media_items WHERE source_uri = ?`, item.SourceURI).Scan(&existingID)
+	if err == nil {
+		if _, err := q.ExecContext(ctx, updateQ, updateArgs(existingID)...); err != nil {
+			return "", err
+		}
+		return existingID, nil
+	}
+	if err != sql.ErrNoRows {
+		return "", err
+	}
+
+	const insertQ = `
 	INSERT INTO media_items (
 		id, source_type, source_uri, media_kind, title, artist, album,
-		duration_sec, last_position_sec, tags_json, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(source_uri) DO UPDATE SET
-		title = excluded.title,
-		artist = excluded.artist,
-		album = CASE WHEN excluded.album != '' THEN excluded.album ELSE media_items.album END,
-		duration_sec = CASE WHEN excluded.duration_sec > 0 THEN excluded.duration_sec ELSE media_items.duration_sec END,
-		media_kind = CASE WHEN excluded.media_kind != 'unknown' THEN excluded.media_kind ELSE media_items.media_kind END;
+		duration_sec, replaygain_track_db, replaygain_album_db,
+		last_position_sec, tags_json, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
-	_, err := s.db.ExecContext(ctx, q,
+	_, err = q.ExecContext(ctx, insertQ,
 		item.ID, item.SourceType, item.SourceURI, item.MediaKind,
-		item.Title, item.Artist, item.Album, item.DurationSec, item.LastPositionSec,
-		item.TagsJSON, item.CreatedAt,
+		item.Title, item.Artist, item.Album, item.DurationSec,
+		nullableFloat(item.ReplayGainTrackDB), nullableFloat(item.ReplayGainAlbumDB),
+		item.LastPositionSec, item.TagsJSON, item.CreatedAt,
 	)
-	return err
+	if err != nil {
+		return "", err
+	}
+	return item.ID, nil
+}
+
+func nullableFloat(v sql.NullFloat64) any {
+	if v.Valid {
+		return v.Float64
+	}
+	return nil
 }
 
 func (s *Store) ListMediaItems(ctx context.Context) ([]MediaItem, error) {
 	const q = `
 	SELECT id, source_type, source_uri, media_kind, title, artist, album,
-	       duration_sec, last_position_sec, is_favorite, play_count, last_played_at,
+	       duration_sec, replaygain_track_db, replaygain_album_db,
+	       last_position_sec, is_favorite, play_count, last_played_at,
 	       tags_json, indexed_at, created_at
 	FROM media_items
 	ORDER BY created_at DESC, title ASC;
@@ -168,7 +246,8 @@ func scanMediaItems(rows *sql.Rows) ([]MediaItem, error) {
 		var fav int
 		if err := rows.Scan(
 			&m.ID, &m.SourceType, &m.SourceURI, &m.MediaKind,
-			&m.Title, &m.Artist, &m.Album, &m.DurationSec, &m.LastPositionSec,
+			&m.Title, &m.Artist, &m.Album, &m.DurationSec,
+			&m.ReplayGainTrackDB, &m.ReplayGainAlbumDB, &m.LastPositionSec,
 			&fav, &m.PlayCount, &m.LastPlayedAt,
 			&m.TagsJSON, &m.IndexedAt, &m.CreatedAt,
 		); err != nil {
@@ -269,6 +348,86 @@ func (s *Store) AddToPlaylist(ctx context.Context, playlistID, mediaID string) e
 	return err
 }
 
+// ReplacePlaylist idempotently creates/updates a playlist and replaces its
+// ordered contents. Media rows are upserted in the same transaction.
+func (s *Store) ReplacePlaylist(ctx context.Context, id, name string, items []MediaItem) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO playlists (id, name, created_at) VALUES (?, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET name = excluded.name`,
+		id, name, now,
+	); err != nil {
+		return err
+	}
+
+	ids := make([]string, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		mediaID, err := upsertMediaItemExec(ctx, tx, item)
+		if err != nil {
+			return err
+		}
+		if seen[mediaID] {
+			continue
+		}
+		seen[mediaID] = true
+		ids = append(ids, mediaID)
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM playlist_items WHERE playlist_id = ?`, id); err != nil {
+		return err
+	}
+	for pos, mediaID := range ids {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO playlist_items (playlist_id, media_id, position) VALUES (?, ?, ?)`,
+			id, mediaID, pos,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// RenamePlaylist changes only the playlist display name.
+func (s *Store) RenamePlaylist(ctx context.Context, playlistID, name string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE playlists SET name = ? WHERE id = ?`, name, playlistID)
+	return err
+}
+
+// ReorderPlaylist persists a new media order for an existing playlist.
+func (s *Store) ReorderPlaylist(ctx context.Context, playlistID string, mediaIDs []string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM playlist_items WHERE playlist_id = ?`, playlistID); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(mediaIDs))
+	pos := 0
+	for _, mediaID := range mediaIDs {
+		if seen[mediaID] {
+			continue
+		}
+		seen[mediaID] = true
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO playlist_items (playlist_id, media_id, position) VALUES (?, ?, ?)`,
+			playlistID, mediaID, pos,
+		); err != nil {
+			return err
+		}
+		pos++
+	}
+	return tx.Commit()
+}
+
 func (s *Store) RemoveFromPlaylist(ctx context.Context, playlistID, mediaID string) error {
 	_, err := s.db.ExecContext(ctx,
 		`DELETE FROM playlist_items WHERE playlist_id = ? AND media_id = ?`,
@@ -280,7 +439,8 @@ func (s *Store) RemoveFromPlaylist(ctx context.Context, playlistID, mediaID stri
 func (s *Store) ListPlaylistItems(ctx context.Context, playlistID string) ([]MediaItem, error) {
 	const q = `
 	SELECT m.id, m.source_type, m.source_uri, m.media_kind, m.title, m.artist, m.album,
-	       m.duration_sec, m.last_position_sec, m.is_favorite, m.play_count, m.last_played_at,
+	       m.duration_sec, m.replaygain_track_db, m.replaygain_album_db,
+	       m.last_position_sec, m.is_favorite, m.play_count, m.last_played_at,
 	       m.tags_json, m.indexed_at, m.created_at
 	FROM playlist_items pi
 	JOIN media_items m ON m.id = pi.media_id

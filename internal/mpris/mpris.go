@@ -39,11 +39,15 @@ type Server struct {
 	onSetLoop    func(repeat string)
 }
 
-func (s *Server) SetSeekHandler(fn func(deltaSec int))     { s.mu.Lock(); s.onSeek = fn; s.mu.Unlock() }
-func (s *Server) SetPositionHandler(fn func(posSec int))   { s.mu.Lock(); s.onSetPos = fn; s.mu.Unlock() }
-func (s *Server) SetVolumeHandler(fn func(vol float64))    { s.mu.Lock(); s.onSetVolume = fn; s.mu.Unlock() }
-func (s *Server) SetShuffleHandler(fn func(on bool))       { s.mu.Lock(); s.onSetShuffle = fn; s.mu.Unlock() }
-func (s *Server) SetLoopHandler(fn func(repeat string))    { s.mu.Lock(); s.onSetLoop = fn; s.mu.Unlock() }
+func (s *Server) SetSeekHandler(fn func(deltaSec int))   { s.mu.Lock(); s.onSeek = fn; s.mu.Unlock() }
+func (s *Server) SetPositionHandler(fn func(posSec int)) { s.mu.Lock(); s.onSetPos = fn; s.mu.Unlock() }
+func (s *Server) SetVolumeHandler(fn func(vol float64)) {
+	s.mu.Lock()
+	s.onSetVolume = fn
+	s.mu.Unlock()
+}
+func (s *Server) SetShuffleHandler(fn func(on bool))    { s.mu.Lock(); s.onSetShuffle = fn; s.mu.Unlock() }
+func (s *Server) SetLoopHandler(fn func(repeat string)) { s.mu.Lock(); s.onSetLoop = fn; s.mu.Unlock() }
 
 type rootHandler struct {
 	onAction func(Action)
@@ -62,6 +66,10 @@ type playerHandler struct {
 	onAction func(Action)
 }
 
+// seekOffset is a distinct named int64 so the D-Bus Seek method keeps its
+// MPRIS "x" signature without tripping go vet's io.Seeker stdmethods check.
+type seekOffset int64
+
 func (p playerHandler) PlayPause() *dbus.Error { p.emit(ActionPlayPause); return nil }
 func (p playerHandler) Play() *dbus.Error      { p.emit(ActionPlayPause); return nil }
 func (p playerHandler) Pause() *dbus.Error     { p.emit(ActionPlayPause); return nil }
@@ -69,12 +77,12 @@ func (p playerHandler) Next() *dbus.Error      { p.emit(ActionNext); return nil 
 func (p playerHandler) Previous() *dbus.Error  { p.emit(ActionPrev); return nil }
 func (p playerHandler) Stop() *dbus.Error      { p.emit(ActionStop); return nil }
 
-func (p playerHandler) Seek(offsetUS int64) *dbus.Error {
+func (p playerHandler) Seek(offset seekOffset) *dbus.Error {
 	p.srv.mu.RLock()
 	fn := p.srv.onSeek
 	p.srv.mu.RUnlock()
 	if fn != nil {
-		fn(int(offsetUS / 1_000_000))
+		fn(int(int64(offset) / 1_000_000))
 	}
 	return nil
 }

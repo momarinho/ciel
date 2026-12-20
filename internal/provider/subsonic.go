@@ -74,6 +74,10 @@ func (p *SubsonicProvider) StreamURL(songID string) string {
 	return p.cfg.URL + "/rest/stream?" + q.Encode()
 }
 
+func subsonicSourceURI(songID string) string {
+	return subsonicURIPrefix + url.PathEscape(songID)
+}
+
 func (p *SubsonicProvider) CoverArtURL(coverID string, size int) string {
 	if coverID == "" {
 		return ""
@@ -219,7 +223,7 @@ func (p *SubsonicProvider) songsToItems(songs []subsonicSong) []db.MediaItem {
 		items = append(items, db.MediaItem{
 			ID:          "sub_" + s.ID,
 			SourceType:  "subsonic",
-			SourceURI:   p.StreamURL(s.ID),
+			SourceURI:   subsonicSourceURI(s.ID),
 			MediaKind:   "music",
 			Title:       s.Title,
 			Artist:      s.Artist,

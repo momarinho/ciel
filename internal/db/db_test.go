@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
@@ -92,5 +93,88 @@ func TestStoreLifecycle(t *testing.T) {
 	items, err = store.ListMediaItems(ctx)
 	if err != nil || len(items) != 0 {
 		t.Fatalf("expected 0 items after delete, got %d (err=%v)", len(items), err)
+	}
+}
+
+func TestReplayGainMetadataRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	item := MediaItem{
+		ID:                "loc_gain",
+		SourceType:        "local",
+		SourceURI:         "/music/gain.flac",
+		MediaKind:         "music",
+		Title:             "Gain",
+		ReplayGainTrackDB: sql.NullFloat64{Float64: -7.5, Valid: true},
+		ReplayGainAlbumDB: sql.NullFloat64{Float64: -5.0, Valid: true},
+	}
+	if err := store.UpsertMediaItem(ctx, item); err != nil {
+		t.Fatalf("UpsertMediaItem: %v", err)
+	}
+	items, err := store.ListMediaItems(ctx)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("ListMediaItems: items=%+v err=%v", items, err)
+	}
+	got := items[0]
+	if !got.ReplayGainTrackDB.Valid || got.ReplayGainTrackDB.Float64 != -7.5 ||
+		!got.ReplayGainAlbumDB.Valid || got.ReplayGainAlbumDB.Float64 != -5.0 {
+		t.Fatalf("expected ReplayGain metadata to round-trip, got %+v", got)
+	}
+}
+
+func TestReplacePlaylistIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	items := []MediaItem{
+		{ID: "remote_1", SourceType: "subsonic", SourceURI: "subsonic://song/1", MediaKind: "music", Title: "One"},
+		{ID: "remote_2", SourceType: "subsonic", SourceURI: "subsonic://song/2", MediaKind: "music", Title: "Two"},
+	}
+	if err := store.ReplacePlaylist(ctx, "pl_test", "Remote", items); err != nil {
+		t.Fatalf("ReplacePlaylist: %v", err)
+	}
+	renamed := []MediaItem{
+		{ID: "remote_2", SourceType: "subsonic", SourceURI: "subsonic://song/2", MediaKind: "music", Title: "Two Updated"},
+		{ID: "remote_3", SourceType: "subsonic", SourceURI: "subsonic://song/3", MediaKind: "music", Title: "Three"},
+	}
+	if err := store.ReplacePlaylist(ctx, "pl_test", "Remote Renamed", renamed); err != nil {
+		t.Fatalf("ReplacePlaylist repeat: %v", err)
+	}
+	pls, err := store.ListPlaylists(ctx)
+	if err != nil || len(pls) != 1 || pls[0].Name != "Remote Renamed" || pls[0].ItemCount != 2 {
+		t.Fatalf("unexpected playlists after replace: %+v err=%v", pls, err)
+	}
+	got, err := store.ListPlaylistItems(ctx, "pl_test")
+	if err != nil || len(got) != 2 || got[0].ID != "remote_2" || got[0].Title != "Two Updated" || got[1].ID != "remote_3" {
+		t.Fatalf("unexpected playlist items: %+v err=%v", got, err)
+	}
+
+	// A legacy row with a changing signed URL must migrate by stable ID.
+	legacy := MediaItem{ID: "sub_9", SourceType: "subsonic", SourceURI: "https://old.example/rest/stream?t=old&s=old&id=9", MediaKind: "music", Title: "Legacy"}
+	if err := store.UpsertMediaItem(ctx, legacy); err != nil {
+		t.Fatalf("seed legacy item: %v", err)
+	}
+	migrated := legacy
+	migrated.SourceURI = "subsonic://song/9"
+	if err := store.UpsertMediaItem(ctx, migrated); err != nil {
+		t.Fatalf("migrate legacy item: %v", err)
+	}
+	list, err := store.ListMediaItems(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range list {
+		if it.ID == "sub_9" && it.SourceURI != "subsonic://song/9" {
+			t.Fatalf("expected stable-ID migration to canonical URI, got %+v", it)
+		}
 	}
 }

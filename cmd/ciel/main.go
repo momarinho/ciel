@@ -21,20 +21,37 @@ import (
 	"github.com/momarinho/ciel/internal/scrobble"
 	"github.com/momarinho/ciel/internal/sidecar"
 	"github.com/momarinho/ciel/internal/tui"
+	"github.com/momarinho/ciel/internal/version"
 )
+
+func versionLine() string {
+	return "ciel " + version.String()
+}
+
+func parseCtlArgs(args []string) (string, string, error) {
+	if len(args) == 0 {
+		return "", "", fmt.Errorf("usage: ciel ctl <status|playpause|next|prev|stop|mute|shuffle|repeat|seek <sec>|vol <0-100>>")
+	}
+	arg := ""
+	if len(args) >= 2 {
+		arg = args[1]
+	}
+	return args[0], arg, nil
+}
+
+func syncRequested(flagValue, onStart bool) bool {
+	return flagValue || onStart
+}
 
 func main() {
 	// Fast-path CLI remote control: `ciel ctl <cmd> [arg]`
 	if len(os.Args) >= 2 && os.Args[1] == "ctl" {
-		if len(os.Args) < 3 {
-			fmt.Println("usage: ciel ctl <status|playpause|next|prev|stop|mute|shuffle|repeat|seek <sec>|vol <0-100>>")
+		ctlCmd, arg, ctlErr := parseCtlArgs(os.Args[2:])
+		if ctlErr != nil {
+			fmt.Println(ctlErr)
 			os.Exit(1)
 		}
-		arg := ""
-		if len(os.Args) >= 4 {
-			arg = os.Args[3]
-		}
-		resp, err := ipc.Send("", ipc.Request{Cmd: os.Args[2], Arg: arg})
+		resp, err := ipc.Send("", ipc.Request{Cmd: ctlCmd, Arg: arg})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "ciel ctl error: %v\n", err)
 			os.Exit(1)
@@ -65,7 +82,12 @@ func main() {
 	jellyfinSyncFlag := flag.Bool("jellyfin-sync", false, "sync playlists from configured Jellyfin server on startup")
 	plexSyncFlag := flag.Bool("plex-sync", false, "sync playlists from configured Plex server on startup")
 	addFlag := flag.String("add", "", "import a YouTube playlist/video, RSS podcast, .m3u/.pls file, or stream URL on startup")
+	versionFlag := flag.Bool("version", false, "print version and build metadata")
 	flag.Parse()
+	if *versionFlag {
+		fmt.Println(versionLine())
+		return
+	}
 
 	cfgPath, err := config.ConfigPath()
 	if err != nil {
@@ -123,8 +145,16 @@ func main() {
 		LastFMSessionEnv:     cfg.Scrobble.LastFMSessionEnv,
 	})
 	resolver := provider.NewResolver(ytProv)
+	resolver.Subsonic = subsonicProv
+	resolver.Jellyfin = jellyfinProv
+	resolver.Plex = plexProv
 
 	ctx := context.Background()
+	if migrated, err := provider.CanonicalizeStoredRemoteURIs(ctx, store); err != nil {
+		log.Printf("catalog migration: %v", err)
+	} else if migrated > 0 {
+		log.Printf("catalog migration: %d remote item(s) moved to canonical URIs", migrated)
+	}
 	if *scanFlag {
 		if items, err := localProv.ScanDirs(ctx, cfg.Player.MusicDirs); err == nil {
 			for _, it := range items {
@@ -132,53 +162,22 @@ func main() {
 			}
 		}
 	}
-	if *subsonicSyncFlag && subsonicProv.Configured() {
-		if pls, err := subsonicProv.ListPlaylists(ctx); err != nil {
-			log.Printf("subsonic sync: %v", err)
-		} else {
-			for _, pl := range pls {
-				plID := provider.DeterministicID("pl", "subsonic:"+pl.ID)
-				_ = store.CreatePlaylist(ctx, plID, pl.Name)
-				if tracks, tErr := subsonicProv.PlaylistTracks(ctx, pl.ID); tErr == nil {
-					for _, tr := range tracks {
-						_ = store.UpsertMediaItem(ctx, tr)
-						_ = store.AddToPlaylist(ctx, plID, tr.ID)
-					}
-				}
-			}
+	syncProvider := func(prefix string, source provider.PlaylistSource) {
+		res, sErr := provider.SyncPlaylists(ctx, store, source, prefix)
+		if sErr != nil {
+			log.Printf("%s sync: %d playlist(s), %d track(s), errors: %v", prefix, res.Playlists, res.Tracks, sErr)
+			return
 		}
+		log.Printf("%s sync: %d playlist(s), %d track(s)", prefix, res.Playlists, res.Tracks)
 	}
-	if *jellyfinSyncFlag && jellyfinProv.Configured() {
-		if pls, err := jellyfinProv.ListPlaylists(ctx); err != nil {
-			log.Printf("jellyfin sync: %v", err)
-		} else {
-			for _, pl := range pls {
-				plID := provider.DeterministicID("pl", "jellyfin:"+pl.ID)
-				_ = store.CreatePlaylist(ctx, plID, pl.Name)
-				if tracks, tErr := jellyfinProv.PlaylistTracks(ctx, pl.ID); tErr == nil {
-					for _, tr := range tracks {
-						_ = store.UpsertMediaItem(ctx, tr)
-						_ = store.AddToPlaylist(ctx, plID, tr.ID)
-					}
-				}
-			}
-		}
+	if syncRequested(*subsonicSyncFlag, cfg.Sync.OnStart) && subsonicProv.Configured() {
+		syncProvider("subsonic", subsonicProv)
 	}
-	if *plexSyncFlag && plexProv.Configured() {
-		if pls, err := plexProv.ListPlaylists(ctx); err != nil {
-			log.Printf("plex sync: %v", err)
-		} else {
-			for _, pl := range pls {
-				plID := provider.DeterministicID("pl", "plex:"+pl.ID)
-				_ = store.CreatePlaylist(ctx, plID, pl.Name)
-				if tracks, tErr := plexProv.PlaylistTracks(ctx, pl.ID); tErr == nil {
-					for _, tr := range tracks {
-						_ = store.UpsertMediaItem(ctx, tr)
-						_ = store.AddToPlaylist(ctx, plID, tr.ID)
-					}
-				}
-			}
-		}
+	if syncRequested(*jellyfinSyncFlag, cfg.Sync.OnStart) && jellyfinProv.Configured() {
+		syncProvider("jellyfin", jellyfinProv)
+	}
+	if syncRequested(*plexSyncFlag, cfg.Sync.OnStart) && plexProv.Configured() {
+		syncProvider("plex", plexProv)
 	}
 	if u := strings.TrimSpace(*addFlag); u != "" {
 		var imported []db.MediaItem
@@ -302,6 +301,9 @@ func main() {
 		Local:           localProv,
 		RSS:             rssProv,
 		Radio:           radioProv,
+		Subsonic:        subsonicProv,
+		Jellyfin:        jellyfinProv,
+		Plex:            plexProv,
 		MPRIS:           mprisSrv,
 		Scrobbler:       scrobbler,
 		Plugins:         pluginMgr,

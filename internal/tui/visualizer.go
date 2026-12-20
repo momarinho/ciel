@@ -355,9 +355,9 @@ func bebopPalette(name string, t Theme) [4]lipgloss.Color {
 // --- 3. Cava (Customizable 8-Level / LED / Block / Dot Stereo Spectrum) ---
 
 var (
-	cavaBlocksUp  = [9]rune{' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
-	cavaDotUp     = [5]rune{' ', '⣀', '⣤', '⣶', '⣿'}
-	cavaDotDown   = [5]rune{' ', '⠉', '⠛', '⠿', '⣿'}
+	cavaBlocksUp = [9]rune{' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
+	cavaDotUp    = [5]rune{' ', '⣀', '⣤', '⣶', '⣿'}
+	cavaDotDown  = [5]rune{' ', '⠉', '⠛', '⠿', '⣿'}
 )
 
 // CavaBarCount returns the number of spectrum bars that fit in width for the given config.

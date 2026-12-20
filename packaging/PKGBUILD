@@ -6,12 +6,11 @@ pkgdesc="Local-first terminal audio player with 60 FPS visualizers, radio, 10-ba
 arch=('x86_64' 'aarch64')
 url="https://github.com/momarinho/ciel"
 license=('MIT')
-depends=('ffmpeg' 'yt-dlp')
+depends=('ffmpeg' 'yt-dlp' 'python' 'uv')
 makedepends=('go' 'git')
 optdepends=(
   'pulse-native-provider: system audio monitor mode (parec)'
   'ollama: local AI Copilot and embeddings'
-  'uv: optional Python RAG sidecar'
 )
 provides=('ciel')
 conflicts=('ciel')

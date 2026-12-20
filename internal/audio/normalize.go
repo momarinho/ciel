@@ -28,8 +28,17 @@ func DefaultNormalizeConfig() NormalizeConfig {
 type Normalizer struct {
 	mu          sync.RWMutex
 	cfg         NormalizeConfig
+	replayGain  ReplayGain
 	trackGainDB float64
 	rmsEnv      float64
+}
+
+// ReplayGain carries optional per-track and per-album gain values.
+type ReplayGain struct {
+	TrackDB  float64
+	AlbumDB  float64
+	HasTrack bool
+	HasAlbum bool
 }
 
 func NewNormalizer() *Normalizer {
@@ -55,20 +64,33 @@ func (n *Normalizer) SetConfig(cfg NormalizeConfig) {
 }
 
 func (n *Normalizer) SetTrackGainDB(gainDB float64) {
+	n.SetReplayGain(ReplayGain{TrackDB: gainDB, HasTrack: true})
+}
+
+// SetReplayGain stores the ReplayGain metadata for the current track.
+func (n *Normalizer) SetReplayGain(g ReplayGain) {
+	g.TrackDB = clampGainDB(g.TrackDB)
+	g.AlbumDB = clampGainDB(g.AlbumDB)
+	n.mu.Lock()
+	n.replayGain = g
+	n.trackGainDB = 0
+	n.rmsEnv = 0
+	n.mu.Unlock()
+}
+
+func clampGainDB(gainDB float64) float64 {
 	if gainDB < -20 {
 		gainDB = -20
 	}
 	if gainDB > 20 {
 		gainDB = 20
 	}
-	n.mu.Lock()
-	n.trackGainDB = gainDB
-	n.rmsEnv = 0
-	n.mu.Unlock()
+	return gainDB
 }
 
 func (n *Normalizer) ResetTrack() {
 	n.mu.Lock()
+	n.replayGain = ReplayGain{}
 	n.trackGainDB = 0
 	n.rmsEnv = 0
 	n.mu.Unlock()
@@ -101,7 +123,7 @@ func (n *Normalizer) ProcessPCM(pcm []byte) {
 
 	n.mu.Lock()
 	cfg := n.cfg
-	trackDB := n.trackGainDB
+	rg := n.replayGain
 	env := n.rmsEnv
 	n.mu.Unlock()
 
@@ -109,10 +131,24 @@ func (n *Normalizer) ProcessPCM(pcm []byte) {
 		return
 	}
 
-	gainLin := math.Pow(10, (cfg.PreampDB+trackDB)/20.0)
+	gainDB := 0.0
+	hasGain := false
+	switch cfg.Mode {
+	case "album":
+		if rg.HasAlbum {
+			gainDB, hasGain = rg.AlbumDB, true
+		} else if rg.HasTrack {
+			gainDB, hasGain = rg.TrackDB, true
+		}
+	case "track":
+		if rg.HasTrack {
+			gainDB, hasGain = rg.TrackDB, true
+		}
+	}
+	gainLin := math.Pow(10, (cfg.PreampDB+gainDB)/20.0)
 
 	// Gentle RMS AGC when in rms mode or no track ReplayGain tag is set.
-	if cfg.Mode == "rms" || (trackDB == 0 && cfg.Mode != "album") {
+	if cfg.Mode == "rms" || !hasGain {
 		var sumSq float64
 		for i := 0; i < frames; i++ {
 			off := i * FrameBytes

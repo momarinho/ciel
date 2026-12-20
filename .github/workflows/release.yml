@@ -1,0 +1,76 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label (for example 0.2.0)"
+        required: true
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Build release binaries
+        run: |
+          make release \
+            VERSION="${{ steps.version.outputs.value }}" \
+            COMMIT="${GITHUB_SHA::7}" \
+            BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+      - name: Package archives
+        run: |
+          set -eu
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            dir="ciel-linux-$arch"
+            rm -rf "dist/$dir"
+            mkdir -p "dist/$dir"
+            cp "bin/ciel-linux-$arch" "dist/$dir/ciel"
+            cp README.md LICENSE "dist/$dir/"
+            cp packaging/ciel.desktop packaging/ciel.svg "dist/$dir/"
+            tar -C dist -czf "dist/ciel-${{ steps.version.outputs.value }}-linux-$arch.tar.gz" "$dir"
+          done
+          cd dist
+          sha256sum ciel-*.tar.gz > SHA256SUMS
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ciel-${{ steps.version.outputs.value }}
+          path: |
+            dist/ciel-*.tar.gz
+            dist/SHA256SUMS
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ciel-*.tar.gz
+            dist/SHA256SUMS
+          generate_release_notes: true

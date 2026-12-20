@@ -32,6 +32,9 @@ type AudioEngine interface {
 	TogglePause()
 	SetVolume(v float64)
 	SetEQ(enabled bool, bands [audio.EQBandCount]float64)
+	SetNormalize(cfg audio.NormalizeConfig)
+	SetReplayGain(g audio.ReplayGain)
+	SetCrossfade(sec int)
 	Preload(source string) error
 	StartSystemMonitor() error
 	Stop()
@@ -70,6 +73,7 @@ const (
 	OverlayHelp
 	OverlayEQ
 	OverlayPlaylists
+	OverlaySettings
 )
 
 type Options struct {
@@ -81,6 +85,9 @@ type Options struct {
 	Local      *provider.LocalProvider
 	RSS        *provider.RSSProvider
 	Radio      *provider.RadioProvider
+	Subsonic   *provider.SubsonicProvider
+	Jellyfin   *provider.JellyfinProvider
+	Plex       *provider.PlexProvider
 	MPRIS      *mpris.Server
 	Scrobbler  *scrobble.Scrobbler
 	Plugins    *plugin.Manager
@@ -183,6 +190,23 @@ type playlistItemsLoadedMsg struct {
 	err   error
 }
 
+type statusNoticeMsg struct {
+	notice string
+	err    error
+}
+
+type settingsValidatedMsg struct {
+	summary string
+	errors  []string
+}
+
+type syncServersMsg struct {
+	playlists int
+	tracks    int
+	errors    []string
+	empty     bool
+}
+
 type sourceTabDef struct {
 	label      string
 	sourceType string // "" = all, "fav" = favorites, "recent" = played history
@@ -261,6 +285,11 @@ type App struct {
 	prevVisCfg  config.VisualizerConfig
 	prevVisMode VisMode
 
+	// Settings overlay state
+	settingsCursor  int
+	settingsEditing bool
+	settingsInput   string
+
 	// Add URL modal state
 	urlInput string
 	loading  bool
@@ -291,6 +320,38 @@ func NewApp(opts Options) *App {
 	if fps < 15 || fps > 120 {
 		fps = 60
 	}
+	if opts.Subsonic == nil {
+		opts.Subsonic = provider.NewSubsonicProvider(provider.SubsonicConfig{
+			URL:         opts.Config.Subsonic.URL,
+			Username:    opts.Config.Subsonic.Username,
+			PasswordEnv: opts.Config.Subsonic.PasswordEnv,
+		})
+	}
+	if opts.Jellyfin == nil {
+		opts.Jellyfin = provider.NewJellyfinProvider(provider.JellyfinConfig{
+			URL:       opts.Config.Jellyfin.URL,
+			UserID:    opts.Config.Jellyfin.UserID,
+			APIKeyEnv: opts.Config.Jellyfin.APIKeyEnv,
+		})
+	}
+	if opts.Plex == nil {
+		opts.Plex = provider.NewPlexProvider(provider.PlexConfig{
+			URL:       opts.Config.Plex.URL,
+			TokenEnv:  opts.Config.Plex.TokenEnv,
+			LibraryID: opts.Config.Plex.LibraryID,
+		})
+	}
+	if opts.Resolver != nil {
+		if opts.Resolver.Subsonic == nil {
+			opts.Resolver.Subsonic = opts.Subsonic
+		}
+		if opts.Resolver.Jellyfin == nil {
+			opts.Resolver.Jellyfin = opts.Jellyfin
+		}
+		if opts.Resolver.Plex == nil {
+			opts.Resolver.Plex = opts.Plex
+		}
+	}
 	themes := LoadThemeList(opts.ThemesDir)
 	theme := findTheme(themes, opts.Config.Player.Theme)
 	visCfg := opts.Config.Visualizer
@@ -319,25 +380,25 @@ func NewApp(opts Options) *App {
 		radioCats = provider.DefaultRadioCategories()
 	}
 	return &App{
-		opts:        opts,
-		cfg:         opts.Config,
-		themes:      themes,
-		theme:       theme,
-		prevTheme:   theme,
-		fullscreen:  opts.StartFullscreen,
-		vis:         vis,
-		analyzer:    analyzer,
-		sampleBuf:   make([]float64, audio.FFTSize),
-		sampleBufL:  make([]float64, audio.FFTSize),
-		sampleBufR:  make([]float64, audio.FFTSize),
-		fps:         fps,
-		playingIdx:  -1,
-		shuffle:     opts.Config.Player.Shuffle,
-		repeat:      opts.Config.Player.Repeat,
-		sourceTab:   sourceTabIndex(opts.Config.Player.DefaultTab),
-		preMuteVol:  max(0.05, opts.Config.Player.Volume),
-		width:       100,
-		height:      30,
+		opts:           opts,
+		cfg:            opts.Config,
+		themes:         themes,
+		theme:          theme,
+		prevTheme:      theme,
+		fullscreen:     opts.StartFullscreen,
+		vis:            vis,
+		analyzer:       analyzer,
+		sampleBuf:      make([]float64, audio.FFTSize),
+		sampleBufL:     make([]float64, audio.FFTSize),
+		sampleBufR:     make([]float64, audio.FFTSize),
+		fps:            fps,
+		playingIdx:     -1,
+		shuffle:        opts.Config.Player.Shuffle,
+		repeat:         opts.Config.Player.Repeat,
+		sourceTab:      sourceTabIndex(opts.Config.Player.DefaultTab),
+		preMuteVol:     max(0.05, opts.Config.Player.Volume),
+		width:          100,
+		height:         30,
 		themeCursor:    findThemeIndex(themes, theme.Name),
 		searchModal:    modals.NewSearchModal(),
 		lyricsModal:    modals.NewLyricsModal(),
@@ -925,11 +986,18 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		if a.opts.Player != nil {
+			a.opts.Player.SetReplayGain(audio.ReplayGain{
+				TrackDB:  msg.item.ReplayGainTrackDB.Float64,
+				AlbumDB:  msg.item.ReplayGainAlbumDB.Float64,
+				HasTrack: msg.item.ReplayGainTrackDB.Valid,
+				HasAlbum: msg.item.ReplayGainAlbumDB.Valid,
+			})
 			if err := a.opts.Player.Play(msg.streamURL, msg.startSec); err != nil {
 				a.statusNotice = "playback error: " + err.Error()
 				return a, nil
 			}
 		}
+		a.dispatchPluginEvent("on_play", &msg.item)
 		a.statusNotice = ""
 		if msg.startSec > 0 {
 			a.statusNotice = "resumed at " + formatMMSS(msg.startSec)
@@ -968,10 +1036,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, cmd)
 			}
 		case mpris.ActionStop:
-			if a.opts.Player != nil {
-				a.opts.Player.Stop()
-			}
-			a.syncMPRIS("Stopped")
+			a.stopPlaybackWithEvent()
 		case mpris.ActionQuit:
 			a.shutdown()
 			return a, tea.Quit
@@ -1056,6 +1121,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Err != nil {
 			a.sidecarOnline = false
 			a.ollamaOnline = false
+			a.statusNotice = "sidecar offline: " + truncate(msg.Err.Error(), 48)
 		} else {
 			a.sidecarOnline = true
 			a.ollamaOnline = msg.Health.Ollama
@@ -1157,6 +1223,38 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.overlay = OverlayNone
 		a.statusNotice = fmt.Sprintf("playlist: %s (%d)", msg.name, len(msg.items))
 		return a, nil
+
+	case statusNoticeMsg:
+		if msg.err != nil {
+			a.statusNotice = "playlist error: " + msg.err.Error()
+		} else if msg.notice != "" {
+			a.statusNotice = msg.notice
+		}
+		return a, nil
+
+	case settingsValidatedMsg:
+		if len(msg.errors) > 0 {
+			notice := strings.Join(msg.errors, "; ")
+			if msg.summary != "" {
+				notice = msg.summary + "; " + notice
+			}
+			a.statusNotice = "provider: " + notice
+		} else if msg.summary != "" {
+			a.statusNotice = "providers ok: " + msg.summary
+		} else {
+			a.statusNotice = "settings saved"
+		}
+		return a, nil
+
+	case syncServersMsg:
+		notice := fmt.Sprintf("sync: %d playlist(s), %d track(s)", msg.playlists, msg.tracks)
+		if msg.empty {
+			notice = "sync: no servers configured"
+		}
+		if len(msg.errors) > 0 {
+			notice = "sync errors: " + strings.Join(msg.errors, "; ")
+		}
+		return a, a.loadLibraryCmd(notice)
 
 	case tea.KeyMsg:
 		return a.handleKey(msg)
@@ -1268,6 +1366,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case OverlayPlaylists:
 		return a.handlePlaylistsKey(msg)
+	case OverlaySettings:
+		return a.handleSettingsKey(msg)
 	}
 
 	// Fullscreen visualizer mode keys.
@@ -1486,6 +1586,14 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.playNextIDs = append(a.playNextIDs, it.ID)
 			a.statusNotice = "play next: " + truncate(it.Title, 36)
 		}
+	case "J":
+		if a.customPlaylistID != "" {
+			return a, a.movePlaylistItem(1)
+		}
+	case "K":
+		if a.customPlaylistID != "" {
+			return a, a.movePlaylistItem(-1)
+		}
 	case "u":
 		a.overlay = OverlayAddURL
 		a.urlInput = ""
@@ -1530,6 +1638,14 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		a.radioModal.Open(cats)
 		a.overlay = OverlayRadio
+	case ",":
+		a.overlay = OverlaySettings
+		a.settingsCursor = 0
+		a.settingsEditing = false
+		a.settingsInput = ""
+	case "y":
+		a.statusNotice = "syncing servers..."
+		return a, a.syncServersCmd()
 	}
 	return a, nil
 }
@@ -1673,7 +1789,9 @@ var driversHighConfigFields = []visConfigField{
 	},
 	{
 		label: "Horizon",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d%%", int(c.DriversHigh.Horizon*100+0.5)) },
+		value: func(c config.VisualizerConfig, _ VisMode) string {
+			return fmt.Sprintf("%d%%", int(c.DriversHigh.Horizon*100+0.5))
+		},
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
 			c.DriversHigh.Horizon = round2(clampFloat(c.DriversHigh.Horizon+float64(dir)*0.05, 0.20, 0.60))
 		},
@@ -1701,7 +1819,9 @@ var driversHighConfigFields = []visConfigField{
 	},
 	{
 		label: "Beat Pulse",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.DriversHigh.BeatPulse) },
+		value: func(c config.VisualizerConfig, _ VisMode) string {
+			return fmt.Sprintf("%.1fx", c.DriversHigh.BeatPulse)
+		},
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
 			c.DriversHigh.BeatPulse = round2(clampFloat(c.DriversHigh.BeatPulse+float64(dir)*0.2, 0.0, 2.0))
 		},
@@ -2119,16 +2239,7 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 		a.artMediaID = ""
 		a.artRendered = ""
 	}
-	if a.opts.Plugins != nil {
-		a.opts.Plugins.Dispatch(plugin.Event{
-			Event:       "on_track_change",
-			Title:       it.Title,
-			Artist:      it.Artist,
-			Album:       it.Album,
-			SourceType:  it.SourceType,
-			DurationSec: it.DurationSec,
-		})
-	}
+	a.dispatchPluginEvent("on_track_change", &it)
 	a.publishIPCStatus()
 	if a.overlay == OverlayLyrics {
 		a.lyricsModal.SetTrack(it.ID, it.Title, it.Artist)
@@ -2257,10 +2368,38 @@ func (a *App) togglePlayPause() {
 	}
 	a.opts.Player.TogglePause()
 	if a.opts.Player.Status().State == audio.StatePlaying {
+		a.dispatchPluginEvent("on_play", a.playingItem)
 		a.syncMPRIS("Playing")
 	} else {
+		a.dispatchPluginEvent("on_pause", a.playingItem)
 		a.syncMPRIS("Paused")
 	}
+}
+
+func (a *App) dispatchPluginEvent(event string, it *db.MediaItem) {
+	if a.opts.Plugins == nil || it == nil {
+		return
+	}
+	a.opts.Plugins.Dispatch(plugin.Event{
+		Event:       event,
+		Title:       it.Title,
+		Artist:      it.Artist,
+		Album:       it.Album,
+		SourceType:  it.SourceType,
+		DurationSec: it.DurationSec,
+	})
+}
+
+func (a *App) stopPlaybackWithEvent() {
+	if a.opts.Player == nil {
+		return
+	}
+	state := a.opts.Player.Status().State
+	if state == audio.StatePlaying || state == audio.StatePaused {
+		a.dispatchPluginEvent("on_stop", a.playingItem)
+	}
+	a.opts.Player.Stop()
+	a.syncMPRIS("Stopped")
 }
 
 func (a *App) toggleMonitor() {
@@ -2281,6 +2420,7 @@ func (a *App) toggleMonitor() {
 		am.SetAutoMonitor(a.cfg.Player.AutoMonitor)
 	}
 	a.saveCurrentResumePos()
+	a.stopPlaybackWithEvent()
 	if err := a.opts.Player.StartSystemMonitor(); err != nil {
 		a.statusNotice = "monitor error: " + err.Error()
 	} else {
@@ -2408,6 +2548,7 @@ func (a *App) checkSleepTimer() {
 		st := a.opts.Player.Status()
 		if st.State == audio.StatePlaying {
 			a.opts.Player.TogglePause()
+			a.dispatchPluginEvent("on_pause", a.playingItem)
 			a.syncMPRIS("Paused")
 		} else if st.State == audio.StateMonitor {
 			a.opts.Player.Stop()
@@ -2473,6 +2614,37 @@ func (a *App) removeSelectedItem() tea.Cmd {
 		}
 	}
 	return nil
+}
+
+func (a *App) movePlaylistItem(delta int) tea.Cmd {
+	if a.customPlaylistID == "" || a.opts.Store == nil {
+		a.statusNotice = "reorder: open a saved playlist first"
+		return nil
+	}
+	vis := a.visibleItemIndices()
+	if a.cursor < 0 || a.cursor >= len(vis) {
+		return nil
+	}
+	target := a.cursor + delta
+	if target < 0 || target >= len(vis) {
+		return nil
+	}
+	rawA, rawB := vis[a.cursor], vis[target]
+	a.items[rawA], a.items[rawB] = a.items[rawB], a.items[rawA]
+	a.cursor = target
+	a.syncPlayingIdx()
+	plID := a.customPlaylistID
+	name := a.customPlaylistName
+	ids := make([]string, len(a.items))
+	for i := range a.items {
+		ids[i] = a.items[i].ID
+	}
+	return func() tea.Msg {
+		if err := a.opts.Store.ReorderPlaylist(context.Background(), plID, ids); err != nil {
+			return statusNoticeMsg{err: err}
+		}
+		return statusNoticeMsg{notice: "reordered playlist: " + truncate(name, 24)}
+	}
 }
 
 func (a *App) persistPlayerState() {
@@ -2634,6 +2806,48 @@ func (a *App) handlePlaylistsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			pls, err := a.opts.Store.ListPlaylists(context.Background())
 			return playlistsLoadedMsg{playlists: pls, notice: "created playlist: " + name, err: err}
 		}
+	case modals.PlaylistActionRename:
+		pl, ok := a.playlistsModal.Selected()
+		name := strings.TrimSpace(a.playlistsModal.Input)
+		if !ok || name == "" || a.opts.Store == nil {
+			return a, nil
+		}
+		return a, func() tea.Msg {
+			ctx := context.Background()
+			if err := a.opts.Store.RenamePlaylist(ctx, pl.ID, name); err != nil {
+				return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
+			}
+			pls, err := a.opts.Store.ListPlaylists(ctx)
+			return playlistsLoadedMsg{playlists: pls, notice: "renamed playlist: " + name, err: err}
+		}
+	case modals.PlaylistActionSaveQueue:
+		name := strings.TrimSpace(a.playlistsModal.Input)
+		if name == "" || a.opts.Store == nil {
+			return a, nil
+		}
+		if len(a.items) == 0 {
+			a.statusNotice = "queue is empty"
+			return a, nil
+		}
+		items := append([]db.MediaItem(nil), a.items...)
+		id := provider.DeterministicID("pl", name)
+		return a, func() tea.Msg {
+			ctx := context.Background()
+			pls, err := a.opts.Store.ListPlaylists(ctx)
+			if err != nil {
+				return playlistsLoadedMsg{err: err}
+			}
+			for _, pl := range pls {
+				if pl.Name == name {
+					return playlistsLoadedMsg{playlists: pls, err: fmt.Errorf("playlist already exists: %s", name)}
+				}
+			}
+			if err := a.opts.Store.ReplacePlaylist(ctx, id, name, items); err != nil {
+				return playlistsLoadedMsg{playlists: pls, err: err}
+			}
+			pls, err = a.opts.Store.ListPlaylists(ctx)
+			return playlistsLoadedMsg{playlists: pls, notice: fmt.Sprintf("saved queue: %s (%d)", name, len(items)), err: err}
+		}
 	case modals.PlaylistActionDelete:
 		if pl, ok := a.playlistsModal.Selected(); ok && a.opts.Store != nil {
 			return a, func() tea.Msg {
@@ -2670,6 +2884,29 @@ func (a *App) handlePlaylistsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			pls, err := a.opts.Store.ListPlaylists(ctx)
 			return playlistsLoadedMsg{playlists: pls, notice: fmt.Sprintf("added to %s", pl.Name), err: err}
+		}
+	case modals.PlaylistActionAddQueue:
+		pl, ok := a.playlistsModal.Selected()
+		if !ok || a.opts.Store == nil {
+			return a, nil
+		}
+		if len(a.items) == 0 {
+			a.statusNotice = "queue is empty"
+			return a, nil
+		}
+		items := append([]db.MediaItem(nil), a.items...)
+		return a, func() tea.Msg {
+			ctx := context.Background()
+			for _, item := range items {
+				if err := a.opts.Store.UpsertMediaItem(ctx, item); err != nil {
+					return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
+				}
+				if err := a.opts.Store.AddToPlaylist(ctx, pl.ID, item.ID); err != nil {
+					return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
+				}
+			}
+			pls, err := a.opts.Store.ListPlaylists(ctx)
+			return playlistsLoadedMsg{playlists: pls, notice: fmt.Sprintf("added %d track(s) to %s", len(items), pl.Name), err: err}
 		}
 	case modals.PlaylistActionImportFile:
 		p := strings.TrimSpace(a.playlistsModal.Input)
@@ -2776,10 +3013,7 @@ func (a *App) handleIPCCommand(req ipc.Request) tea.Cmd {
 	case "prev":
 		return a.playPrevTrack()
 	case "stop":
-		if a.opts.Player != nil {
-			a.opts.Player.Stop()
-		}
-		a.syncMPRIS("Stopped")
+		a.stopPlaybackWithEvent()
 	case "mute":
 		a.toggleMute()
 	case "shuffle":
@@ -2934,9 +3168,7 @@ func (a *App) syncMPRIS(status string) {
 func (a *App) shutdown() {
 	a.persistPlayerState()
 	a.saveCurrentResumePos()
-	if a.opts.Player != nil {
-		a.opts.Player.Stop()
-	}
+	a.stopPlaybackWithEvent()
 }
 
 // --- Rendering ---
@@ -2994,6 +3226,8 @@ func (a *App) View() string {
 		body = a.eqModal.View(innerW, bodyH, a.modalPalette())
 	case OverlayPlaylists:
 		body = a.playlistsModal.View(innerW, bodyH, a.modalPalette())
+	case OverlaySettings:
+		body = a.renderSettings(innerW, bodyH)
 	default:
 		if a.layout == LayoutCockpit && innerW >= 72 {
 			body = a.renderCockpitBody(innerW, bodyH)
@@ -3501,9 +3735,10 @@ func (a *App) renderHelp(w, h int) string {
 		fg.Render("  s/z shuffle  r repeat   -/+ vol   m mute   e EQ   [/] spd   S sleep"),
 		"",
 		accent.Render("Playlists & Radio"),
-		fg.Render("  Tab/S-Tab tabs   p playlists   f fav   / filter   A next   x remove"),
+		fg.Render("  Tab/S-Tab tabs   p playlists   f fav   / filter   A next   x remove   J/K reorder"),
 		fg.Render("  g radio browser (/ filter, Enter load/play, o peek, s save)"),
 		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)   R scan local dirs"),
+		fg.Render("  y sync servers   , settings"),
 		"",
 		accent.Render("Visuals, Themes & AI"),
 		fg.Render("  v cycle vis   V fullscreen   c vis config   t/T theme   M monitor"),
@@ -3552,7 +3787,9 @@ func (a *App) renderFooter(w int) string {
 	case OverlayEQ:
 		hints = "←→ band · ↑↓ ±1dB · p preset · ␣ on/off · r flat · Enter save · Esc revert"
 	case OverlayPlaylists:
-		hints = "Enter open · a add track · n new · i import · w export · d delete · Esc close"
+		hints = "Enter open · a add · A add queue · s save queue · r rename · n new · i import · w export · d delete"
+	case OverlaySettings:
+		hints = "↑↓ field · ←→ adjust · Enter edit · s save · Esc cancel"
 	default:
 		if a.queueFiltering {
 			hints = "Type to filter · ↑↓ move · Enter keep · Esc clear"

@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS media_items (
     title             TEXT NOT NULL,
     artist            TEXT NOT NULL DEFAULT '',
     duration_sec      INTEGER NOT NULL DEFAULT 0,
+    replaygain_track_db REAL,
+    replaygain_album_db REAL,
     last_position_sec INTEGER NOT NULL DEFAULT 0,
     tags_json         TEXT NOT NULL DEFAULT '[]',
     indexed_at        TEXT,

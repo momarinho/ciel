@@ -8,10 +8,10 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 +-------------------------------------------------------------------+
 |  Go TUI & Audio Engine (Zero-CGo)                                 |
 |  bubbletea · lipgloss · oto/v3 · modernc.org/sqlite · godbus/dbus |
-|  - 60 FPS radix-2 FFT + 5 Unicode Braille/half-block visualizers  |
+|  - 60 FPS radix-2 FFT + 6 Unicode Braille/half-block visualizers  |
 |  - ffmpeg PCM decoder (local/RSS) & yt-dlp -o - | ffmpeg (YouTube)|
 |  - parec @DEFAULT_MONITOR@ cava-style system audio monitor        |
-|  - Local scanner (ffprobe), YouTube (yt-dlp), RSS 2.0, MPRIS      |
+|  - Local, YouTube, RSS, radio, Subsonic, Jellyfin, Plex, MPRIS    |
 +---------------------------------+---------------------------------+
                                   | HTTP + SSE (127.0.0.1:8421)
                                   v
@@ -32,8 +32,8 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 
 - **Standalone Resilience:** The Go player stays at 60 FPS and 100% functional even if the Python sidecar or Ollama is offline.
 - **6 Fully Customizable Visualizers (`v` cycle, `V` fullscreen, `c` live config):** `Arc-en-Ciel`, `Bebop`, **`Cava`** (stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, `Driver's High` (with audio-reactive horizon EQ skyline), and `Podcast Scope` — every mode has dedicated live-preview settings in `c` and `config.toml`.
-- **10-Band Real-Time Equalizer (`e`) & Gapless Playback:** Pure-Go biquad EQ bank with 7 presets (`flat`, `lofi-warm`, `bass-boost`, `vocal`, `rock`, `electronic`, `late-night`) plus gapless next-track pre-buffering.
-- **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p`), Favorites (`f`), and `Recent` history tabs.
+- **10-Band Real-Time Equalizer (`e`), Normalization & Crossfade:** Pure-Go biquad EQ bank with 7 presets, optional ReplayGain-style normalization (`track`/`album`/`rms` with RMS fallback), gapless pre-buffering, and optional 0–5s equal-power crossfade.
+- **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p` — create, rename, save queue, bulk-add, reorder, import/export, delete with confirmation), Favorites (`f`), and `Recent` history tabs.
 - **Built-in + External Themes (`t`, `T`):** 23 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
 - **Auto System-Audio Monitor (`auto_monitor = true`):** Opens right into live PC audio (`● PC AUDIO`) so the visualizer reacts to system output when idle or paused, switching seamlessly to track audio on play.
 - **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
@@ -42,16 +42,19 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 - **Hybrid RAG Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
 - **Live Synced Lyrics & Transcripts (`l`):** Auto-follows playback position across timestamped chunks.
 - **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with jumpable `[MM:SS]` citations) through deterministic SQLite guardrails, with live observability in `d` and Cockpit.
+- **Self-Hosted Server Sync (`--subsonic-sync`, `--jellyfin-sync`, `--plex-sync`, `y`, or `[sync] on_start`):** Idempotently mirrors remote playlists into SQLite, reports per-playlist errors, and resolves authenticated stream URLs at playback time without persisting tokens.
+- **Settings, Sync & Plugin Events (`,`, `y`):** In-TUI settings for providers, scrobble, normalization, crossfade, plugins, and sync-on-start; plugins receive `on_track_change`, `on_play`, `on_pause`, and `on_stop`.
 
 ## Requirements
 
-- **Go:** 1.24+ (zero-CGo; uses `modernc.org/sqlite`)
+- **Go:** 1.27.5+ (zero-CGo; uses `modernc.org/sqlite`)
 - **Python:** 3.12+ / 3.13 with [`uv`](https://docs.astral.sh/uv/)
 - **Media tools:** `ffmpeg`, `ffprobe`, `yt-dlp`
 - **Optional:**
   - `parec` (PipeWire / PulseAudio) for `--monitor` / `M` system-audio visualizer mode
   - [Ollama](https://ollama.com/) (`qwen2.5:3b` + `nomic-embed-text`) for local embeddings & local Copilot
   - `CIEL_CLOUD_API_KEY` env var for OpenAI-compatible cloud escalation
+  - `notify-send` for the example desktop-notification plugin
 
 ## Quickstart
 
@@ -82,7 +85,16 @@ cd packaging
 makepkg -si
 ```
 
-Installs `/usr/bin/ciel`, the optional sidecar under `/usr/share/ciel/sidecar`, `ciel.desktop`, and the scalable pixel-art icon (`ciel.svg`). Run `makepkg -si` again inside `packaging/` to update.
+Installs `/usr/bin/ciel`, the sidecar sources under `/usr/share/ciel/sidecar`, `ciel.desktop`, and the scalable pixel-art icon (`ciel.svg`), and declares `python`/`uv` as runtime dependencies for the sidecar. The first sidecar start provisions its isolated environment under the user cache and needs network access once to fetch Python packages. Run `makepkg -si` again inside `packaging/` to update.
+
+### Release Builds
+
+```bash
+make release VERSION=0.2.0
+./bin/ciel --version
+```
+
+`make release` cross-builds `linux/amd64` and `linux/arm64` binaries with version, commit, and build-date metadata. The `Release` GitHub workflow packages archives and `SHA256SUMS` for tags or manual dispatches; the ordinary CI workflow validates tests, `go vet`, formatting, coverage, and the release cross-build.
 
 ## CLI Flags
 
@@ -97,6 +109,7 @@ Installs `/usr/bin/ciel`, the optional sidecar under `/usr/share/ciel/sidecar`, 
 | `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
 | `--vis <mode>` | `""` (uses `config.toml`) | Initial visualizer (`arc-en-ciel`, `bebop`, `cava`, `hyperspace`, `drivers-high`, `scope`) |
 | `--theme <name>` | `""` | Override theme from `config.toml` |
+| `--version` | `false` | Print version, commit and build date |
 
 ## Keybindings
 
@@ -112,9 +125,11 @@ Installs `/usr/bin/ciel`, the optional sidecar under `/usr/share/ciel/sidecar`, 
 | `e` / `S` | 10-band Equalizer (`p` presets) / Sleep timer (`15m`–`60m` / `off`) |
 | `s` (or `z`) / `r` | Toggle visible Fisher-Yates shuffle / Cycle repeat (`off` → `all` → `one`) |
 | `A` / `f` / `x` | Queue Play-Next / Toggle Favorite (`♥`) / Remove track |
-| `p` / `/` / `?` | Saved Playlists (`.m3u`/`.pls` import & export) / Live queue filter / Shortcuts help |
+| `p` / `/` / `?` | Saved Playlists (rename, save queue, reorder, import/export) / Live queue filter / Shortcuts help |
 | `v` / `V` / `c` | Cycle visualizer / Toggle fullscreen visualizer / Per-mode live `[visualizer]` config |
 | `g` / `Tab` | Open Radio Browser (`/` filter, `Enter` load/play) / Cycle source tabs (`All` · `Local` · `YouTube` · `Podcasts` · `Radio` · `Favorites` · `Recent` · `Music`) |
+| `,` / `y` | Settings overlay / Sync all configured self-hosted servers |
+| `J` / `K` | Move selected track down / up inside a saved playlist |
 | `M` | Toggle PipeWire/PulseAudio system monitor |
 | `o` | Toggle Compact / Cockpit layout |
 | `t` / `T` | Live-preview Theme Picker / Cycle theme |
@@ -151,7 +166,8 @@ Control a running Ciel instance over Unix socket IPC (`$XDG_RUNTIME_DIR/ciel.soc
 - **Visualizer Config (`c`):** `↑`/`↓` select field, `←`/`→` (or `h`/`l`/`Space`) live-adjust style/orientation/width/spacing/Monstercat/gravity/sensitivity, `Enter` save, `Esc` revert.
 - **Radio Browser (`g`):** `↑`/`↓` navigate categories/stations/tracks, `/` search (categories) or live filter (stations/tracks), `Enter` load playlist or play live stream, `o` peek playlist tracks, `s` save to library (or save a playlist station's tracks to Saved Playlists, accessible with `p`), `Esc` go back/close.
 - **Equalizer (`e`):** `←`/`→` select band, `↑`/`↓` adjust `±1 dB`, `p`/`Tab` cycle presets, `Space` toggle on/off, `r` reset flat, `Enter` save to `config.toml`, `Esc` revert.
-- **Playlists (`p`):** `Enter` open, `a` add selected/playing track, `n` new playlist, `i` import local `.m3u`/`.m3u8`/`.pls`, `w` export active list to `.m3u`, `d`/`x` delete, `Esc` close.
+- **Playlists (`p`):** `Enter` open, `a` add selected/playing track, `A` add the whole active queue, `s` save the active queue as a new playlist, `r` rename, `n` new playlist, `i` import local `.m3u`/`.m3u8`/`.pls`, `w` export active list to `.m3u`, `d`/`x` delete (press `y` to confirm), `Esc` close. Inside a saved playlist, `J`/`K` reorder tracks and `x` removes them.
+- **Settings (`,`):** `↑`/`↓` select field, `←`/`→` adjust or toggle, `Enter` edit/commit text fields, `s` save and validate providers, `Esc` cancel. Provider credentials remain environment references and are never stored in plaintext.
 
 ## Configuration
 
@@ -218,6 +234,9 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
 [plugins]
   enabled = true                        # loads ~/.config/ciel/plugins/<name>/plugin.toml (JSON-lines hooks)
 
+[sync]
+  on_start = false                      # mirror configured Subsonic/Jellyfin/Plex playlists at startup
+
 [scrobble]
   listenbrainz_enabled = false
   listenbrainz_token_env = "CIEL_LISTENBRAINZ_TOKEN"
@@ -250,7 +269,23 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
     chat_model = "gpt-4o-mini"
 ```
 
-**Environment Variables:** `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CIEL_CONFIG_PATH`, `CIEL_DB_PATH`, `CIEL_CLOUD_API_KEY`.
+**Normalization modes:** with `[audio.normalize] enabled = true`, local files use `replaygain_track_gain` or `replaygain_album_gain` read by `ffprobe`. `track` uses the track gain; `album` prefers the album gain and falls back to track gain; `rms` always uses the built-in AGC. When no ReplayGain tag is available, `track` and `album` fall back to the gentle RMS AGC; `preamp_db` and the soft limiter are applied in all modes.
+
+`config.toml` is updated in place: comments, unknown keys, and unknown sections are preserved when Ciel saves settings or player state.
+
+**Environment Variables:** `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CIEL_CONFIG_PATH`, `CIEL_DB_PATH`, `CIEL_CLOUD_API_KEY`, `CIEL_SUBSONIC_PASSWORD`, `CIEL_JELLYFIN_API_KEY`, `CIEL_PLEX_TOKEN`, `CIEL_LISTENBRAINZ_TOKEN`, `CIEL_LASTFM_API_KEY`, `CIEL_LASTFM_SECRET`, `CIEL_LASTFM_SESSION_KEY`.
+
+## Plugins
+
+Plugins live in `~/.config/ciel/plugins/<name>/plugin.toml` and run as isolated subprocesses with a two-second timeout. Each event is delivered as one JSON line on stdin with `event`, `title`, `artist`, `album`, `source_type`, `duration_sec`, and `timestamp`.
+
+```toml
+name = "desktop-notify"
+command = ["sh", "notify.sh"]
+events = ["on_track_change", "on_play", "on_pause", "on_stop"]
+```
+
+Supported events are `on_track_change`, `on_play` (start and resume), `on_pause`, and `on_stop` (explicit stop, monitor handoff, or shutdown). A working example is provided in [`examples/plugins/notify/`](examples/plugins/notify/): copy that directory to `~/.config/ciel/plugins/notify/` to show desktop notifications when `notify-send` is available.
 
 ## Automated Evals
 

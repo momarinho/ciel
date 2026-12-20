@@ -77,6 +77,12 @@ func (p *PlexProvider) getJSON(ctx context.Context, path string, out any) error 
 	return json.Unmarshal(body, out)
 }
 
+// Ping validates connectivity and credentials against the Plex server.
+func (p *PlexProvider) Ping(ctx context.Context) error {
+	var out map[string]any
+	return p.getJSON(ctx, "/identity", &out)
+}
+
 func ioReadLimit(resp *http.Response, limit int64) ([]byte, error) {
 	buf := make([]byte, 0, 4096)
 	tmp := make([]byte, 4096)
@@ -106,6 +112,10 @@ func (p *PlexProvider) StreamURL(partKey string) string {
 		sep = "&"
 	}
 	return p.cfg.URL + partKey + sep + "X-Plex-Token=" + url.QueryEscape(p.token())
+}
+
+func plexSourceURI(partKey string) string {
+	return plexURIPrefix + url.PathEscape(partKey)
 }
 
 type plexEnvelope struct {
@@ -161,7 +171,7 @@ func (p *PlexProvider) toMediaItems(env plexEnvelope) []db.MediaItem {
 		items = append(items, db.MediaItem{
 			ID:          "px_" + m.RatingKey,
 			SourceType:  "plex",
-			SourceURI:   p.StreamURL(partKey),
+			SourceURI:   plexSourceURI(partKey),
 			MediaKind:   "music",
 			Title:       m.Title,
 			Artist:      m.GrandparentTitle,

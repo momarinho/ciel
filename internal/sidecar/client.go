@@ -17,6 +17,7 @@ type HealthResponse struct {
 	Ollama          bool   `json:"ollama"`
 	CloudConfigured bool   `json:"cloud_configured"`
 	PendingJobs     int    `json:"pending_jobs"`
+	Version         string `json:"version"`
 }
 
 type IngestResponse struct {

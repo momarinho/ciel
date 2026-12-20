@@ -4,6 +4,8 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
 from pathlib import Path
 
 import httpx
@@ -54,6 +56,14 @@ class HealthResponse(BaseModel):
     ollama: bool
     cloud_configured: bool
     pending_jobs: int
+    version: str
+
+
+def app_version() -> str:
+    try:
+        return package_version("ciel-sidecar")
+    except PackageNotFoundError:
+        return "dev"
 
 
 class IngestRequest(BaseModel):
@@ -133,7 +143,7 @@ def create_app(
             await router.aclose()
             await embedder.aclose()
 
-    app = FastAPI(title="Ciel AI Sidecar", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Ciel AI Sidecar", version=app_version(), lifespan=lifespan)
     app.state.config = settings
     app.state.db = store
     app.state.broker = broker
@@ -152,6 +162,7 @@ def create_app(
             ollama=ollama_ok,
             cloud_configured=settings.cloud_llm.is_configured,
             pending_jobs=store.pending_job_count() if db_ok else 0,
+            version=app_version(),
         )
 
     @app.post("/ingest", response_model=IngestResponse)

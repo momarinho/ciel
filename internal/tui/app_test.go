@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,8 @@ import (
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 	"github.com/momarinho/ciel/internal/db"
+	"github.com/momarinho/ciel/internal/mpris"
+	"github.com/momarinho/ciel/internal/plugin"
 	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/sidecar"
 )
@@ -26,6 +29,9 @@ type mockPlayer struct {
 	eqEnabled  bool
 	eqBands    [audio.EQBandCount]float64
 	preloaded  string
+	replayGain audio.ReplayGain
+	normCfg    audio.NormalizeConfig
+	crossfade  int
 }
 
 func newMockPlayer() *mockPlayer {
@@ -35,20 +41,38 @@ func newMockPlayer() *mockPlayer {
 	}
 }
 
-func (m *mockPlayer) Tap() *audio.SampleTap        { return m.tap }
-func (m *mockPlayer) Play(s string, pos int) error { m.status.Source = s; m.status.State = audio.StatePlaying; return nil }
-func (m *mockPlayer) Seek(pos int) error           { m.status.PositionSec = float64(pos); return nil }
-func (m *mockPlayer) SetSpeed(sp float64) error    { m.status.Speed = sp; return nil }
-func (m *mockPlayer) TogglePause()                 { m.status.State = audio.StatePaused }
+func (m *mockPlayer) Tap() *audio.SampleTap { return m.tap }
+func (m *mockPlayer) Play(s string, pos int) error {
+	m.status.Source = s
+	m.status.State = audio.StatePlaying
+	return nil
+}
+func (m *mockPlayer) Seek(pos int) error        { m.status.PositionSec = float64(pos); return nil }
+func (m *mockPlayer) SetSpeed(sp float64) error { m.status.Speed = sp; return nil }
+func (m *mockPlayer) TogglePause() {
+	switch m.status.State {
+	case audio.StatePlaying:
+		m.status.State = audio.StatePaused
+	case audio.StatePaused:
+		m.status.State = audio.StatePlaying
+	}
+}
 func (m *mockPlayer) SetVolume(v float64) { m.status.Volume = v }
 func (m *mockPlayer) SetEQ(enabled bool, bands [audio.EQBandCount]float64) {
 	m.eqEnabled = enabled
 	m.eqBands = bands
 }
-func (m *mockPlayer) Preload(source string) error { m.preloaded = source; return nil }
-func (m *mockPlayer) StartSystemMonitor() error { m.monitor = true; m.status.State = audio.StateMonitor; return nil }
-func (m *mockPlayer) Stop()                        { m.monitor = false; m.status.State = audio.StateStopped }
-func (m *mockPlayer) Status() audio.Status         { return m.status }
+func (m *mockPlayer) SetNormalize(cfg audio.NormalizeConfig) { m.normCfg = cfg }
+func (m *mockPlayer) SetReplayGain(g audio.ReplayGain)       { m.replayGain = g }
+func (m *mockPlayer) SetCrossfade(sec int)                   { m.crossfade = sec }
+func (m *mockPlayer) Preload(source string) error            { m.preloaded = source; return nil }
+func (m *mockPlayer) StartSystemMonitor() error {
+	m.monitor = true
+	m.status.State = audio.StateMonitor
+	return nil
+}
+func (m *mockPlayer) Stop()                { m.monitor = false; m.status.State = audio.StateStopped }
+func (m *mockPlayer) Status() audio.Status { return m.status }
 
 func TestAppModesAndThemeRevert(t *testing.T) {
 	mp := newMockPlayer()
@@ -82,6 +106,30 @@ func TestAppModesAndThemeRevert(t *testing.T) {
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'M'}})
 	if !mp.monitor {
 		t.Fatalf("expected System Monitor mode to activate on 'M'")
+	}
+}
+
+func TestPlaybackAppliesReplayGainMetadata(t *testing.T) {
+	mp := newMockPlayer()
+	app := NewApp(Options{
+		Config: config.Default(),
+		Player: mp,
+	})
+	item := db.MediaItem{
+		ID:                "loc_gain",
+		SourceType:        "local",
+		SourceURI:         "/tmp/gain.flac",
+		MediaKind:         "music",
+		Title:             "Gain",
+		ReplayGainTrackDB: sql.NullFloat64{Float64: -6, Valid: true},
+		ReplayGainAlbumDB: sql.NullFloat64{Float64: 2, Valid: true},
+	}
+	app.playingItem = &item
+	app.playingIdx = 0
+	app.items = []db.MediaItem{item}
+	app.Update(streamResolvedMsg{item: item, streamURL: item.SourceURI})
+	if !mp.replayGain.HasTrack || mp.replayGain.TrackDB != -6 || !mp.replayGain.HasAlbum || mp.replayGain.AlbumDB != 2 {
+		t.Fatalf("expected ReplayGain metadata on player, got %+v", mp.replayGain)
 	}
 }
 
@@ -951,5 +999,388 @@ func TestHeaderMonitorNoticeAndVisibleShuffleRestore(t *testing.T) {
 	})
 	if len(app2.items) != 1 || app2.items[0].ID != "m1" {
 		t.Fatalf("expected Music tab to keep only m1, got %+v", app2.items)
+	}
+}
+
+func runAppCmd(app *App, cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	msg := cmd()
+	if msg == nil {
+		return
+	}
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, sub := range batch {
+			if sub != nil {
+				app.Update(sub())
+			}
+		}
+		return
+	}
+	app.Update(msg)
+}
+
+func TestPlaylistsRenameSaveQueueBulkAddAndReorder(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	items := []db.MediaItem{
+		{ID: "t1", SourceType: "local", SourceURI: "/tmp/t1.mp3", MediaKind: "music", Title: "One", DurationSec: 60},
+		{ID: "t2", SourceType: "local", SourceURI: "/tmp/t2.mp3", MediaKind: "music", Title: "Two", DurationSec: 60},
+	}
+	for _, item := range items {
+		if err := store.UpsertMediaItem(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	targetID := provider.DeterministicID("pl", "Target")
+	if err := store.CreatePlaylist(ctx, targetID, "Target"); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(Options{Config: config.Default(), Store: store, Player: newMockPlayer()})
+	app.Update(libraryLoadedMsg{items: items})
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	runAppCmd(app, cmd)
+
+	// 'A' bulk-adds the whole active queue to the selected playlist.
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'A'}})
+	if cmd == nil {
+		t.Fatalf("expected add-queue command")
+	}
+	runAppCmd(app, cmd)
+	targetItems, err := store.ListPlaylistItems(ctx, targetID)
+	if err != nil || len(targetItems) != 2 {
+		t.Fatalf("expected queue bulk-added to Target, got %+v err=%v", targetItems, err)
+	}
+
+	// 's' saves the active queue as a new playlist.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatalf("expected save-queue command")
+	}
+	runAppCmd(app, cmd)
+	pls, err := store.ListPlaylists(ctx)
+	if err != nil || len(pls) != 2 {
+		t.Fatalf("expected Queue and Target playlists, got %+v err=%v", pls, err)
+	}
+
+	// Rename Target to Renamed.
+	for i, pl := range app.playlistsModal.Playlists {
+		if pl.Name == "Target" {
+			app.playlistsModal.Cursor = i
+		}
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	for range len("Target") {
+		app.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	}
+	for _, r := range "Renamed" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatalf("expected rename command")
+	}
+	runAppCmd(app, cmd)
+	pls, err = store.ListPlaylists(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var renamedID string
+	for _, pl := range pls {
+		if pl.Name == "Renamed" {
+			renamedID = pl.ID
+		}
+	}
+	if renamedID != targetID {
+		t.Fatalf("expected Target to be renamed, got %+v", pls)
+	}
+
+	// J reorders the first item down inside an opened saved playlist.
+	app.customPlaylistID = renamedID
+	app.customPlaylistName = "Renamed"
+	app.items = append([]db.MediaItem(nil), items...)
+	app.cursor = 0
+	app.overlay = OverlayNone
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'J'}})
+	if cmd == nil {
+		t.Fatalf("expected reorder command")
+	}
+	runAppCmd(app, cmd)
+	reordered, err := store.ListPlaylistItems(ctx, renamedID)
+	if err != nil || len(reordered) != 2 || reordered[0].ID != "t2" || reordered[1].ID != "t1" {
+		t.Fatalf("expected reordered playlist [t2 t1], got %+v err=%v", reordered, err)
+	}
+}
+
+func TestSettingsOverlayPersistsAndAppliesAudio(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+	cfgPath := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte("# keep this comment\nunknown_key = \"keep\"\n[player]\n  theme = \"default\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mp := newMockPlayer()
+	app := NewApp(Options{ConfigPath: cfgPath, Config: config.Default(), Player: mp})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{','}})
+	if app.overlay != OverlaySettings {
+		t.Fatalf("expected settings overlay")
+	}
+	fields := app.settingsFields()
+	find := func(label string) int {
+		for i, f := range fields {
+			if f.label == label {
+				return i
+			}
+		}
+		t.Fatalf("settings field %q not found", label)
+		return -1
+	}
+
+	app.settingsCursor = find("Subsonic URL")
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	for _, r := range "http://sub.example" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app.settingsCursor = find("Normalize enabled")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	app.settingsCursor = find("Crossfade seconds")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if app.overlay != OverlayNone {
+		t.Fatalf("expected settings overlay closed after save")
+	}
+	if mp.crossfade != 2 || !mp.normCfg.Enabled {
+		t.Fatalf("expected audio settings applied, crossfade=%d norm=%+v", mp.crossfade, mp.normCfg)
+	}
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "# keep this comment") || !strings.Contains(string(data), "unknown_key = \"keep\"") {
+		t.Fatalf("settings save lost comments/unknown keys:\n%s", data)
+	}
+	loaded, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Subsonic.URL != "http://sub.example" || !loaded.Audio.Normalize.Enabled || loaded.Audio.CrossfadeSec != 2 {
+		t.Fatalf("unexpected persisted settings: subsonic=%+v audio=%+v", loaded.Subsonic, loaded.Audio)
+	}
+	if cmd != nil {
+		runAppCmd(app, cmd)
+	}
+}
+
+func TestSyncServersFromTUI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rest/getPlaylists":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"subsonic-response": map[string]any{
+					"status": "ok",
+					"playlists": map[string]any{
+						"playlist": []map[string]any{{"id": "pl1", "name": "Jazz", "songCount": 2}},
+					},
+				},
+			})
+		case "/rest/getPlaylist":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"subsonic-response": map[string]any{
+					"status": "ok",
+					"playlist": map[string]any{
+						"id":   "pl1",
+						"name": "Jazz",
+						"entry": []map[string]any{
+							{"id": "1", "title": "Blue", "artist": "Miles", "duration": 100},
+							{"id": "2", "title": "Green", "artist": "Miles", "duration": 200},
+						},
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("TEST_SUB_PW", "secret")
+	cfg := config.Default()
+	cfg.Subsonic = config.SubsonicConfig{URL: srv.URL, Username: "me", PasswordEnv: "TEST_SUB_PW"}
+	store, err := db.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	app := NewApp(Options{Config: cfg, Store: store, Player: newMockPlayer()})
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	if cmd == nil {
+		t.Fatalf("expected sync command")
+	}
+	msg := cmd()
+	_, refresh := app.Update(msg)
+	if refresh != nil {
+		app.Update(refresh())
+	}
+	pls, err := store.ListPlaylists(context.Background())
+	if err != nil || len(pls) != 1 || pls[0].Name != "Jazz" || pls[0].ItemCount != 2 {
+		t.Fatalf("expected synced Jazz playlist, got %+v err=%v", pls, err)
+	}
+	if !strings.Contains(app.statusNotice, "sync: 1 playlist(s), 2 track(s)") {
+		t.Fatalf("expected sync summary notice, got %q", app.statusNotice)
+	}
+}
+
+func TestSettingsProviderValidation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rest/ping" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"subsonic-response": map[string]any{"status": "ok"}})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	t.Setenv("TEST_SUB_PW", "secret")
+	t.Setenv("TEST_LB_TOKEN", "token")
+	cfg := config.Default()
+	cfg.Subsonic = config.SubsonicConfig{URL: srv.URL, Username: "me", PasswordEnv: "TEST_SUB_PW"}
+	cfg.Scrobble = config.ScrobbleConfig{
+		ListenBrainzEnabled:  true,
+		ListenBrainzTokenEnv: "TEST_LB_TOKEN",
+		LastFMEnabled:        true,
+		LastFMAPIKeyEnv:      "MISSING_LASTFM_KEY",
+		LastFMSecretEnv:      "MISSING_LASTFM_SECRET",
+		LastFMSessionEnv:     "MISSING_LASTFM_SESSION",
+	}
+	app := NewApp(Options{Config: cfg, Player: newMockPlayer()})
+	msg := app.validateProvidersCmd()().(settingsValidatedMsg)
+	if !strings.Contains(msg.summary, "subsonic ok") || !strings.Contains(msg.summary, "listenbrainz configured") {
+		t.Fatalf("expected successful provider summary, got %+v", msg)
+	}
+	if len(msg.errors) != 3 {
+		t.Fatalf("expected three missing Last.fm env errors, got %+v", msg)
+	}
+}
+
+func TestPluginEventsEmittedByPlayback(t *testing.T) {
+	pluginRoot := t.TempDir()
+	pluginDir := filepath.Join(pluginRoot, "notify")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `name = "capture"
+command = ["sh", "capture.sh"]
+events = ["on_track_change", "on_play", "on_pause", "on_stop"]
+`
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.toml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "capture.sh"), []byte("#!/bin/sh\ncat >> events.log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mp := newMockPlayer()
+	app := NewApp(Options{Config: config.Default(), Player: mp, Plugins: plugin.Load(pluginRoot)})
+	app.Update(libraryLoadedMsg{items: []db.MediaItem{
+		{ID: "t1", SourceType: "local", SourceURI: "/tmp/t1.mp3", MediaKind: "music", Title: "One", DurationSec: 60},
+	}})
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	runAppCmd(app, cmd)
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	app.Update(MPRISMsg{Action: mpris.ActionStop})
+
+	eventsPath := filepath.Join(pluginDir, "events.log")
+	deadline := time.Now().Add(3 * time.Second)
+	var captured string
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(eventsPath)
+		if err == nil {
+			captured = string(data)
+			if strings.Contains(captured, `"event":"on_track_change"`) &&
+				strings.Count(captured, `"event":"on_play"`) >= 2 &&
+				strings.Contains(captured, `"event":"on_pause"`) &&
+				strings.Contains(captured, `"event":"on_stop"`) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	for _, event := range []string{"on_track_change", "on_play", "on_pause", "on_stop"} {
+		if !strings.Contains(captured, `"event":"`+event+`"`) {
+			t.Fatalf("expected plugin event %s, captured:\n%s", event, captured)
+		}
+	}
+	if strings.Count(captured, `"event":"on_play"`) < 2 {
+		t.Fatalf("expected on_play for start and resume, captured:\n%s", captured)
+	}
+}
+
+func TestMainFlowScanLibraryPlayFilterAndSaveQueue(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"Morning Coffee.mp3", "Midnight Rain.mp3"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("stub"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local := &provider.LocalProvider{ProbeMetadata: false}
+	items, err := local.ScanDirs(context.Background(), []string{dir})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("local scan: items=%+v err=%v", items, err)
+	}
+	store, err := db.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, item := range items {
+		if err := store.UpsertMediaItem(context.Background(), item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mp := newMockPlayer()
+	app := NewApp(Options{Config: config.Default(), Store: store, Player: mp})
+	runAppCmd(app, app.loadLibraryCmd(""))
+	if len(app.items) != 2 {
+		t.Fatalf("expected 2 library items, got %+v", app.items)
+	}
+	_, playCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	runAppCmd(app, playCmd)
+	if mp.status.State != audio.StatePlaying || app.playingItem == nil {
+		t.Fatalf("expected track playing from library")
+	}
+
+	// Filter the queue, keep the filter, then play the filtered item.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	for _, r := range "rain" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.queueFilter != "rain" || app.queueFiltering {
+		t.Fatalf("expected active filter 'rain', got %q typing=%v", app.queueFilter, app.queueFiltering)
+	}
+	_, playCmd = app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	runAppCmd(app, playCmd)
+	if app.playingItem == nil || !strings.Contains(app.playingItem.Title, "Midnight Rain") {
+		t.Fatalf("expected filtered track to play, got %+v", app.playingItem)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	// Save the active queue as a playlist.
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	runAppCmd(app, cmd)
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	runAppCmd(app, cmd)
+	pls, err := store.ListPlaylists(context.Background())
+	if err != nil || len(pls) != 1 || pls[0].Name != "Queue" || pls[0].ItemCount != 2 {
+		t.Fatalf("expected saved Queue playlist, got %+v err=%v", pls, err)
 	}
 }

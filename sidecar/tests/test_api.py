@@ -33,6 +33,7 @@ def test_health_and_ingest_dedup(tmp_path: Path) -> None:
     assert body["status"] == "ok"
     assert body["db"] is True
     assert body["pending_jobs"] == 0
+    assert body["version"]
 
     # First ingest queues 1 valid item and ignores unknown IDs.
     r1 = client.post("/ingest", json={"media_ids": ["loc_honey", "missing_id"]})

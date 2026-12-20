@@ -1,0 +1,3 @@
+name = "desktop-notify"
+command = ["sh", "notify.sh"]
+events = ["on_track_change", "on_play", "on_pause", "on_stop"]

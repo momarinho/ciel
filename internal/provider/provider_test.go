@@ -117,3 +117,32 @@ func TestYouTubeBaseArgsAndErrFormat(t *testing.T) {
 		t.Fatalf("unexpected args without cookies: %v", noCookies)
 	}
 }
+
+func TestParseFFProbeReplayGainTags(t *testing.T) {
+	raw := `{
+		"format": {
+			"duration": "215.4",
+			"tags": {
+				"title": "Honey",
+				"artist": "L'Arc~en~Ciel",
+				"REPLAYGAIN_TRACK_GAIN": "-6.50 dB"
+			}
+		},
+		"streams": [
+			{"tags": {"replaygain_album_gain": "+1.5 dB"}}
+		]
+	}`
+	meta, err := parseFFProbeOutput([]byte(raw))
+	if err != nil {
+		t.Fatalf("parseFFProbeOutput: %v", err)
+	}
+	if meta.title != "Honey" || meta.artist != "L'Arc~en~Ciel" || meta.durationSec != 215 {
+		t.Fatalf("unexpected metadata: %+v", meta)
+	}
+	if !meta.trackGainDB.Valid || meta.trackGainDB.Float64 != -6.5 {
+		t.Fatalf("expected track gain -6.5, got %+v", meta.trackGainDB)
+	}
+	if !meta.albumGainDB.Valid || meta.albumGainDB.Float64 != 1.5 {
+		t.Fatalf("expected album gain 1.5, got %+v", meta.albumGainDB)
+	}
+}

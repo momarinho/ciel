@@ -219,3 +219,44 @@ func TestPlaylistsModalCreateOpenAndExport(t *testing.T) {
 		t.Fatalf("expected PlaylistActionCreate with input Chill, got act=%v input=%q", act, pm.Input)
 	}
 }
+
+func TestPlaylistsModalRenameQueueAndConfirmedDelete(t *testing.T) {
+	pm := NewPlaylistsModal()
+	pm.Open([]db.Playlist{{ID: "pl_1", Name: "Night Drive", ItemCount: 2}})
+
+	// Rename starts with the current name prefilled.
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}}); act != PlaylistActionNone || pm.Prompt != plPromptRename || pm.Input != "Night Drive" {
+		t.Fatalf("expected rename prompt prefilled, act=%v prompt=%v input=%q", act, pm.Prompt, pm.Input)
+	}
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != PlaylistActionRename {
+		t.Fatalf("expected PlaylistActionRename, got %v", act)
+	}
+
+	// Save queue as a new playlist.
+	pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if pm.Prompt != plPromptSaveQueue {
+		t.Fatalf("expected save-queue prompt, got %v", pm.Prompt)
+	}
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != PlaylistActionSaveQueue || pm.Input != "Queue" {
+		t.Fatalf("expected PlaylistActionSaveQueue with default Queue, act=%v input=%q", act, pm.Input)
+	}
+
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'A'}}); act != PlaylistActionAddQueue {
+		t.Fatalf("expected PlaylistActionAddQueue, got %v", act)
+	}
+
+	// Delete requires confirmation.
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}}); act != PlaylistActionNone || !pm.ConfirmDelete {
+		t.Fatalf("expected delete confirmation state, act=%v confirm=%v", act, pm.ConfirmDelete)
+	}
+	if out := pm.View(80, 10, testPalette()); !strings.Contains(out, "delete playlist") || !strings.Contains(out, "(y/N)") {
+		t.Fatalf("expected delete confirmation prompt, got:\n%s", out)
+	}
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}}); act != PlaylistActionNone || pm.ConfirmDelete {
+		t.Fatalf("expected cancellation, act=%v confirm=%v", act, pm.ConfirmDelete)
+	}
+	pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	if act := pm.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}}); act != PlaylistActionDelete {
+		t.Fatalf("expected confirmed PlaylistActionDelete, got %v", act)
+	}
+}

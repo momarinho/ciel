@@ -78,11 +78,21 @@ func (p *JellyfinProvider) getJSON(ctx context.Context, path string, out any) er
 	return json.Unmarshal(body, out)
 }
 
+// Ping validates connectivity and credentials against the Jellyfin server.
+func (p *JellyfinProvider) Ping(ctx context.Context) error {
+	var out map[string]any
+	return p.getJSON(ctx, "/System/Info", &out)
+}
+
 func (p *JellyfinProvider) StreamURL(itemID string) string {
 	q := url.Values{}
 	q.Set("api_key", p.apiKey())
 	q.Set("static", "true")
 	return p.cfg.URL + "/Audio/" + url.PathEscape(itemID) + "/stream?" + q.Encode()
+}
+
+func jellyfinSourceURI(itemID string) string {
+	return jellyfinURIPrefix + url.PathEscape(itemID)
 }
 
 type jellyfinItemsResp struct {
@@ -149,7 +159,7 @@ func (p *JellyfinProvider) toMediaItems(resp jellyfinItemsResp) []db.MediaItem {
 		items = append(items, db.MediaItem{
 			ID:          "jf_" + it.ID,
 			SourceType:  "jellyfin",
-			SourceURI:   p.StreamURL(it.ID),
+			SourceURI:   jellyfinSourceURI(it.ID),
 			MediaKind:   "music",
 			Title:       it.Name,
 			Artist:      artist,

@@ -56,8 +56,14 @@ func TestSubsonicPingSearchAndPlaylists(t *testing.T) {
 	if err != nil || len(tracks) != 1 {
 		t.Fatalf("SearchTracks: tracks=%+v err=%v", tracks, err)
 	}
-	if tracks[0].SourceType != "subsonic" || tracks[0].Album != "Kind of Blue" || !strings.Contains(tracks[0].SourceURI, "/rest/stream?") {
+	if tracks[0].SourceType != "subsonic" || tracks[0].Album != "Kind of Blue" || tracks[0].SourceURI != "subsonic://song/42" {
 		t.Fatalf("unexpected subsonic track: %+v", tracks[0])
+	}
+	resolver := NewResolver(nil)
+	resolver.Subsonic = sp
+	resolved, err := resolver.ResolveStream(context.Background(), tracks[0])
+	if err != nil || !strings.Contains(resolved, "/rest/stream?") || !strings.Contains(resolved, "id=42") {
+		t.Fatalf("ResolveStream: resolved=%q err=%v", resolved, err)
 	}
 	pls, err := sp.ListPlaylists(context.Background())
 	if err != nil || len(pls) != 1 || pls[0].Name != "Jazz" {

@@ -42,21 +42,22 @@ type Status struct {
 }
 
 type Player struct {
-	mu         sync.Mutex
-	otoCtx     *oto.Context
-	otoPlayer  *oto.Player
-	ring       *RingBuffer
-	tap        *SampleTap
-	eq         *Equalizer
-	norm       *Normalizer
-	decoder    *Decoder
+	mu             sync.Mutex
+	otoCtx         *oto.Context
+	otoPlayer      *oto.Player
+	ring           *RingBuffer
+	tap            *SampleTap
+	eq             *Equalizer
+	norm           *Normalizer
+	decoder        *Decoder
 	monitor        *Monitor
 	pauseMon       *Monitor
 	pauseMonCancel context.CancelFunc
 	autoMonitor    bool
 	activeReader   *tapReader
 	cancel         context.CancelFunc
-	onTrackEnd func()
+	onTrackEnd     func()
+	replayGain     ReplayGain
 
 	// Gapless / crossfade pre-buffered next track state.
 	crossfadeSec   int
@@ -112,6 +113,13 @@ func (p *Player) SetNormalize(cfg NormalizeConfig) {
 	if p.norm != nil {
 		p.norm.SetConfig(cfg)
 	}
+}
+
+// SetReplayGain stores the gain metadata to be applied when a track starts.
+func (p *Player) SetReplayGain(g ReplayGain) {
+	p.mu.Lock()
+	p.replayGain = g
+	p.mu.Unlock()
 }
 
 func (p *Player) SetCrossfade(sec int) {
@@ -377,6 +385,7 @@ func (p *Player) startLocked(source string, startSec int, speed float64) error {
 	}
 	if p.norm != nil {
 		p.norm.ResetTrack()
+		p.norm.SetReplayGain(p.replayGain)
 	}
 
 	reader := &tapReader{

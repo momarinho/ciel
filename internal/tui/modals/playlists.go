@@ -16,7 +16,10 @@ const (
 	PlaylistActionClose
 	PlaylistActionOpen
 	PlaylistActionAddCurrent
+	PlaylistActionAddQueue
 	PlaylistActionCreate
+	PlaylistActionSaveQueue
+	PlaylistActionRename
 	PlaylistActionDelete
 	PlaylistActionImportFile
 	PlaylistActionExportFile
@@ -27,17 +30,20 @@ type playlistPrompt int
 const (
 	plPromptNone playlistPrompt = iota
 	plPromptCreate
+	plPromptRename
+	plPromptSaveQueue
 	plPromptImport
 	plPromptExport
 )
 
 type PlaylistsModal struct {
-	Playlists []db.Playlist
-	Cursor    int
-	Scroll    int
-	Prompt    playlistPrompt
-	Input     string
-	Err       string
+	Playlists     []db.Playlist
+	Cursor        int
+	Scroll        int
+	Prompt        playlistPrompt
+	Input         string
+	Err           string
+	ConfirmDelete bool
 }
 
 func NewPlaylistsModal() *PlaylistsModal {
@@ -49,6 +55,7 @@ func (m *PlaylistsModal) Open(pls []db.Playlist) {
 	m.Prompt = plPromptNone
 	m.Input = ""
 	m.Err = ""
+	m.ConfirmDelete = false
 	if m.Cursor >= len(m.Playlists) {
 		m.Cursor = max(0, len(m.Playlists)-1)
 		m.Scroll = 0
@@ -76,6 +83,16 @@ func (m *PlaylistsModal) Selected() (db.Playlist, bool) {
 }
 
 func (m *PlaylistsModal) HandleKey(msg tea.KeyMsg) PlaylistAction {
+	if m.ConfirmDelete {
+		switch msg.String() {
+		case "y", "Y":
+			m.ConfirmDelete = false
+			return PlaylistActionDelete
+		case "n", "N", "esc":
+			m.ConfirmDelete = false
+		}
+		return PlaylistActionNone
+	}
 	if m.Prompt != plPromptNone {
 		switch msg.String() {
 		case "esc":
@@ -98,6 +115,10 @@ func (m *PlaylistsModal) HandleKey(msg tea.KeyMsg) PlaylistAction {
 			switch p {
 			case plPromptCreate:
 				return PlaylistActionCreate
+			case plPromptRename:
+				return PlaylistActionRename
+			case plPromptSaveQueue:
+				return PlaylistActionSaveQueue
 			case plPromptImport:
 				return PlaylistActionImportFile
 			case plPromptExport:
@@ -131,9 +152,21 @@ func (m *PlaylistsModal) HandleKey(msg tea.KeyMsg) PlaylistAction {
 		if _, ok := m.Selected(); ok {
 			return PlaylistActionAddCurrent
 		}
+	case "A":
+		if _, ok := m.Selected(); ok {
+			return PlaylistActionAddQueue
+		}
 	case "n":
 		m.Prompt = plPromptCreate
 		m.Input = ""
+	case "r":
+		if pl, ok := m.Selected(); ok {
+			m.Prompt = plPromptRename
+			m.Input = pl.Name
+		}
+	case "s":
+		m.Prompt = plPromptSaveQueue
+		m.Input = "Queue"
 	case "i":
 		m.Prompt = plPromptImport
 		m.Input = ""
@@ -142,7 +175,7 @@ func (m *PlaylistsModal) HandleKey(msg tea.KeyMsg) PlaylistAction {
 		m.Input = "~/playlist.m3u"
 	case "d", "x":
 		if _, ok := m.Selected(); ok {
-			return PlaylistActionDelete
+			m.ConfirmDelete = true
 		}
 	}
 	return PlaylistActionNone
@@ -160,12 +193,20 @@ func (m *PlaylistsModal) View(w, h int, p Palette) string {
 	if m.Prompt != plPromptNone {
 		lbl := "new name> "
 		switch m.Prompt {
+		case plPromptRename:
+			lbl = "rename playlist> "
+		case plPromptSaveQueue:
+			lbl = "save queue as> "
 		case plPromptImport:
 			lbl = "import .m3u/.pls> "
 		case plPromptExport:
 			lbl = "export .m3u> "
 		}
 		lines = append(lines, fg.Render(lbl+truncate(m.Input, max(8, w-len(lbl)-2))+"█"))
+	} else if m.ConfirmDelete {
+		if pl, ok := m.Selected(); ok {
+			lines = append(lines, peak.Render("delete playlist "+truncate(pl.Name, max(8, w-24))+"? (y/N)"))
+		}
 	} else if m.Err != "" {
 		lines = append(lines, peak.Render("error: "+truncate(m.Err, max(8, w-8))))
 	}

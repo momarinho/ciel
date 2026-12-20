@@ -16,6 +16,8 @@ func TestPlexPlaylistsAndTracks(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/identity":
+			_ = json.NewEncoder(w).Encode(map[string]any{"MediaContainer": map[string]any{"machineIdentifier": "plex1"}})
 		case "/playlists":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"MediaContainer": map[string]any{
@@ -49,6 +51,9 @@ func TestPlexPlaylistsAndTracks(t *testing.T) {
 
 	t.Setenv("TEST_PX_TOK", "px-tok")
 	pp := NewPlexProvider(PlexConfig{URL: srv.URL, TokenEnv: "TEST_PX_TOK"})
+	if err := pp.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping: %v", err)
+	}
 
 	pls, err := pp.ListPlaylists(context.Background())
 	if err != nil || len(pls) != 1 || pls[0].Name != "Vinyl" {
@@ -58,7 +63,13 @@ func TestPlexPlaylistsAndTracks(t *testing.T) {
 	if err != nil || len(tracks) != 1 {
 		t.Fatalf("PlaylistTracks: tracks=%+v err=%v", tracks, err)
 	}
-	if tracks[0].SourceType != "plex" || tracks[0].DurationSec != 562 || tracks[0].Album != "Kind of Blue" || !strings.Contains(tracks[0].SourceURI, "X-Plex-Token=px-tok") {
+	if tracks[0].SourceType != "plex" || tracks[0].DurationSec != 562 || tracks[0].Album != "Kind of Blue" || !strings.HasPrefix(tracks[0].SourceURI, "plex://part/") || strings.Contains(tracks[0].SourceURI, "px-tok") {
 		t.Fatalf("unexpected plex track: %+v", tracks[0])
+	}
+	resolver := NewResolver(nil)
+	resolver.Plex = pp
+	resolved, err := resolver.ResolveStream(context.Background(), tracks[0])
+	if err != nil || !strings.Contains(resolved, "/library/parts/7/file.flac") || !strings.Contains(resolved, "X-Plex-Token=px-tok") {
+		t.Fatalf("ResolveStream: resolved=%q err=%v", resolved, err)
 	}
 }

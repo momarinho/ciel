@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,9 +75,37 @@ func ExportM3U(filePath string, items []db.MediaItem) error {
 		if it.Artist != "" {
 			label = it.Artist + " - " + it.Title
 		}
-		fmt.Fprintf(&b, "#EXTINF:%d,%s\n%s\n", dur, label, it.SourceURI)
+		fmt.Fprintf(&b, "#EXTINF:%d,%s\n%s\n", dur, label, exportSourceURI(it))
 	}
 	return os.WriteFile(filePath, []byte(b.String()), 0o644)
+}
+
+// exportSourceURI strips credential-like query parameters from remote provider
+// URLs as a last line of defense for exports of legacy catalog rows.
+func exportSourceURI(item db.MediaItem) string {
+	switch item.SourceType {
+	case "subsonic", "jellyfin", "plex":
+	default:
+		return item.SourceURI
+	}
+	u, err := url.Parse(item.SourceURI)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return item.SourceURI
+	}
+	q := u.Query()
+	redacted := false
+	for key := range q {
+		switch strings.ToLower(key) {
+		case "api_key", "x-plex-token", "t", "s":
+			q.Del(key)
+			redacted = true
+		}
+	}
+	if !redacted {
+		return item.SourceURI
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func expandHomePath(p string) string {

@@ -22,6 +22,11 @@ type Config struct {
 	YouTube    YouTubeConfig    `toml:"youtube"`
 	Sidecar    SidecarConfig    `toml:"sidecar"`
 	LLM        LLMConfig        `toml:"llm"`
+	Sync       SyncConfig       `toml:"sync"`
+}
+
+type SyncConfig struct {
+	OnStart bool `toml:"on_start"`
 }
 
 type JellyfinConfig struct {
@@ -131,14 +136,14 @@ type RadioConfig struct {
 }
 
 type VisualizerConfig struct {
-	Mode           string            `toml:"mode"`            // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope
-	BarStyle       string            `toml:"bar_style"`       // cava | led | block | dot
-	Bars           int               `toml:"bars"`            // 0 = auto
-	BarWidth       int               `toml:"bar_width"`       // 1..6
-	BarSpacing     int               `toml:"bar_spacing"`     // 0..4
-	Orientation    string            `toml:"orientation"`     // bottom | top | center | stereo-mirror
+	Mode           string            `toml:"mode"`        // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope
+	BarStyle       string            `toml:"bar_style"`   // cava | led | block | dot
+	Bars           int               `toml:"bars"`        // 0 = auto
+	BarWidth       int               `toml:"bar_width"`   // 1..6
+	BarSpacing     int               `toml:"bar_spacing"` // 0..4
+	Orientation    string            `toml:"orientation"` // bottom | top | center | stereo-mirror
 	Reverse        bool              `toml:"reverse"`
-	Gradient       []string          `toml:"gradient"`        // empty = interpolate active theme Low -> Mid -> High -> Peak
+	Gradient       []string          `toml:"gradient"` // empty = interpolate active theme Low -> Mid -> High -> Peak
 	PeakHold       bool              `toml:"peak_hold"`
 	PeakChar       string            `toml:"peak_char"`
 	Monstercat     bool              `toml:"monstercat"`
@@ -158,7 +163,7 @@ type ArcEnCielConfig struct {
 	Amplitude float64 `toml:"amplitude"`  // 0.4..1.6
 	Speed     float64 `toml:"speed"`      // 0.2..3.0
 	Mirror    bool    `toml:"mirror"`
-	Palette   string  `toml:"palette"`    // theme | prism | ocean | sunset | mono
+	Palette   string  `toml:"palette"` // theme | prism | ocean | sunset | mono
 }
 
 type BebopConfig struct {
@@ -166,7 +171,7 @@ type BebopConfig struct {
 	BarSpacing int    `toml:"bar_spacing"` // 0..3
 	PeakHold   bool   `toml:"peak_hold"`
 	Mirror     bool   `toml:"mirror"`
-	Palette    string `toml:"palette"`     // theme | noir | amber | ocean | mono
+	Palette    string `toml:"palette"` // theme | noir | amber | ocean | mono
 }
 
 type HyperspaceConfig struct {
@@ -179,17 +184,17 @@ type HyperspaceConfig struct {
 }
 
 type ScopeConfig struct {
-	Style     string  `toml:"style"`     // line | mirror | bars | dots
-	Gain      float64 `toml:"gain"`      // 0.4..2.5
+	Style     string  `toml:"style"` // line | mirror | bars | dots
+	Gain      float64 `toml:"gain"`  // 0.4..2.5
 	Baseline  bool    `toml:"baseline"`
 	Thickness bool    `toml:"thickness"`
-	Palette   string  `toml:"palette"`   // theme | phosphor | amber | cyan | mono
+	Palette   string  `toml:"palette"` // theme | phosphor | amber | cyan | mono
 }
 
 type DriversHighConfig struct {
-	SunStyle    string  `toml:"sun_style"`    // striped | solid | ring | off
-	Skyline     string  `toml:"skyline"`      // eq | mountains | off
-	Palette     string  `toml:"palette"`      // theme | outrun | synth | emerald | mono
+	SunStyle    string  `toml:"sun_style"` // striped | solid | ring | off
+	Skyline     string  `toml:"skyline"`   // eq | mountains | off
+	Palette     string  `toml:"palette"`   // theme | outrun | synth | emerald | mono
 	Stars       bool    `toml:"stars"`
 	Horizon     float64 `toml:"horizon"`      // 0.20..0.60
 	Speed       float64 `toml:"speed"`        // 0.2..3.0
@@ -614,10 +619,14 @@ func Default() Config {
 				ChatModel: "gpt-4o-mini",
 			},
 		},
+		Sync: SyncConfig{OnStart: false},
 	}
 }
 
 func ConfigPath() (string, error) {
+	if override := strings.TrimSpace(os.Getenv("CIEL_CONFIG_PATH")); override != "" {
+		return expandUserPath(override), nil
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -634,6 +643,9 @@ func ThemesDir() (string, error) {
 }
 
 func DBPath() (string, error) {
+	if override := strings.TrimSpace(os.Getenv("CIEL_DB_PATH")); override != "" {
+		return expandUserPath(override), nil
+	}
 	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
 		return filepath.Join(xdg, "ciel", "library.db"), nil
 	}
@@ -642,6 +654,21 @@ func DBPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".local", "share", "ciel", "library.db"), nil
+}
+
+func expandUserPath(path string) string {
+	if path == "~" {
+		if home, err := os.UserHomeDir(); err == nil {
+			return home
+		}
+		return path
+	}
+	if strings.HasPrefix(path, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, path[2:])
+		}
+	}
+	return path
 }
 
 func Load(path string) (Config, error) {
@@ -669,12 +696,37 @@ func Save(path string, cfg Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	f, err := os.Create(path)
+	canonical, err := encodeTOML(cfg)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	return toml.NewEncoder(f).Encode(cfg)
+	data := canonical
+	if existing, readErr := os.ReadFile(path); readErr == nil {
+		merged, mergeErr := mergeTOML(string(existing), canonical)
+		if mergeErr != nil {
+			return mergeErr
+		}
+		data = []byte(merged)
+	} else if !errors.Is(readErr, os.ErrNotExist) {
+		return readErr
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
 }
 
 func (c *Config) expandPaths() {

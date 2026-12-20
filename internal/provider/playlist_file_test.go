@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,5 +38,43 @@ func TestExportAndImportLocalM3U(t *testing.T) {
 	}
 	if got[1].SourceType != "radio" || got[1].SourceURI != "https://example.com/lofi.mp3" {
 		t.Fatalf("unexpected radio entry: %+v", got[1])
+	}
+}
+
+func TestExportM3URedactsRemoteCredentials(t *testing.T) {
+	dir := t.TempDir()
+	plPath := filepath.Join(dir, "remote.m3u")
+	items := []db.MediaItem{
+		{
+			ID:         "px_7",
+			SourceType: "plex",
+			SourceURI:  "https://plex.example/library/parts/7/file.flac?X-Plex-Token=secret",
+			Title:      "Secret",
+		},
+		{
+			ID:         "jf_1",
+			SourceType: "jellyfin",
+			SourceURI:  "https://jf.example/Audio/1/stream?api_key=secret&static=true",
+			Title:      "Secret JF",
+		},
+		{
+			ID:         "sub_2",
+			SourceType: "subsonic",
+			SourceURI:  "https://sub.example/rest/stream?u=me&t=secret&s=salt&id=2",
+			Title:      "Secret Sub",
+		},
+	}
+	if err := ExportM3U(plPath, items); err != nil {
+		t.Fatalf("ExportM3U: %v", err)
+	}
+	data, err := os.ReadFile(plPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	for _, secret := range []string{"secret", "salt", "X-Plex-Token", "api_key", "t=secret", "s=salt"} {
+		if strings.Contains(out, secret) {
+			t.Fatalf("export leaked %q:\n%s", secret, out)
+		}
 	}
 }

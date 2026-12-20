@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/db"
 )
 
@@ -73,6 +75,7 @@ func (p *LocalProvider) ScanDirs(ctx context.Context, dirs []string) ([]db.Media
 func (p *LocalProvider) inspectFile(ctx context.Context, path string) db.MediaItem {
 	title, artist := parseFilename(path)
 	durationSec := 0
+	var trackGain, albumGain sql.NullFloat64
 
 	if p.ProbeMetadata {
 		if meta, err := probeFile(ctx, path); err == nil {
@@ -85,19 +88,23 @@ func (p *LocalProvider) inspectFile(ctx context.Context, path string) db.MediaIt
 			if meta.durationSec > 0 {
 				durationSec = meta.durationSec
 			}
+			trackGain = meta.trackGainDB
+			albumGain = meta.albumGainDB
 		}
 	}
 
 	return db.MediaItem{
-		ID:          DeterministicID("loc", path),
-		SourceType:  "local",
-		SourceURI:   path,
-		MediaKind:   inferMediaKind(durationSec, path),
-		Title:       title,
-		Artist:      artist,
-		DurationSec: durationSec,
-		TagsJSON:    "[]",
-		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
+		ID:                DeterministicID("loc", path),
+		SourceType:        "local",
+		SourceURI:         path,
+		MediaKind:         inferMediaKind(durationSec, path),
+		Title:             title,
+		Artist:            artist,
+		DurationSec:       durationSec,
+		ReplayGainTrackDB: trackGain,
+		ReplayGainAlbumDB: albumGain,
+		TagsJSON:          "[]",
+		CreatedAt:         time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
@@ -113,6 +120,8 @@ type ffprobeMeta struct {
 	title       string
 	artist      string
 	durationSec int
+	trackGainDB sql.NullFloat64
+	albumGainDB sql.NullFloat64
 }
 
 type ffprobeOutput struct {
@@ -120,6 +129,9 @@ type ffprobeOutput struct {
 		Duration string            `json:"duration"`
 		Tags     map[string]string `json:"tags"`
 	} `json:"format"`
+	Streams []struct {
+		Tags map[string]string `json:"tags"`
+	} `json:"streams"`
 }
 
 func probeFile(ctx context.Context, path string) (ffprobeMeta, error) {
@@ -130,6 +142,7 @@ func probeFile(ctx context.Context, path string) (ffprobeMeta, error) {
 		"-v", "quiet",
 		"-print_format", "json",
 		"-show_format",
+		"-show_streams",
 		path,
 	)
 	out, err := cmd.Output()
@@ -137,22 +150,49 @@ func probeFile(ctx context.Context, path string) (ffprobeMeta, error) {
 		return ffprobeMeta{}, err
 	}
 
+	meta, err := parseFFProbeOutput(out)
+	if err != nil {
+		return ffprobeMeta{}, err
+	}
+	return meta, nil
+}
+
+func parseFFProbeOutput(out []byte) (ffprobeMeta, error) {
 	var parsed ffprobeOutput
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		return ffprobeMeta{}, err
 	}
-
 	meta := ffprobeMeta{}
 	if f, err := strconv.ParseFloat(parsed.Format.Duration, 64); err == nil {
 		meta.durationSec = int(f + 0.5)
 	}
-	for k, v := range parsed.Format.Tags {
-		switch strings.ToLower(k) {
-		case "title":
-			meta.title = strings.TrimSpace(v)
-		case "artist", "album_artist":
-			if meta.artist == "" {
-				meta.artist = strings.TrimSpace(v)
+	tagSets := []map[string]string{parsed.Format.Tags}
+	for _, stream := range parsed.Streams {
+		tagSets = append(tagSets, stream.Tags)
+	}
+	for _, tags := range tagSets {
+		for k, v := range tags {
+			switch strings.ToLower(k) {
+			case "title":
+				if meta.title == "" {
+					meta.title = strings.TrimSpace(v)
+				}
+			case "artist", "album_artist":
+				if meta.artist == "" {
+					meta.artist = strings.TrimSpace(v)
+				}
+			case "replaygain_track_gain":
+				if !meta.trackGainDB.Valid {
+					if db, ok := audio.ParseReplayGainDB(v); ok {
+						meta.trackGainDB = sql.NullFloat64{Float64: db, Valid: true}
+					}
+				}
+			case "replaygain_album_gain":
+				if !meta.albumGainDB.Valid {
+					if db, ok := audio.ParseReplayGainDB(v); ok {
+						meta.albumGainDB = sql.NullFloat64{Float64: db, Valid: true}
+					}
+				}
 			}
 		}
 	}
