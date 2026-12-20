@@ -21,3 +21,9 @@ sidecar/.ruff_cache/
 .env
 config.toml
 .DS_Store
+
+# Arch packaging build artifacts
+packaging/pkg/
+packaging/src/
+packaging/ciel/
+packaging/*.pkg.tar.*

@@ -196,6 +196,17 @@ var sourceTabs = []sourceTabDef{
 	{label: "Radio", sourceType: "radio"},
 	{label: "Favorites", sourceType: "fav"},
 	{label: "Recent", sourceType: "recent"},
+	{label: "Music", sourceType: "music"},
+}
+
+func sourceTabIndex(name string) int {
+	want := strings.ToLower(strings.TrimSpace(name))
+	for i, tab := range sourceTabs {
+		if strings.ToLower(tab.label) == want || tab.sourceType == want {
+			return i
+		}
+	}
+	return 0
 }
 
 type App struct {
@@ -221,6 +232,7 @@ type App struct {
 
 	library            []db.MediaItem
 	items              []db.MediaItem
+	unshuffledItems    []db.MediaItem
 	sourceTab          int
 	customPlaylistID   string
 	customPlaylistName string
@@ -322,6 +334,7 @@ func NewApp(opts Options) *App {
 		playingIdx:  -1,
 		shuffle:     opts.Config.Player.Shuffle,
 		repeat:      opts.Config.Player.Repeat,
+		sourceTab:   sourceTabIndex(opts.Config.Player.DefaultTab),
 		preMuteVol:  max(0.05, opts.Config.Player.Volume),
 		width:       100,
 		height:      30,
@@ -612,7 +625,12 @@ func (a *App) loadCustomPlaylist(name string, stations []provider.RadioStation, 
 	a.customPlaylistName = name
 	a.queueFilter = ""
 	a.queueFiltering = false
+	a.unshuffledItems = nil
 	a.items = items
+	if a.shuffle && len(a.items) > 1 {
+		a.applyShuffleOrder(playIdx)
+		playIdx = 0
+	}
 	a.cursor = playIdx
 	a.scroll = 0
 	a.playNextIDs = nil
@@ -668,6 +686,14 @@ func (a *App) applySourceTab() {
 			return filtered[i].LastPlayedAt.String > filtered[j].LastPlayedAt.String
 		})
 		a.items = filtered
+	case "music":
+		filtered := make([]db.MediaItem, 0, len(a.library))
+		for _, it := range a.library {
+			if it.SourceType != "rss" && !provider.IsLiveRadioItem(it) && it.MediaKind != "spoken" {
+				filtered = append(filtered, it)
+			}
+		}
+		a.items = filtered
 	default:
 		filtered := make([]db.MediaItem, 0, len(a.library))
 		for _, it := range a.library {
@@ -677,11 +703,64 @@ func (a *App) applySourceTab() {
 		}
 		a.items = filtered
 	}
+	a.unshuffledItems = nil
+	if a.shuffle && len(a.items) > 1 {
+		a.applyShuffleOrder(a.playingIdx)
+	}
 	if a.cursor >= len(a.items) {
 		a.cursor = max(0, len(a.items)-1)
 	}
 	a.scroll = 0
 	a.syncPlayingIdx()
+}
+
+func (a *App) applyShuffleOrder(pinIdx int) {
+	if len(a.items) <= 1 {
+		return
+	}
+	a.unshuffledItems = append([]db.MediaItem(nil), a.items...)
+	var pinned *db.MediaItem
+	rest := make([]db.MediaItem, 0, len(a.items))
+	for i, it := range a.items {
+		if i == pinIdx && pinIdx >= 0 {
+			cp := it
+			pinned = &cp
+			continue
+		}
+		rest = append(rest, it)
+	}
+	rand.Shuffle(len(rest), func(i, j int) {
+		rest[i], rest[j] = rest[j], rest[i]
+	})
+	if pinned != nil {
+		a.items = append([]db.MediaItem{*pinned}, rest...)
+	} else {
+		a.items = rest
+	}
+	a.cursor = 0
+	a.scroll = 0
+	a.syncPlayingIdx()
+}
+
+func (a *App) setShuffle(on bool) {
+	if a.shuffle == on && ((on && len(a.unshuffledItems) > 0) || (!on && len(a.unshuffledItems) == 0)) {
+		return
+	}
+	a.shuffle = on
+	a.cfg.Player.Shuffle = on
+	if on {
+		a.applyShuffleOrder(a.playingIdx)
+	} else if len(a.unshuffledItems) > 0 {
+		a.items = append([]db.MediaItem(nil), a.unshuffledItems...)
+		a.unshuffledItems = nil
+		a.scroll = 0
+		a.syncPlayingIdx()
+		if a.playingIdx >= 0 {
+			a.cursor = a.playingIdx
+		} else if a.cursor >= len(a.items) {
+			a.cursor = max(0, len(a.items)-1)
+		}
+	}
 }
 
 func (a *App) cycleSourceTab(dir int) {
@@ -864,8 +943,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.opts.Events != nil {
 			cmds = append(cmds, waitForEvent(a.opts.Events))
 		}
-		a.shuffle = msg.Shuffle
-		a.cfg.Player.Shuffle = a.shuffle
+		a.setShuffle(msg.Shuffle)
+		a.persistPlayerState()
 		a.syncMPRISCurrent()
 		return a, tea.Batch(cmds...)
 
@@ -1277,14 +1356,13 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "shift+tab":
 		a.cycleSourceTab(-1)
 	case "z":
-		a.shuffle = !a.shuffle
-		a.cfg.Player.Shuffle = a.shuffle
+		a.setShuffle(!a.shuffle)
 		a.persistPlayerState()
 		a.syncMPRISCurrent()
 		if a.shuffle {
-			a.statusNotice = "shuffle: ON"
+			a.statusNotice = "shuffle: ON (queue reordered)"
 		} else {
-			a.statusNotice = "shuffle: OFF"
+			a.statusNotice = "shuffle: OFF (order restored)"
 		}
 	case "r":
 		switch a.repeat {
@@ -2037,13 +2115,6 @@ func (a *App) playNextTrack() tea.Cmd {
 	if a.repeat == "one" && a.playingIdx >= 0 {
 		return a.startTrackAt(a.playingIdx)
 	}
-	if a.shuffle && len(a.items) > 1 {
-		next := rand.IntN(len(a.items))
-		if next == a.playingIdx {
-			next = (next + 1) % len(a.items)
-		}
-		return a.startTrackAt(next)
-	}
 
 	next := a.playingIdx + 1
 	if next >= len(a.items) {
@@ -2609,8 +2680,7 @@ func (a *App) handleIPCCommand(req ipc.Request) tea.Cmd {
 	case "mute":
 		a.toggleMute()
 	case "shuffle":
-		a.shuffle = !a.shuffle
-		a.cfg.Player.Shuffle = a.shuffle
+		a.setShuffle(!a.shuffle)
 		a.persistPlayerState()
 		a.syncMPRISCurrent()
 	case "repeat":
@@ -2870,7 +2940,7 @@ func (a *App) renderHeader(w int) string {
 	var dur int
 	switch {
 	case st.State == audio.StateMonitor:
-		trackText = accent.Render("● SYSTEM MONITOR") + muted.Render("  @DEFAULT_MONITOR@")
+		trackText = accent.Render("● PC AUDIO") + muted.Render("  bars follow system output · play a track to switch")
 	case a.playingItem != nil:
 		it := *a.playingItem
 		dur = it.DurationSec
@@ -2879,7 +2949,11 @@ func (a *App) renderHeader(w int) string {
 		if it.Artist != "" {
 			label = it.Artist + " - " + it.Title
 		}
-		trackText = badge + fg.Render(truncate(label, max(12, w-26)))
+		suffix := ""
+		if st.State == audio.StatePaused && a.cfg.Player.AutoMonitor && !a.autoMonitorOff {
+			suffix = muted.Render("  · bars: PC audio")
+		}
+		trackText = badge + fg.Render(truncate(label, max(12, w-26-lipgloss.Width(suffix)))) + suffix
 	default:
 		trackText = muted.Render("♪ No track loaded  (R local · u URL · g radio)")
 	}

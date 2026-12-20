@@ -408,7 +408,7 @@ func TestRadioOverlayPlaySeekAndRAGGuard(t *testing.T) {
 
 	// Toggle shuffle ('z') shows clear notice.
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	if !app.shuffle || app.statusNotice != "shuffle: ON" {
+	if !app.shuffle || !strings.Contains(app.statusNotice, "shuffle: ON") {
 		t.Fatalf("expected shuffle ON notice, shuffle=%v notice=%q", app.shuffle, app.statusNotice)
 	}
 }
@@ -614,6 +614,8 @@ accent = "#ff79c6"
 		t.Fatalf("expected persisted state, got %+v", loaded.Player)
 	}
 
+	// Toggle shuffle back off to restore deterministic [t1, t2] order before testing delete.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
 	// Mouse wheel moves cursor; 'x' removes selected track.
 	app.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown})
 	if app.cursor != 1 {
@@ -774,5 +776,56 @@ func TestAutoMonitorStartsOnInitAndResumesAfterQueueEnd(t *testing.T) {
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
 	if mp.monitor || !app.autoMonitorOff {
 		t.Fatalf("expected 'm' to turn auto monitor off, monitor=%v off=%v", mp.monitor, app.autoMonitorOff)
+	}
+}
+
+func TestHeaderMonitorNoticeAndVisibleShuffleRestore(t *testing.T) {
+	mp := newMockPlayer()
+	mp.status.State = audio.StateMonitor
+	app := NewApp(Options{Config: config.Default(), Player: mp})
+	app.width = 110
+	app.height = 30
+
+	if out := app.View(); !strings.Contains(out, "PC AUDIO") || !strings.Contains(out, "bars follow system output") {
+		t.Fatalf("expected clear monitor explanation in header, got:\n%s", out)
+	}
+
+	// Build a 10-track list, pin track 2 while playing, shuffle, verify pinned at 0, then restore.
+	items := make([]db.MediaItem, 10)
+	for i := range items {
+		items[i] = db.MediaItem{ID: string(rune('a' + i)), SourceType: "local", SourceURI: "/tmp/" + string(rune('a'+i)), MediaKind: "music", Title: "Track " + string(rune('A'+i))}
+	}
+	app.Update(libraryLoadedMsg{items: items})
+	playing := items[2]
+	app.playingItem = &playing
+	app.playingIdx = 2
+
+	app.setShuffle(true)
+	if !app.shuffle || app.items[0].ID != playing.ID || app.playingIdx != 0 {
+		t.Fatalf("expected playing track pinned at index 0 after shuffle, got idx=%d first=%s", app.playingIdx, app.items[0].ID)
+	}
+	if len(app.unshuffledItems) != 10 {
+		t.Fatalf("expected original order saved, got %d", len(app.unshuffledItems))
+	}
+
+	// Turning shuffle off restores exact original order and playingIdx.
+	app.setShuffle(false)
+	if app.shuffle || app.items[2].ID != playing.ID || app.playingIdx != 2 {
+		t.Fatalf("expected original order restored with playingIdx=2, got idx=%d item[2]=%s", app.playingIdx, app.items[2].ID)
+	}
+
+	// Verify default_tab = "music" filters out podcasts and live radio.
+	musicCfg := config.Default()
+	musicCfg.Player.DefaultTab = "music"
+	app2 := NewApp(Options{Config: musicCfg, Player: newMockPlayer()})
+	app2.Update(libraryLoadedMsg{
+		items: []db.MediaItem{
+			{ID: "m1", SourceType: "local", MediaKind: "music", Title: "Beat"},
+			{ID: "p1", SourceType: "rss", MediaKind: "spoken", Title: "Podcast"},
+			{ID: "r1", SourceType: "radio", MediaKind: "music", TagsJSON: `["radio","live"]`, Title: "Live FM"},
+		},
+	})
+	if len(app2.items) != 1 || app2.items[0].ID != "m1" {
+		t.Fatalf("expected Music tab to keep only m1, got %+v", app2.items)
 	}
 }

@@ -207,6 +207,7 @@ type PlayerConfig struct {
 	Volume      float64  `toml:"volume"` // 0.0..1.0
 	Mouse       bool     `toml:"mouse"`
 	AutoMonitor bool     `toml:"auto_monitor"` // automatically visualize system audio when idle/paused
+	DefaultTab  string   `toml:"default_tab"`  // all | local | youtube | podcasts | radio | favorites | recent | music
 }
 
 func (p *PlayerConfig) Normalize() {
@@ -224,6 +225,12 @@ func (p *PlayerConfig) Normalize() {
 	}
 	if p.Volume > 1 {
 		p.Volume = 1
+	}
+	switch strings.ToLower(strings.TrimSpace(p.DefaultTab)) {
+	case "all", "local", "youtube", "podcasts", "radio", "favorites", "recent", "music":
+		p.DefaultTab = strings.ToLower(strings.TrimSpace(p.DefaultTab))
+	default:
+		p.DefaultTab = "all"
 	}
 }
 
@@ -552,6 +559,7 @@ func Default() Config {
 			Volume:      1.0,
 			Mouse:       true,
 			AutoMonitor: true,
+			DefaultTab:  "all",
 		},
 		Audio: AudioConfig{
 			EQ:           DefaultEQ(),
