@@ -31,7 +31,8 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 ## Key Features
 
 - **Standalone Resilience:** The Go player stays at 60 FPS and 100% functional even if the Python sidecar or Ollama is offline.
-- **5 Signature Visualizers (`v` cycle, `V` fullscreen):** `Arc-en-Ciel`, `Bebop`, `Hyperspace`, `Driver's High`, and `Podcast Scope`, plus `ciel --monitor --fullscreen --vis hyperspace` for second-screen ricing.
+- **6 Signature Visualizers (`v` cycle, `V` fullscreen, `c` live config):** `Arc-en-Ciel`, `Bebop`, **`Cava`** (stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, `Driver's High`, and `Podcast Scope`, plus `ciel --monitor --fullscreen --vis cava` for second-screen ricing.
+- **Radio Browser & Playlist Separation (`g`, `Tab`):** Browse live internet radio categories via the open **Radio Browser API** (with `/` live filtering), import direct HTTP/`.m3u`/`.m3u8`/`.pls` streams via `u` or `--add`, configure optional self-hosted playlist servers via `[radio].custom_servers`, and switch cleanly between `All`, `Local`, `YouTube`, `Podcasts`, and `Radio` with `Tab` / `Shift+Tab`.
 - **23 Built-in Themes (`t` live-preview picker, `T` cycle):** Starts with `default` (ANSI terminal colors) plus `btop-emerald`, `ciel-dark`, `bebop-noir`, `tokyo-night`, `catppuccin`, `gruvbox`, `nord`, `dracula`, `rose-pine`, `kanagawa`, and more.
 - **Compact & Cockpit Layouts (`p`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
 - **Hybrid RAG Search (`/`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
@@ -75,10 +76,10 @@ Second-screen system audio visualizer (`cava` mode):
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `--scan` | `false` | Scan configured `music_dirs` on startup |
-| `--add <url>` | `""` | Import a YouTube playlist/video or RSS podcast URL on startup |
+| `--add <url>` | `""` | Import a YouTube playlist/video, RSS podcast, `.m3u`/`.m3u8`/`.pls` playlist, or direct audio stream URL on startup |
 | `--monitor` | `false` | Start in PipeWire/PulseAudio system audio monitor mode |
 | `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
-| `--vis <mode>` | `arc-en-ciel` | Initial visualizer (`arc-en-ciel`, `bebop`, `hyperspace`, `drivers-high`, `scope`) |
+| `--vis <mode>` | `""` (uses `config.toml`) | Initial visualizer (`arc-en-ciel`, `bebop`, `cava`, `hyperspace`, `drivers-high`, `scope`) |
 | `--theme <name>` | `""` | Override theme from `config.toml` |
 
 ## Keybindings
@@ -94,7 +95,8 @@ Second-screen system audio visualizer (`cava` mode):
 | `-` / `+` | Volume -5% / +5% |
 | `z` / `r` | Toggle shuffle / Cycle repeat (`off` → `all` → `one`) |
 | `A` | Add selected track to Play-Next queue |
-| `v` / `V` | Cycle visualizer / Toggle fullscreen visualizer |
+| `v` / `V` / `c` | Cycle visualizer / Toggle fullscreen visualizer / Live `[visualizer]` config |
+| `g` / `Tab` | Open Radio Browser (`/` filter, `Enter` load/play) / Cycle source tabs (`All` · `Local` · `YouTube` · `Podcasts` · `Radio`) |
 | `m` | Toggle PipeWire/PulseAudio system monitor |
 | `p` | Toggle Compact / Cockpit layout |
 | `t` / `T` | Live-preview Theme Picker / Cycle theme |
@@ -112,6 +114,8 @@ Second-screen system audio visualizer (`cava` mode):
 - **AI Copilot (`a`):** Type prompt, `Enter` to run, `↑`/`↓` to select citation, `Enter` on a citation to jump & seek, `Esc` to close.
 - **Telemetry (`d`):** `r` to refresh, `↑`/`↓` to scroll, `d`/`Esc` to close.
 - **Theme Picker (`t`):** `↑`/`↓` for live preview, `/` to filter, `Enter` to save to `config.toml`, `Esc` to revert.
+- **Visualizer Config (`c`):** `↑`/`↓` select field, `←`/`→` (or `h`/`l`/`Space`) live-adjust style/orientation/width/spacing/Monstercat/gravity/sensitivity, `Enter` save, `Esc` revert.
+- **Radio Browser (`g`):** `↑`/`↓` navigate categories/stations/tracks, `/` search (categories) or live filter (stations/tracks), `Enter` load playlist or play live stream, `o` peek playlist tracks, `s` save to library, `Esc` go back/close.
 
 ## Configuration
 
@@ -124,6 +128,25 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
   repeat = "off"
   theme = "ciel-dark"
   fps = 60
+
+[visualizer]
+  mode = "arc-en-ciel" # arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope
+  bar_style = "cava"   # cava | led | block | dot
+  bars = 0             # 0 = auto fit terminal width
+  bar_width = 2
+  bar_spacing = 1
+  orientation = "bottom" # bottom | top | center | stereo-mirror
+  reverse = false
+  gradient = []        # empty = interpolate active theme (Low -> Mid -> High -> Peak)
+  peak_hold = true
+  peak_char = "▔"
+  monstercat = true
+  gravity = 1.0
+  noise_reduction = 0.77
+  sensitivity = 1.0
+
+[radio]
+  custom_servers = [] # optional: self-hosted servers exposing /stations and /<id>/tracks
 
 [youtube]
   cookies_from = "" # set e.g. "firefox" or "chromium" only if you need private playlists
@@ -174,3 +197,13 @@ cd sidecar && uv run pytest -v -s evals/
 - **Targets:** `make build`, `make run`, `make test` (`go test -v -race ./...`), `make test-py`, `make lint-py`, `make test-all`.
 - **YouTube private playlists:** Set `cookies_from = "firefox"` (or `"chromium"`) in `config.toml`; public videos/playlists work with `cookies_from = ""` and automatically fall back if cookie extraction fails.
 - **Ollama offline:** Search gracefully degrades to FTS5 BM25, and Copilot falls back to deterministic RAG matches (or cloud escalation if `CIEL_CLOUD_API_KEY` is set).
+
+## Content & Third-Party Notice
+
+- Ciel **does not bundle, host, or redistribute** audio files, playlists, lyrics, or transcripts.
+- Default open integrations: **Radio Browser API** (community directory of public internet radio streams) and **LRCLIB** (community synced lyrics API for local display).
+- All YouTube (`yt-dlp`), RSS, `.m3u`/`.m3u8`/`.pls`, direct stream URLs, local files, and optional `[radio].custom_servers` entries are supplied solely by the user, who is responsible for respecting applicable copyrights and platform terms of service.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
