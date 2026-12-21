@@ -748,8 +748,9 @@ func (a *App) loadCustomPlaylist(name string, stations []provider.RadioStation, 
 	for i, st := range stations {
 		items[i] = provider.StationToMediaItem(st)
 	}
-	if playIdx < 0 || playIdx >= len(items) {
-		playIdx = 0
+	pinIdx := playIdx
+	if pinIdx >= len(items) {
+		pinIdx = -1
 	}
 	a.customPlaylistID = ""
 	a.customPlaylistName = name
@@ -758,7 +759,9 @@ func (a *App) loadCustomPlaylist(name string, stations []provider.RadioStation, 
 	a.unshuffledItems = nil
 	a.items = items
 	if a.shuffle && len(a.items) > 1 {
-		a.applyShuffleOrder(playIdx)
+		a.applyShuffleOrder(pinIdx)
+		playIdx = 0
+	} else if playIdx < 0 || playIdx >= len(items) {
 		playIdx = 0
 	}
 	a.cursor = playIdx
@@ -834,6 +837,7 @@ func (a *App) applySourceTab() {
 		a.items = filtered
 	}
 	a.unshuffledItems = nil
+	a.syncPlayingIdx()
 	if a.shuffle && len(a.items) > 1 {
 		a.applyShuffleOrder(a.playingIdx)
 	}
@@ -1195,7 +1199,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case radioTracksMsg:
 		if msg.loadPlaylist && msg.err == nil {
-			return a, a.loadCustomPlaylist(msg.heading, msg.tracks, 0)
+			return a, a.loadCustomPlaylist(msg.heading, msg.tracks, -1)
 		}
 		a.radioModal.SetTracks(msg.heading, msg.tracks, msg.err)
 		return a, nil
@@ -1216,10 +1220,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.customPlaylistName = msg.name
 		a.queueFilter = ""
 		a.queueFiltering = false
-		a.items = msg.items
+		a.unshuffledItems = nil
+		a.items = append([]db.MediaItem(nil), msg.items...)
+		a.syncPlayingIdx()
+		if a.shuffle && len(a.items) > 1 {
+			a.applyShuffleOrder(a.playingIdx)
+		}
 		a.cursor = 0
 		a.scroll = 0
-		a.syncPlayingIdx()
 		a.overlay = OverlayNone
 		a.statusNotice = fmt.Sprintf("playlist: %s (%d)", msg.name, len(msg.items))
 		return a, nil

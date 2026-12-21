@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -984,6 +985,52 @@ func TestHeaderMonitorNoticeAndVisibleShuffleRestore(t *testing.T) {
 	app.setShuffle(false)
 	if app.shuffle || app.items[2].ID != playing.ID || app.playingIdx != 2 {
 		t.Fatalf("expected original order restored with playingIdx=2, got idx=%d item[2]=%s", app.playingIdx, app.items[2].ID)
+	}
+
+	// Opening a saved playlist with shuffle ON shuffles it and keeps its own unshuffled order.
+	app.setShuffle(true)
+	plItems := make([]db.MediaItem, 12)
+	for i := range plItems {
+		id := fmt.Sprintf("pl-%02d", i)
+		plItems[i] = db.MediaItem{ID: id, SourceType: "radio", SourceURI: "https://example.test/" + id, MediaKind: "music", Title: id}
+	}
+	app.Update(playlistItemsLoadedMsg{id: "pl-1", name: "My Mix", items: plItems})
+	if len(app.unshuffledItems) != len(plItems) || app.unshuffledItems[0].ID != plItems[0].ID {
+		t.Fatalf("expected saved playlist original order tracked in unshuffledItems, got len=%d", len(app.unshuffledItems))
+	}
+	shuffledDiffers := false
+	for i := range plItems {
+		if app.items[i].ID != plItems[i].ID {
+			shuffledDiffers = true
+			break
+		}
+	}
+	if !shuffledDiffers {
+		t.Fatalf("expected saved playlist to be shuffled on open when shuffle is ON")
+	}
+	// Turning shuffle off restores the playlist (not the previous library tab).
+	app.setShuffle(false)
+	if len(app.items) != len(plItems) || app.items[0].ID != plItems[0].ID || app.items[len(plItems)-1].ID != plItems[len(plItems)-1].ID {
+		t.Fatalf("expected shuffle OFF to restore saved playlist order, got first=%s len=%d", app.items[0].ID, len(app.items))
+	}
+
+	// Loading a radio playlist with shuffle ON must not always pin track 0.
+	app.setShuffle(true)
+	tracks := make([]provider.RadioStation, 20)
+	for i := range tracks {
+		id := fmt.Sprintf("tr-%02d", i)
+		tracks[i] = provider.RadioStation{ID: id, Name: id, StreamURL: "https://example.test/" + id + ".mp3"}
+	}
+	firstChanged := false
+	for range 12 {
+		app.Update(radioTracksMsg{heading: "Lofi", tracks: tracks, loadPlaylist: true})
+		if app.items[0].Title != tracks[0].Name {
+			firstChanged = true
+			break
+		}
+	}
+	if !firstChanged {
+		t.Fatalf("expected radio playlist load with shuffle ON to shuffle track 0 as well")
 	}
 
 	// Verify default_tab = "music" filters out podcasts and live radio.
