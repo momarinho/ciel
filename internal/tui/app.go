@@ -954,7 +954,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				bars := CavaBarCount(visW, a.cfg.Visualizer)
 				if a.vis.Mode != VisCava {
-					bars = max(16, (a.width-6)/3)
+					bars = max(24, (visW)/2)
 				}
 				a.frame = a.analyzer.AnalyzeStereo(a.sampleBufL, a.sampleBufR, bars)
 			}
@@ -1836,23 +1836,22 @@ var driversHighConfigFields = []visConfigField{
 	},
 }
 
-var arcEnCielStyles = []string{"line", "filled", "dotted"}
 var arcEnCielPalettes = []string{"theme", "prism", "ocean", "sunset", "mono"}
 
 var arcEnCielConfigFields = []visConfigField{
 	visConfigFields[0], // Mode
 	{
-		label: "Wave Count",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.ArcEnCiel.WaveCount) },
+		label: "Bar Width",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.ArcEnCiel.BarWidth) },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.WaveCount = clampInt(c.ArcEnCiel.WaveCount+dir, 1, 3)
+			c.ArcEnCiel.BarWidth = clampInt(c.ArcEnCiel.BarWidth+dir, 1, 4)
 		},
 	},
 	{
-		label: "Style",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.Style },
+		label: "Bar Spacing",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.ArcEnCiel.BarSpacing) },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.Style = cycleString(arcEnCielStyles, c.ArcEnCiel.Style, dir)
+			c.ArcEnCiel.BarSpacing = clampInt(c.ArcEnCiel.BarSpacing+dir, 0, 3)
 		},
 	},
 	{
@@ -1863,42 +1862,36 @@ var arcEnCielConfigFields = []visConfigField{
 		},
 	},
 	{
+		label: "Peak Hold",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.PeakHold) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.PeakHold = !c.ArcEnCiel.PeakHold },
+	},
+	{
 		label: "Mirror",
 		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.Mirror) },
 		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.Mirror = !c.ArcEnCiel.Mirror },
 	},
-	{
-		label: "Amplitude",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.ArcEnCiel.Amplitude) },
-		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.Amplitude = round2(clampFloat(c.ArcEnCiel.Amplitude+float64(dir)*0.1, 0.4, 1.6))
-		},
-	},
-	{
-		label: "Speed",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.ArcEnCiel.Speed) },
-		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.Speed = round2(clampFloat(c.ArcEnCiel.Speed+float64(dir)*0.2, 0.2, 3.0))
-		},
-	},
+	visConfigFields[9],  // Sensitivity (shared FFT)
+	visConfigFields[10], // Gravity (shared FFT)
 }
 
+var bebopStyles = []string{"line", "filled", "dotted"}
 var bebopPalettes = []string{"theme", "noir", "amber", "ocean", "mono"}
 
 var bebopConfigFields = []visConfigField{
 	visConfigFields[0], // Mode
 	{
-		label: "Bar Width",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.Bebop.BarWidth) },
+		label: "Wave Count",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.Bebop.WaveCount) },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.Bebop.BarWidth = clampInt(c.Bebop.BarWidth+dir, 1, 4)
+			c.Bebop.WaveCount = clampInt(c.Bebop.WaveCount+dir, 1, 3)
 		},
 	},
 	{
-		label: "Bar Spacing",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.Bebop.BarSpacing) },
+		label: "Style",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Bebop.Style },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.Bebop.BarSpacing = clampInt(c.Bebop.BarSpacing+dir, 0, 3)
+			c.Bebop.Style = cycleString(bebopStyles, c.Bebop.Style, dir)
 		},
 	},
 	{
@@ -1909,17 +1902,24 @@ var bebopConfigFields = []visConfigField{
 		},
 	},
 	{
-		label: "Peak Hold",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Bebop.PeakHold) },
-		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Bebop.PeakHold = !c.Bebop.PeakHold },
-	},
-	{
 		label: "Mirror",
 		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Bebop.Mirror) },
 		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Bebop.Mirror = !c.Bebop.Mirror },
 	},
-	visConfigFields[9],  // Sensitivity (shared FFT)
-	visConfigFields[10], // Gravity (shared FFT)
+	{
+		label: "Amplitude",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Bebop.Amplitude) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Bebop.Amplitude = round2(clampFloat(c.Bebop.Amplitude+float64(dir)*0.1, 0.4, 1.6))
+		},
+	},
+	{
+		label: "Speed",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Bebop.Speed) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Bebop.Speed = round2(clampFloat(c.Bebop.Speed+float64(dir)*0.2, 0.2, 3.0))
+		},
+	},
 }
 
 var hyperspaceDirections = []string{"forward", "reverse"}

@@ -699,8 +699,8 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 		mode VisMode
 		want string
 	}{
-		{VisArcEnCiel, "Wave Count"},
-		{VisBebop, "Bar Width"},
+		{VisArcEnCiel, "Bar Width"},
+		{VisBebop, "Wave Count"},
 		{VisCava, "Monstercat"},
 		{VisHyperspace, "Direction"},
 		{VisDriversHigh, "Skyline"},

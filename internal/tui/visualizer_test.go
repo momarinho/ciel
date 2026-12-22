@@ -159,33 +159,33 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 	th := ThemeByName("ciel-dark")
 	const w, h = 60, 8
 
-	// Arc-en-Ciel
+	// Arc-en-Ciel (half-block bars)
 	v := NewVisualizer(VisArcEnCiel)
-	for _, st := range []string{"line", "filled", "dotted"} {
-		for _, mirror := range []bool{false, true} {
-			cfg := config.DefaultVisualizer()
-			cfg.ArcEnCiel.Style = st
-			cfg.ArcEnCiel.Mirror = mirror
-			cfg.ArcEnCiel.WaveCount = 2
-			cfg.ArcEnCiel.Palette = "prism"
-			v.SetCavaConfig(cfg)
-			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
-				t.Fatalf("arc-en-ciel style=%s mirror=%v: got %d lines, want %d", st, mirror, len(lines), h)
-			}
+	for _, mirror := range []bool{false, true} {
+		cfg := config.DefaultVisualizer()
+		cfg.ArcEnCiel.BarWidth = 3
+		cfg.ArcEnCiel.BarSpacing = 1
+		cfg.ArcEnCiel.Mirror = mirror
+		cfg.ArcEnCiel.Palette = "prism"
+		v.SetCavaConfig(cfg)
+		if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
+			t.Fatalf("arc-en-ciel mirror=%v: got %d lines, want %d", mirror, len(lines), h)
 		}
 	}
 
-	// Bebop
+	// Bebop (Braille waves)
 	v = NewVisualizer(VisBebop)
-	for _, mirror := range []bool{false, true} {
-		cfg := config.DefaultVisualizer()
-		cfg.Bebop.BarWidth = 3
-		cfg.Bebop.BarSpacing = 1
-		cfg.Bebop.Mirror = mirror
-		cfg.Bebop.Palette = "amber"
-		v.SetCavaConfig(cfg)
-		if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
-			t.Fatalf("bebop mirror=%v: got %d lines, want %d", mirror, len(lines), h)
+	for _, st := range []string{"line", "filled", "dotted"} {
+		for _, mirror := range []bool{false, true} {
+			cfg := config.DefaultVisualizer()
+			cfg.Bebop.Style = st
+			cfg.Bebop.Mirror = mirror
+			cfg.Bebop.WaveCount = 2
+			cfg.Bebop.Palette = "amber"
+			v.SetCavaConfig(cfg)
+			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
+				t.Fatalf("bebop style=%s mirror=%v: got %d lines, want %d", st, mirror, len(lines), h)
+			}
 		}
 	}
 
@@ -215,6 +215,51 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 		if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
 			t.Fatalf("scope style=%s: got %d lines, want %d", st, len(lines), h)
 		}
+	}
+}
+
+func TestAudioReactivityIdleVsActive(t *testing.T) {
+	silent := audio.Frame{Bars: make([]float64, 24), Peaks: make([]float64, 24), Wave: make([]float64, 64)}
+	active := audio.Frame{
+		Bars:  make([]float64, 24),
+		Peaks: make([]float64, 24),
+		Wave:  make([]float64, 64),
+		Bass:  0.85,
+		Mid:   0.65,
+		High:  0.55,
+		RMS:   0.70,
+	}
+	for i := range active.Bars {
+		active.Bars[i] = 0.75
+		active.Peaks[i] = 0.9
+	}
+
+	vIdle := NewVisualizer(VisBebop)
+	vActive := NewVisualizer(VisBebop)
+	vIdle.Render(silent, 60, 8, ThemeByName("ciel-dark"))
+	vActive.Render(active, 60, 8, ThemeByName("ciel-dark"))
+	if vIdle.phase <= 0 || vActive.phase <= vIdle.phase*5 {
+		t.Fatalf("expected subtle idle drift and much faster active phase: idle=%v active=%v", vIdle.phase, vActive.phase)
+	}
+
+	// Arc-en-Ciel renders empty space in silence and visible bars with audio.
+	vBar := NewVisualizer(VisArcEnCiel)
+	idleBar := vBar.Render(silent, 40, 6, ThemeByName("ciel-dark"))
+	activeBar := vBar.Render(active, 40, 6, ThemeByName("ciel-dark"))
+	if strings.TrimSpace(idleBar) != "" || strings.TrimSpace(activeBar) == "" {
+		t.Fatalf("expected Arc-en-Ciel bars to stay blank in silence and light up on audio")
+	}
+
+	// Hyperspace moves significantly faster with bass/RMS than in silence.
+	hsIdle := NewVisualizer(VisHyperspace)
+	hsActive := NewVisualizer(VisHyperspace)
+	z0 := hsIdle.stars[0].z
+	hsIdle.Render(silent, 40, 6, ThemeByName("ciel-dark"))
+	hsActive.Render(active, 40, 6, ThemeByName("ciel-dark"))
+	dIdle := z0 - hsIdle.stars[0].z
+	dActive := z0 - hsActive.stars[0].z
+	if dIdle <= 0 || dActive <= dIdle*10 {
+		t.Fatalf("expected subtle Hyperspace drift vs strong beat acceleration: dIdle=%v dActive=%v", dIdle, dActive)
 	}
 }
 

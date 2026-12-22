@@ -125,7 +125,8 @@ func (v *Visualizer) Render(frame audio.Frame, width, height int, theme Theme) s
 	if width < 8 || height < 2 {
 		return ""
 	}
-	v.phase += 0.08 + frame.RMS*0.12
+	// Subtle drift in silence; accelerates directly with audio loudness.
+	v.phase += 0.008 + frame.RMS*0.22
 
 	switch v.Mode {
 	case VisBebop:
@@ -143,105 +144,9 @@ func (v *Visualizer) Render(frame audio.Frame, width, height int, theme Theme) s
 	}
 }
 
-// --- 1. Arc-en-Ciel (Customizable Prism Braille Waves) ---
+// --- 1. Arc-en-Ciel (Customizable Prism Half-Block Bars + Peak Caps) ---
 func (v *Visualizer) renderArcEnCiel(f audio.Frame, w, h int, t Theme) string {
 	cfg := v.Cava.ArcEnCiel
-	cfg.Normalize()
-
-	c := newBrailleCanvas(w, h)
-	pw, ph := c.pw, c.ph
-	midY := float64(ph) / 2.0
-
-	waves := []struct {
-		energy float64
-		freq   float64
-		speed  float64
-		layer  uint8
-	}{
-		{0.20 + f.Bass*0.75, 0.045, 1.0, 1},
-		{0.15 + f.Mid*0.65, 0.085, 1.45, 2},
-		{0.12 + f.High*0.55, 0.135, 2.0, 3},
-	}
-
-	limit := min(cfg.WaveCount, len(waves))
-	for _, wv := range waves[:limit] {
-		amp := (float64(ph) * 0.42) * wv.energy * cfg.Amplitude
-		prevY := -1
-		prevMY := -1
-		for x := 0; x < pw; x++ {
-			offset := math.Sin(float64(x)*wv.freq+v.phase*wv.speed*cfg.Speed) * amp
-			y := int(midY + offset)
-			my := int(midY - offset)
-
-			switch cfg.Style {
-			case "dotted":
-				if x%2 == 0 {
-					c.set(x, y, wv.layer)
-					if cfg.Mirror {
-						c.set(x, my, wv.layer)
-					}
-				}
-			case "filled":
-				lo, hi := int(midY), y
-				if hi < lo {
-					lo, hi = hi, lo
-				}
-				for yy := lo; yy <= hi; yy++ {
-					if yy%2 == 0 || yy == y {
-						c.set(x, yy, wv.layer)
-					}
-				}
-				if cfg.Mirror {
-					mlo, mhi := int(midY), my
-					if mhi < mlo {
-						mlo, mhi = mhi, mlo
-					}
-					for yy := mlo; yy <= mhi; yy++ {
-						if yy%2 == 0 || yy == my {
-							c.set(x, yy, wv.layer)
-						}
-					}
-				}
-			default: // "line"
-				if prevY >= 0 {
-					c.line(x-1, prevY, x, y, wv.layer)
-				} else {
-					c.set(x, y, wv.layer)
-				}
-				if cfg.Mirror {
-					if prevMY >= 0 {
-						c.line(x-1, prevMY, x, my, wv.layer)
-					} else {
-						c.set(x, my, wv.layer)
-					}
-				}
-			}
-			prevY = y
-			prevMY = my
-		}
-	}
-
-	return c.render(arcEnCielPalette(cfg.Palette, t))
-}
-
-func arcEnCielPalette(name string, t Theme) []lipgloss.Color {
-	switch name {
-	case "prism":
-		return []lipgloss.Color{t.Muted, "#38bdf8", "#a855f7", "#fb7185"}
-	case "ocean":
-		return []lipgloss.Color{t.Muted, "#0284c7", "#2dd4bf", "#bae6fd"}
-	case "sunset":
-		return []lipgloss.Color{t.Muted, "#f97316", "#ec4899", "#fde047"}
-	case "mono":
-		return []lipgloss.Color{"#52525b", "#a1a1aa", "#e4e4e7", "#ffffff"}
-	default:
-		return []lipgloss.Color{t.Muted, t.Low, t.Mid, t.High}
-	}
-}
-
-// --- 2. Bebop (Customizable Jazz-Noir Half-Block Bars + Peak Caps) ---
-func (v *Visualizer) renderBebop(f audio.Frame, w, h int, t Theme) string {
-	cfg := v.Cava.Bebop
 	cfg.Normalize()
 
 	bars := f.Bars
@@ -250,7 +155,7 @@ func (v *Visualizer) renderBebop(f audio.Frame, w, h int, t Theme) string {
 		return strings.Repeat(strings.Repeat(" ", w)+"\n", h-1) + strings.Repeat(" ", w)
 	}
 
-	pal := bebopPalette(cfg.Palette, t)
+	pal := arcEnCielPalette(cfg.Palette, t)
 	lowStyle := lipgloss.NewStyle().Foreground(pal[0])
 	midStyle := lipgloss.NewStyle().Foreground(pal[1])
 	highStyle := lipgloss.NewStyle().Foreground(pal[2])
@@ -318,7 +223,7 @@ func (v *Visualizer) renderBebop(f audio.Frame, w, h int, t Theme) string {
 			}
 
 			switch {
-			case cfg.PeakHold && !cfg.Mirror && pk >= rowBottom && pk < rowBottom+2 && val < rowBottom+1:
+			case cfg.PeakHold && !cfg.Mirror && pk > 0.05 && pk >= rowBottom && pk < rowBottom+2 && val < rowBottom+1:
 				out.WriteString(peakStyle.Render(peakStr))
 			case val >= rowBottom+2:
 				out.WriteString(style.Render(strings.Repeat("█", cfg.BarWidth)))
@@ -337,18 +242,124 @@ func (v *Visualizer) renderBebop(f audio.Frame, w, h int, t Theme) string {
 	return out.String()
 }
 
-func bebopPalette(name string, t Theme) [4]lipgloss.Color {
+func arcEnCielPalette(name string, t Theme) [4]lipgloss.Color {
 	switch name {
-	case "noir":
-		return [4]lipgloss.Color{"#56b6c2", "#e8a849", "#e05a47", "#f8e1a0"}
-	case "amber":
-		return [4]lipgloss.Color{"#78350f", "#d97706", "#fbbf24", "#fef3c7"}
+	case "prism":
+		return [4]lipgloss.Color{"#38bdf8", "#a855f7", "#fb7185", "#fde047"}
 	case "ocean":
-		return [4]lipgloss.Color{"#0369a1", "#06b6d4", "#67e8f9", "#f0f9ff"}
+		return [4]lipgloss.Color{"#0284c7", "#2dd4bf", "#bae6fd", "#f0f9ff"}
+	case "sunset":
+		return [4]lipgloss.Color{"#f97316", "#ec4899", "#fde047", "#fffbeb"}
 	case "mono":
 		return [4]lipgloss.Color{"#52525b", "#a1a1aa", "#e4e4e7", "#ffffff"}
 	default:
 		return [4]lipgloss.Color{t.Low, t.Mid, t.High, t.Peak}
+	}
+}
+
+// --- 2. Bebop (Customizable Audio-Reactive Jazz-Noir Braille Waves) ---
+func (v *Visualizer) renderBebop(f audio.Frame, w, h int, t Theme) string {
+	cfg := v.Cava.Bebop
+	cfg.Normalize()
+
+	c := newBrailleCanvas(w, h)
+	pw, ph := c.pw, c.ph
+	midY := float64(ph) / 2.0
+
+	waves := []struct {
+		energy float64
+		freq   float64
+		speed  float64
+		layer  uint8
+	}{
+		{0.03 + f.Bass*0.92, 0.045, 1.0, 1},
+		{0.02 + f.Mid*0.85, 0.085, 1.45, 2},
+		{0.015 + f.High*0.80, 0.135, 2.0, 3},
+	}
+
+	limit := min(cfg.WaveCount, len(waves))
+	for wi, wv := range waves[:limit] {
+		baseAmp := (float64(ph) * 0.42) * wv.energy * cfg.Amplitude
+		prevY := -1
+		prevMY := -1
+		for x := 0; x < pw; x++ {
+			// Blend live spectrum envelope so the wave follows the active track contour.
+			specMod := 1.0
+			if len(f.Bars) > 0 {
+				nx := float64(x) / float64(max(1, pw-1))
+				bIdx := int(nx * float64(len(f.Bars)-1))
+				if wi == 1 {
+					bIdx = len(f.Bars) - 1 - bIdx
+				}
+				specMod = 0.35 + f.Bars[bIdx]*1.15
+			}
+			offset := math.Sin(float64(x)*wv.freq+v.phase*wv.speed*cfg.Speed) * baseAmp * specMod
+			y := int(midY + offset)
+			my := int(midY - offset)
+
+			switch cfg.Style {
+			case "dotted":
+				if x%2 == 0 {
+					c.set(x, y, wv.layer)
+					if cfg.Mirror {
+						c.set(x, my, wv.layer)
+					}
+				}
+			case "filled":
+				lo, hi := int(midY), y
+				if hi < lo {
+					lo, hi = hi, lo
+				}
+				for yy := lo; yy <= hi; yy++ {
+					if yy%2 == 0 || yy == y {
+						c.set(x, yy, wv.layer)
+					}
+				}
+				if cfg.Mirror {
+					mlo, mhi := int(midY), my
+					if mhi < mlo {
+						mlo, mhi = mhi, mlo
+					}
+					for yy := mlo; yy <= mhi; yy++ {
+						if yy%2 == 0 || yy == my {
+							c.set(x, yy, wv.layer)
+						}
+					}
+				}
+			default: // "line"
+				if prevY >= 0 {
+					c.line(x-1, prevY, x, y, wv.layer)
+				} else {
+					c.set(x, y, wv.layer)
+				}
+				if cfg.Mirror {
+					if prevMY >= 0 {
+						c.line(x-1, prevMY, x, my, wv.layer)
+					} else {
+						c.set(x, my, wv.layer)
+					}
+				}
+			}
+			prevY = y
+			prevMY = my
+		}
+	}
+
+	return c.render(bebopPalette(cfg.Palette, t))
+}
+
+func bebopPalette(name string, t Theme) []lipgloss.Color {
+	switch name {
+	case "noir":
+		return []lipgloss.Color{t.Muted, "#56b6c2", "#e8a849", "#e05a47"}
+	case "amber":
+		return []lipgloss.Color{t.Muted, "#78350f", "#d97706", "#fbbf24"}
+	case "ocean":
+		return []lipgloss.Color{t.Muted, "#0369a1", "#06b6d4", "#67e8f9"}
+	case "mono":
+		return []lipgloss.Color{"#52525b", "#a1a1aa", "#e4e4e7", "#ffffff"}
+	default:
+		return []lipgloss.Color{t.Muted, t.Low, t.Mid, t.High}
 	}
 }
 
@@ -730,9 +741,9 @@ func (v *Visualizer) renderHyperspace(f audio.Frame, w, h int, t Theme) string {
 
 	c := newBrailleCanvas(w, h)
 	cx, cy := float64(c.pw)/2.0, float64(c.ph)/2.0
-	speed := (0.015 + f.Bass*0.085*cfg.BeatPulse) * cfg.Speed
-	if speed < 0.004 {
-		speed = 0.004
+	speed := (0.0018 + (f.Bass*0.075+f.RMS*0.035)*cfg.BeatPulse) * cfg.Speed
+	if speed < 0.001 {
+		speed = 0.001
 	}
 	count := min(cfg.Stars, len(v.stars))
 
@@ -817,9 +828,9 @@ func (v *Visualizer) renderDriversHigh(f audio.Frame, w, h int, t Theme) string 
 			sy := int(math.Abs(s.y) * float64(max(1, horizonY-2)))
 			sx := int((s.x*0.5 + 0.5) * float64(pw-1))
 			twinkle := math.Sin(v.phase*0.8 + float64(i)*1.7)
-			if twinkle > 0.35-f.High*0.5 {
+			if twinkle > 0.45-f.High*0.55-f.RMS*0.25 {
 				layer := uint8(1)
-				if twinkle > 0.8 {
+				if twinkle > 0.8-f.High*0.3 {
 					layer = 3
 				}
 				c.set(sx, sy, layer)
@@ -829,7 +840,7 @@ func (v *Visualizer) renderDriversHigh(f audio.Frame, w, h int, t Theme) string 
 
 	// 2. Pulsing sun behind the horizon.
 	if cfg.SunStyle != "off" {
-		sunR := float64(horizonY) * (0.55 + f.Bass*0.40*cfg.BeatPulse)
+		sunR := float64(horizonY) * (0.42 + (f.Bass*0.45+f.RMS*0.15)*cfg.BeatPulse)
 		if sunR > float64(horizonY)*1.15 {
 			sunR = float64(horizonY) * 1.15
 		}
@@ -889,7 +900,15 @@ func (v *Visualizer) renderDriversHigh(f audio.Frame, w, h int, t Theme) string 
 			if nx < 0.25 {
 				ridge *= nx / 0.25
 			}
-			peakH := ridge * float64(horizonY) * (0.62 + f.Bass*0.25*cfg.BeatPulse)
+			barVal := f.Bass
+			if len(f.Bars) > 0 {
+				idx := int(nx * float64(len(f.Bars)-1))
+				if idx >= len(f.Bars) {
+					idx = len(f.Bars) - 1
+				}
+				barVal = f.Bars[idx]
+			}
+			peakH := ridge * float64(horizonY) * (0.40 + barVal*0.60*cfg.BeatPulse)
 			y := horizonY - int(peakH)
 			if x > 0 {
 				c.line(x-1, prevY, x, y, 2)

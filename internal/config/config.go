@@ -158,20 +158,20 @@ type VisualizerConfig struct {
 }
 
 type ArcEnCielConfig struct {
+	BarWidth   int    `toml:"bar_width"`   // 1..4
+	BarSpacing int    `toml:"bar_spacing"` // 0..3
+	PeakHold   bool   `toml:"peak_hold"`
+	Mirror     bool   `toml:"mirror"`
+	Palette    string `toml:"palette"` // theme | prism | ocean | sunset | mono
+}
+
+type BebopConfig struct {
 	WaveCount int     `toml:"wave_count"` // 1..3
 	Style     string  `toml:"style"`      // line | filled | dotted
 	Amplitude float64 `toml:"amplitude"`  // 0.4..1.6
 	Speed     float64 `toml:"speed"`      // 0.2..3.0
 	Mirror    bool    `toml:"mirror"`
-	Palette   string  `toml:"palette"` // theme | prism | ocean | sunset | mono
-}
-
-type BebopConfig struct {
-	BarWidth   int    `toml:"bar_width"`   // 1..4
-	BarSpacing int    `toml:"bar_spacing"` // 0..3
-	PeakHold   bool   `toml:"peak_hold"`
-	Mirror     bool   `toml:"mirror"`
-	Palette    string `toml:"palette"` // theme | noir | amber | ocean | mono
+	Palette   string  `toml:"palette"` // theme | noir | amber | ocean | mono
 }
 
 type HyperspaceConfig struct {
@@ -272,30 +272,20 @@ type CloudLLMConfig struct {
 
 func DefaultArcEnCiel() ArcEnCielConfig {
 	return ArcEnCielConfig{
-		WaveCount: 3,
-		Style:     "line",
-		Amplitude: 1.0,
-		Speed:     1.0,
-		Mirror:    false,
-		Palette:   "theme",
+		BarWidth:   2,
+		BarSpacing: 1,
+		PeakHold:   true,
+		Mirror:     false,
+		Palette:    "theme",
 	}
 }
 
 func (a *ArcEnCielConfig) Normalize() {
-	if a.WaveCount < 1 || a.WaveCount > 3 {
-		a.WaveCount = 3
+	if a.BarWidth < 1 || a.BarWidth > 4 {
+		a.BarWidth = 2
 	}
-	switch strings.ToLower(strings.TrimSpace(a.Style)) {
-	case "line", "filled", "dotted":
-		a.Style = strings.ToLower(strings.TrimSpace(a.Style))
-	default:
-		a.Style = "line"
-	}
-	if a.Amplitude < 0.4 || a.Amplitude > 1.6 {
-		a.Amplitude = 1.0
-	}
-	if a.Speed < 0.2 || a.Speed > 3.0 {
-		a.Speed = 1.0
+	if a.BarSpacing < 0 || a.BarSpacing > 3 {
+		a.BarSpacing = 1
 	}
 	switch strings.ToLower(strings.TrimSpace(a.Palette)) {
 	case "theme", "prism", "ocean", "sunset", "mono":
@@ -307,20 +297,30 @@ func (a *ArcEnCielConfig) Normalize() {
 
 func DefaultBebop() BebopConfig {
 	return BebopConfig{
-		BarWidth:   2,
-		BarSpacing: 1,
-		PeakHold:   true,
-		Mirror:     false,
-		Palette:    "theme",
+		WaveCount: 3,
+		Style:     "line",
+		Amplitude: 1.0,
+		Speed:     1.0,
+		Mirror:    false,
+		Palette:   "theme",
 	}
 }
 
 func (b *BebopConfig) Normalize() {
-	if b.BarWidth < 1 || b.BarWidth > 4 {
-		b.BarWidth = 2
+	if b.WaveCount < 1 || b.WaveCount > 3 {
+		b.WaveCount = 3
 	}
-	if b.BarSpacing < 0 || b.BarSpacing > 3 {
-		b.BarSpacing = 1
+	switch strings.ToLower(strings.TrimSpace(b.Style)) {
+	case "line", "filled", "dotted":
+		b.Style = strings.ToLower(strings.TrimSpace(b.Style))
+	default:
+		b.Style = "line"
+	}
+	if b.Amplitude < 0.4 || b.Amplitude > 1.6 {
+		b.Amplitude = 1.0
+	}
+	if b.Speed < 0.2 || b.Speed > 3.0 {
+		b.Speed = 1.0
 	}
 	switch strings.ToLower(strings.TrimSpace(b.Palette)) {
 	case "theme", "noir", "amber", "ocean", "mono":
