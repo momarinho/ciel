@@ -1,5 +1,5 @@
 # Maintainer: Mateus <https://github.com/momarinho/ciel>
-pkgname=ciel-git
+pkgname=ciel-player-git
 pkgver=0.1.0.r14.g55437d8
 pkgrel=1
 pkgdesc="Local-first terminal audio player with 60 FPS visualizers, radio, 10-band EQ, and optional AI/RAG sidecar"
