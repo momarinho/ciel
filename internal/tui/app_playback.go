@@ -181,6 +181,19 @@ func (a *App) jumpToMediaAt(mediaID string, startSec int) tea.Cmd {
 	return nil
 }
 
+func (a *App) focusPlayingTrack() {
+	if a.queueFiltering || a.playingIdx < 0 || a.playingIdx >= len(a.items) {
+		return
+	}
+	vis := a.visibleItemIndices()
+	for vPos, idx := range vis {
+		if idx == a.playingIdx {
+			a.cursor = vPos
+			return
+		}
+	}
+}
+
 func (a *App) playNextTrack() tea.Cmd {
 	if len(a.items) == 0 {
 		return nil
@@ -191,13 +204,17 @@ func (a *App) playNextTrack() tea.Cmd {
 		a.playNextIDs = a.playNextIDs[1:]
 		for i, it := range a.items {
 			if it.ID == nextID {
-				return a.startTrackAt(i)
+				cmd := a.startTrackAt(i)
+				a.focusPlayingTrack()
+				return cmd
 			}
 		}
 	}
 
 	if a.repeat == "one" && a.playingIdx >= 0 {
-		return a.startTrackAt(a.playingIdx)
+		cmd := a.startTrackAt(a.playingIdx)
+		a.focusPlayingTrack()
+		return cmd
 	}
 
 	next := a.playingIdx + 1
@@ -212,7 +229,9 @@ func (a *App) playNextTrack() tea.Cmd {
 			return nil
 		}
 	}
-	return a.startTrackAt(next)
+	cmd := a.startTrackAt(next)
+	a.focusPlayingTrack()
+	return cmd
 }
 
 func (a *App) playPrevTrack() tea.Cmd {
@@ -223,7 +242,9 @@ func (a *App) playPrevTrack() tea.Cmd {
 	if prev < 0 {
 		prev = len(a.items) - 1
 	}
-	return a.startTrackAt(prev)
+	cmd := a.startTrackAt(prev)
+	a.focusPlayingTrack()
+	return cmd
 }
 
 func (a *App) togglePlayPause() {

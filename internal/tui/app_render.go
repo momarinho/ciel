@@ -333,14 +333,18 @@ func (a *App) renderQueue(w, h int) string {
 
 	// Top line: active playlist / source tabs bar.
 	var tabLine string
+	nowTag := ""
+	if a.playingIdx >= 0 && a.playingIdx < len(a.items) {
+		nowTag = fmt.Sprintf(" · ▶ #%d", a.playingIdx+1)
+	}
 	if a.customPlaylistName != "" {
 		shf := "[SHF:OFF]"
 		if a.shuffle {
 			shf = "[SHF:ON]"
 		}
 		rpt := "[RPT:" + strings.ToUpper(a.repeat) + "]"
-		left := accent.Render("▸ "+truncate(a.customPlaylistName, max(8, w-42))) + "  " + muted.Render(shf+" "+rpt)
-		right := muted.Render(fmt.Sprintf("%d/%d · Esc radio · Tab lib", min(a.cursor+1, len(visIdx)), len(visIdx)))
+		left := accent.Render("▸ "+truncate(a.customPlaylistName, max(8, w-48))) + "  " + muted.Render(shf+" "+rpt)
+		right := muted.Render(fmt.Sprintf("%d/%d%s · Esc radio · Tab lib", min(a.cursor+1, len(visIdx)), len(visIdx), nowTag))
 		tabLine = joinLR(left, right, w)
 	} else {
 		var parts []string
@@ -353,7 +357,7 @@ func (a *App) renderQueue(w, h int) string {
 			}
 		}
 		left := strings.Join(parts, "  ")
-		right := muted.Render(fmt.Sprintf("%d/%d", min(a.cursor+1, len(visIdx)), len(visIdx)))
+		right := muted.Render(fmt.Sprintf("%d/%d%s", min(a.cursor+1, len(visIdx)), len(visIdx), nowTag))
 		if len(visIdx) == 0 {
 			right = muted.Render("0 items")
 		}
@@ -456,10 +460,12 @@ func (a *App) renderQueue(w, h int) string {
 		}
 		left := fmt.Sprintf("%s"+numFmt+". %s%s", prefix, idx+1, favMark, truncate(title, avail))
 
-		if vPos == a.cursor {
+		if vPos == a.cursor && idx == a.playingIdx {
+			lines = append(lines, joinLR(accent.Bold(true).Render(left), muted.Render(rightMeta), w))
+		} else if vPos == a.cursor {
 			lines = append(lines, joinLR(accent.Render(left), muted.Render(rightMeta), w))
 		} else if idx == a.playingIdx {
-			lines = append(lines, joinLR(fg.Bold(true).Render(left), muted.Render(rightMeta), w))
+			lines = append(lines, joinLR(accent.Render("▶ ")+fg.Bold(true).Render(strings.TrimPrefix(left, "▶ ")), muted.Render(rightMeta), w))
 		} else {
 			lines = append(lines, joinLR(fg.Render(left), muted.Render(rightMeta), w))
 		}

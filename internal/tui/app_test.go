@@ -952,6 +952,40 @@ func TestAutoMonitorStartsOnInitAndResumesAfterQueueEnd(t *testing.T) {
 	}
 }
 
+func TestPlayingTrackFollowAndIndicator(t *testing.T) {
+	mp := newMockPlayer()
+	app := NewApp(Options{Config: config.Default(), Player: mp})
+	app.width = 100
+	app.height = 24
+	items := make([]db.MediaItem, 20)
+	for i := range items {
+		id := fmt.Sprintf("trk-%02d", i+1)
+		items[i] = db.MediaItem{ID: id, SourceType: "local", SourceURI: "/tmp/" + id, MediaKind: "music", Title: id}
+	}
+	app.Update(libraryLoadedMsg{items: items})
+	app.startTrackAt(0)
+
+	// Browse freely down to item 15 while track 1 plays; header still shows ▶ #1.
+	app.cursor = 14
+	if out := app.View(); !strings.Contains(out, "▶ #1") {
+		t.Fatalf("expected playing track indicator in queue header, got:\n%s", out)
+	}
+
+	// Advancing to next track moves cursor to track 2 (following playback automatically).
+	app.playNextTrack()
+	if app.playingIdx != 1 || app.cursor != 1 {
+		t.Fatalf("expected cursor to follow next playing track (1), got playingIdx=%d cursor=%d", app.playingIdx, app.cursor)
+	}
+
+	// When actively typing a queue filter, advancing does not hijack filter cursor.
+	app.queueFiltering = true
+	app.cursor = 0
+	app.playNextTrack()
+	if app.playingIdx != 2 || app.cursor != 0 {
+		t.Fatalf("expected filter typing to keep cursor at 0, got playingIdx=%d cursor=%d", app.playingIdx, app.cursor)
+	}
+}
+
 func TestHeaderMonitorNoticeAndVisibleShuffleRestore(t *testing.T) {
 	mp := newMockPlayer()
 	mp.status.State = audio.StateMonitor
