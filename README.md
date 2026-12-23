@@ -1,31 +1,42 @@
 # Ciel
 
-A local-first terminal audio player and Applied AI knowledge workstation unifying local music, YouTube playlists/tech talks, RSS podcasts, online radio, and self-hosted media servers in a single 60 FPS TUI — inspired by [cliamp](https://github.com/bjarneo/cliamp).
+A local-first terminal audio player and Applied AI knowledge workstation unifying local music, YouTube playlists/tech talks, RSS podcasts, online radio, and Navidrome/Subsonic servers in a single 60 FPS TUI — inspired by [cliamp](https://github.com/bjarneo/cliamp).
+
+![Ciel terminal audio player demo](docs/demo.gif)
+
+<sub>Recorded with <a href="docs/demo.tape">vhs</a> using synthetic audio &amp; an isolated config. Static preview: <a href="docs/screenshot.png">screenshot.png</a>.</sub>
+
+## Engineering Highlights
+
+- **Zero-CGo Audio Pipeline (`internal/audio/`):** Thread-safe ring buffer, 60 FPS stereo radix-2 FFT, 10-band biquad EQ, ReplayGain (`track`/`album` with RMS AGC fallback), gapless pre-buffering, and equal-power crossfade.
+- **Modular TUI (`internal/tui/`):** Built with Bubble Tea & Lipgloss; split into cohesive files (`app.go`, `app_playback.go`, `app_keys.go`, `app_library.go`, `app_render.go`, `app_visconfig.go`, `app_sidecar.go`, `app_ipc.go`, `settings.go`), each under 650 lines.
+- **Graceful Offline Degradation:** Full playback, visualizers, radio, EQ, playlists, MPRIS, and IPC keep running at 60 FPS even when the Python AI sidecar or Ollama is offline.
+- **Credential Hygiene:** Subsonic tokens are resolved only at playback time; SQLite and exported `.m3u` files persist canonical `subsonic://` URIs or redacted URLs only.
+- **Quality & Release:** Go race detector, `go vet`, `gofmt`, `pytest` + `ruff`, comment-preserving TOML writer, and cross-compiled `linux/amd64` + `linux/arm64` releases.
 
 ## Architecture
 
-```text
-+-------------------------------------------------------------------+
-|  Go TUI & Audio Engine (Zero-CGo)                                 |
-|  bubbletea · lipgloss · oto/v3 · modernc.org/sqlite · godbus/dbus |
-|  - 60 FPS radix-2 FFT + 6 Unicode Braille/half-block visualizers  |
-|  - ffmpeg PCM decoder (local/RSS) & yt-dlp -o - | ffmpeg (YouTube)|
-|  - parec @DEFAULT_MONITOR@ cava-style system audio monitor        |
-|  - Local, YouTube, RSS, radio, Subsonic, MPRIS                    |
-+---------------------------------+---------------------------------+
-                                  | HTTP + SSE (127.0.0.1:8421)
-                                  v
-+-------------------------------------------------------------------+
-|  Python AI Sidecar (FastAPI + uv)                                 |
-|  - Background Ingestion: LRCLIB synced .lrc, yt-dlp VTT,          |
-|    faster-whisper (CPU int8) fallback -> timestamped chunks       |
-|  - Hybrid RAG: SQLite FTS5 (BM25) + sqlite-vec -> RRF (k=60)      |
-|  - Agentic Copilot: Pydantic tools -> Local LLM -> 1-shot Repair  |
-|    -> Cloud Escalation -> Deterministic DB Guardrails & Telemetry |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-                    SQLite WAL (~/.local/share/ciel/library.db)
+```mermaid
+flowchart TB
+  subgraph Go["Go Core (Zero-CGo)"]
+    TUI["Bubble Tea TUI (60 FPS)<br/>6 audio-reactive visualizers"]
+    Audio["Audio Pipeline<br/>ffmpeg / yt-dlp / parec → FFT → EQ → Normalize → oto/v3"]
+    Providers["Providers & Control<br/>Local · YouTube · RSS · Radio · Subsonic · MPRIS · IPC · Plugins"]
+    TUI <--> Audio
+    TUI <--> Providers
+  end
+
+  subgraph Py["Optional Python AI Sidecar (FastAPI + uv)"]
+    Ingest["Ingestion Worker<br/>LRCLIB · VTT · faster-whisper (int8)"]
+    RAG["Hybrid RAG<br/>FTS5 (BM25) + sqlite-vec → RRF (k=60)"]
+    Copilot["Agentic Copilot<br/>Pydantic tools · 1-shot repair · Guardrails"]
+  end
+
+  DB[("SQLite WAL<br/>~/.local/share/ciel/library.db")]
+
+  Go -- "HTTP + SSE (127.0.0.1:8421)" --> Py
+  Go <--> DB
+  Py <--> DB
 ```
 
 ## Key Features
@@ -37,7 +48,7 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 - **Built-in + External Themes (`t`, `T`):** 23 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
 - **Auto System-Audio Monitor (`auto_monitor = true`):** Opens right into live PC audio (`● PC AUDIO`) so the visualizer reacts to system output when idle or paused, switching seamlessly to track audio on play.
 - **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
-- **Source Tabs & Playlists (`Tab`, `p`, `f`):** Dedicated `All`, `Local`, `YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`, and `Music` tabs (configurable via `default_tab`).
+- **Source Tabs & Playlists (`Tab`, `p`, `f`):** `All`, `Local`, and `Music` always visible, while optional tabs (`YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`) appear automatically once populated (configurable via `default_tab`).
 - **Compact & Cockpit Layouts (`o`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
 - **Hybrid RAG Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
 - **Live Synced Lyrics & Transcripts (`l`):** Auto-follows playback position across timestamped chunks.
@@ -78,14 +89,14 @@ Second-screen system audio visualizer (`cava` mode):
 ./bin/ciel --monitor --fullscreen --vis hyperspace
 ```
 
-### Arch Linux Package (`makepkg`)
+### Arch Linux Package (`ciel-player-git`)
 
 ```bash
 cd packaging
 makepkg -si
 ```
 
-Installs `/usr/bin/ciel`, the sidecar sources under `/usr/share/ciel/sidecar`, `ciel.desktop`, and the scalable pixel-art icon (`ciel.svg`), and declares `python`/`uv` as runtime dependencies for the sidecar. The first sidecar start provisions its isolated environment under the user cache and needs network access once to fetch Python packages. Run `makepkg -si` again inside `packaging/` to update.
+Builds `ciel-player-git` (named to avoid colliding with the unrelated `ciel-rs` AUR package) with `provides=('ciel')` and `conflicts=('ciel')`. Installs `/usr/bin/ciel`, the sidecar sources under `/usr/share/ciel/sidecar`, `ciel.desktop`, and the scalable pixel-art icon (`ciel.svg`), declaring `python`/`uv` as runtime dependencies. The first sidecar start provisions its isolated environment under the user cache and needs network access once to fetch Python packages. Run `makepkg -si` again inside `packaging/` to update.
 
 ### Release Builds
 
