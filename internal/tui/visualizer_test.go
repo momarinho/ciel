@@ -161,13 +161,14 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 
 	// Arc-en-Ciel (flagship customizable prism bars)
 	v := NewVisualizer(VisArcEnCiel)
-	for _, style := range []string{"half", "cava", "led", "dot"} {
+	for _, style := range []string{"shade", "cava", "led", "dot"} {
 		for _, orient := range []string{"bottom", "top", "center", "stereo-mirror"} {
 			cfg := config.DefaultVisualizer()
 			cfg.ArcEnCiel.BarWidth = 2
 			cfg.ArcEnCiel.BarSpacing = 1
 			cfg.ArcEnCiel.BarStyle = style
 			cfg.ArcEnCiel.Orientation = orient
+			cfg.ArcEnCiel.Mirror = true // legacy mirror=true must not hijack explicit orientation="bottom"
 			cfg.ArcEnCiel.Reverse = (style == "led")
 			cfg.ArcEnCiel.SmoothGradient = (orient != "top")
 			cfg.ArcEnCiel.PeakChar = "━"

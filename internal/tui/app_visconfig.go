@@ -178,7 +178,7 @@ var driversHighConfigFields = []visConfigField{
 	},
 }
 
-var arcEnCielBarStyles = []string{"half", "cava", "led", "dot"}
+var arcEnCielBarStyles = []string{"shade", "cava", "led", "dot"}
 var arcEnCielPeakChars = []string{"▔", "━", "─", "▀", "▪"}
 var arcEnCielPalettes = []string{"theme", "prism", "ocean", "sunset", "mono"}
 
@@ -196,6 +196,7 @@ var arcEnCielConfigFields = []visConfigField{
 		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.Orientation },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
 			c.ArcEnCiel.Orientation = cycleString(visOrientations, c.ArcEnCiel.Orientation, dir)
+			c.ArcEnCiel.Mirror = c.ArcEnCiel.Orientation == "center"
 		},
 	},
 	{

@@ -46,9 +46,6 @@ func (v *Visualizer) renderArcEnCiel(f audio.Frame, w, h int, t Theme) string {
 	emptyStr := strings.Repeat(" ", cfg.BarWidth)
 
 	orient := cfg.Orientation
-	if cfg.Mirror && orient == "bottom" {
-		orient = "center"
-	}
 
 	bars, peaks := selectSpectrumBars(f, numBars, orient, cfg.Reverse)
 	if len(bars) == 0 {
@@ -150,11 +147,13 @@ func (v *Visualizer) renderArcEnCiel(f audio.Frame, w, h int, t Theme) string {
 			if cellFrac > 1 {
 				cellFrac = 1
 			}
-			barStyle := cfg.BarStyle
-			if barStyle == "half" {
-				barStyle = "block"
+			if cfg.BarStyle == "shade" {
+				// Fade each bar continuously from solid baseline (█) through halftone (▓▒) to airy crest (░).
+				tipDist := valRows - rowLevel
+				out.WriteString(renderShadeCell(tipDist/max(1.0, halfH*0.85), cfg.BarWidth, style))
+				continue
 			}
-			out.WriteString(renderCavaCell(cellFrac, cfg.BarWidth, barStyle, inverted, style))
+			out.WriteString(renderCavaCell(cellFrac, cfg.BarWidth, cfg.BarStyle, inverted, style))
 		}
 		out.WriteString(rightPad)
 	}
@@ -288,6 +287,22 @@ func (v *Visualizer) renderCava(f audio.Frame, w, h int, t Theme) string {
 		out.WriteString(rightPadStr)
 	}
 	return out.String()
+}
+
+func renderShadeCell(density float64, barWidth int, style lipgloss.Style) string {
+	d := clampUnit(density)
+	var ch string
+	switch {
+	case d < 0.22:
+		ch = "░"
+	case d < 0.45:
+		ch = "▒"
+	case d < 0.72:
+		ch = "▓"
+	default:
+		ch = "█"
+	}
+	return style.Render(strings.Repeat(ch, barWidth))
 }
 
 func renderCavaCell(frac float64, barWidth int, barStyle string, inverted bool, style lipgloss.Style) string {

@@ -142,7 +142,7 @@ type VisualizerConfig struct {
 type ArcEnCielConfig struct {
 	BarWidth       int    `toml:"bar_width"`       // 1..4
 	BarSpacing     int    `toml:"bar_spacing"`     // 0..3
-	BarStyle       string `toml:"bar_style"`       // half | cava | led | dot
+	BarStyle       string `toml:"bar_style"`       // shade | cava | led | dot
 	Orientation    string `toml:"orientation"`     // bottom | top | center | stereo-mirror
 	Reverse        bool   `toml:"reverse"`         // invert bass/treble direction
 	SmoothGradient bool   `toml:"smooth_gradient"` // smooth RGB gradient across height
@@ -269,7 +269,7 @@ func DefaultArcEnCiel() ArcEnCielConfig {
 	return ArcEnCielConfig{
 		BarWidth:       2,
 		BarSpacing:     1,
-		BarStyle:       "half",
+		BarStyle:       "cava",
 		Orientation:    "bottom",
 		Reverse:        false,
 		SmoothGradient: true,
@@ -288,10 +288,12 @@ func (a *ArcEnCielConfig) Normalize() {
 		a.BarSpacing = 1
 	}
 	switch strings.ToLower(strings.TrimSpace(a.BarStyle)) {
-	case "half", "cava", "led", "dot":
+	case "shade", "cava", "led", "dot":
 		a.BarStyle = strings.ToLower(strings.TrimSpace(a.BarStyle))
+	case "half":
+		a.BarStyle = "shade"
 	default:
-		a.BarStyle = "half"
+		a.BarStyle = "cava"
 	}
 	switch strings.ToLower(strings.TrimSpace(a.Orientation)) {
 	case "bottom", "top", "center", "stereo-mirror":
