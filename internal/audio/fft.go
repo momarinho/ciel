@@ -15,7 +15,9 @@ type Frame struct {
 	BarsR  []float64 // Normalized [0, 1] right-channel spectrum bars
 	PeaksL []float64 // Gravity-decaying left-channel peak caps [0, 1]
 	PeaksR []float64 // Gravity-decaying right-channel peak caps [0, 1]
-	Wave   []float64 // Time-domain waveform [-1, 1] for oscilloscope mode
+	Wave   []float64 // Time-domain mono waveform [-1, 1] for oscilloscope mode
+	WaveL  []float64 // Time-domain left-channel waveform [-1, 1]
+	WaveR  []float64 // Time-domain right-channel waveform [-1, 1]
 	Bass   float64   // 40-250 Hz energy [0, 1]
 	Mid    float64   // 250-2500 Hz energy [0, 1]
 	High   float64   // 2500-16000 Hz energy [0, 1]
@@ -149,12 +151,14 @@ func (a *Analyzer) AnalyzeStereo(left, right []float64, numBars int) Frame {
 		peaks[i] = (peaksL[i] + peaksR[i]) * 0.5
 	}
 
-	// Copy mono waveform slice for Podcast Scope.
+	// Copy mono and stereo waveform slices for oscilloscope modes.
 	waveLen := min(256, min(len(left), len(right)))
 	if waveLen == 0 {
 		waveLen = min(256, max(len(left), len(right)))
 	}
 	wave := make([]float64, waveLen)
+	waveL := make([]float64, waveLen)
+	waveR := make([]float64, waveLen)
 	if waveLen > 0 {
 		srcLen := max(len(left), len(right))
 		step := float64(srcLen) / float64(waveLen)
@@ -167,6 +171,8 @@ func (a *Analyzer) AnalyzeStereo(left, right []float64, numBars int) Frame {
 			if idx < len(right) {
 				r = right[idx]
 			}
+			waveL[i] = l
+			waveR[i] = r
 			wave[i] = (l + r) * 0.5
 		}
 	}
@@ -183,6 +189,8 @@ func (a *Analyzer) AnalyzeStereo(left, right []float64, numBars int) Frame {
 		PeaksL: peaksL,
 		PeaksR: peaksR,
 		Wave:   wave,
+		WaveL:  waveL,
+		WaveR:  waveR,
 		Bass:   clamp01(bass),
 		Mid:    clamp01(mid),
 		High:   clamp01(high),

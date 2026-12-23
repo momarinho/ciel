@@ -699,12 +699,12 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 		mode VisMode
 		want string
 	}{
-		{VisArcEnCiel, "Bar Width"},
-		{VisBebop, "Wave Count"},
+		{VisArcEnCiel, "Smooth Gradient"},
+		{VisBebop, "Source"},
 		{VisCava, "Monstercat"},
-		{VisHyperspace, "Direction"},
+		{VisHyperspace, "Core Glow"},
 		{VisDriversHigh, "Skyline"},
-		{VisPodcastScope, "Thickness"},
+		{VisPodcastScope, "Stereo"},
 	}
 	for _, tc := range cases {
 		app.vis.Mode = tc.mode

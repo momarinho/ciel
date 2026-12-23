@@ -140,18 +140,26 @@ type VisualizerConfig struct {
 }
 
 type ArcEnCielConfig struct {
-	BarWidth   int    `toml:"bar_width"`   // 1..4
-	BarSpacing int    `toml:"bar_spacing"` // 0..3
-	PeakHold   bool   `toml:"peak_hold"`
-	Mirror     bool   `toml:"mirror"`
-	Palette    string `toml:"palette"` // theme | prism | ocean | sunset | mono
+	BarWidth       int    `toml:"bar_width"`       // 1..4
+	BarSpacing     int    `toml:"bar_spacing"`     // 0..3
+	BarStyle       string `toml:"bar_style"`       // half | cava | led | dot
+	Orientation    string `toml:"orientation"`     // bottom | top | center | stereo-mirror
+	Reverse        bool   `toml:"reverse"`         // invert bass/treble direction
+	SmoothGradient bool   `toml:"smooth_gradient"` // smooth RGB gradient across height
+	PeakHold       bool   `toml:"peak_hold"`
+	PeakChar       string `toml:"peak_char"` // peak cap glyph
+	Mirror         bool   `toml:"mirror"`
+	Palette        string `toml:"palette"` // theme | prism | ocean | sunset | mono
 }
 
 type BebopConfig struct {
 	WaveCount int     `toml:"wave_count"` // 1..3
 	Style     string  `toml:"style"`      // line | filled | dotted
+	Source    string  `toml:"source"`     // spectrum | wave | blend
 	Amplitude float64 `toml:"amplitude"`  // 0.4..1.6
 	Speed     float64 `toml:"speed"`      // 0.2..3.0
+	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
+	Thickness bool    `toml:"thickness"`
 	Mirror    bool    `toml:"mirror"`
 	Palette   string  `toml:"palette"` // theme | noir | amber | ocean | mono
 }
@@ -161,14 +169,19 @@ type HyperspaceConfig struct {
 	Trail     float64 `toml:"trail"`      // 0.5..3.0
 	Speed     float64 `toml:"speed"`      // 0.2..3.0
 	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
-	Direction string  `toml:"direction"`  // forward | reverse
-	Palette   string  `toml:"palette"`    // theme | cyan | amber | crimson | mono
+	Spin      float64 `toml:"spin"`       // 0.0..2.0
+	CoreGlow  bool    `toml:"core_glow"`
+	Direction string  `toml:"direction"` // forward | reverse
+	Palette   string  `toml:"palette"`   // theme | cyan | amber | crimson | mono
 }
 
 type ScopeConfig struct {
 	Style     string  `toml:"style"` // line | mirror | bars | dots
 	Gain      float64 `toml:"gain"`  // 0.4..2.5
 	Baseline  bool    `toml:"baseline"`
+	Grid      bool    `toml:"grid"`
+	Smooth    bool    `toml:"smooth"`
+	Stereo    bool    `toml:"stereo"`
 	Thickness bool    `toml:"thickness"`
 	Palette   string  `toml:"palette"` // theme | phosphor | amber | cyan | mono
 }
@@ -254,11 +267,16 @@ type CloudLLMConfig struct {
 
 func DefaultArcEnCiel() ArcEnCielConfig {
 	return ArcEnCielConfig{
-		BarWidth:   2,
-		BarSpacing: 1,
-		PeakHold:   true,
-		Mirror:     false,
-		Palette:    "theme",
+		BarWidth:       2,
+		BarSpacing:     1,
+		BarStyle:       "half",
+		Orientation:    "bottom",
+		Reverse:        false,
+		SmoothGradient: true,
+		PeakHold:       true,
+		PeakChar:       "▔",
+		Mirror:         false,
+		Palette:        "theme",
 	}
 }
 
@@ -268,6 +286,21 @@ func (a *ArcEnCielConfig) Normalize() {
 	}
 	if a.BarSpacing < 0 || a.BarSpacing > 3 {
 		a.BarSpacing = 1
+	}
+	switch strings.ToLower(strings.TrimSpace(a.BarStyle)) {
+	case "half", "cava", "led", "dot":
+		a.BarStyle = strings.ToLower(strings.TrimSpace(a.BarStyle))
+	default:
+		a.BarStyle = "half"
+	}
+	switch strings.ToLower(strings.TrimSpace(a.Orientation)) {
+	case "bottom", "top", "center", "stereo-mirror":
+		a.Orientation = strings.ToLower(strings.TrimSpace(a.Orientation))
+	default:
+		a.Orientation = "bottom"
+	}
+	if strings.TrimSpace(a.PeakChar) == "" {
+		a.PeakChar = "▔"
 	}
 	switch strings.ToLower(strings.TrimSpace(a.Palette)) {
 	case "theme", "prism", "ocean", "sunset", "mono":
@@ -281,8 +314,11 @@ func DefaultBebop() BebopConfig {
 	return BebopConfig{
 		WaveCount: 3,
 		Style:     "line",
+		Source:    "spectrum",
 		Amplitude: 1.0,
 		Speed:     1.0,
+		BeatPulse: 1.0,
+		Thickness: false,
 		Mirror:    false,
 		Palette:   "theme",
 	}
@@ -298,11 +334,23 @@ func (b *BebopConfig) Normalize() {
 	default:
 		b.Style = "line"
 	}
+	switch strings.ToLower(strings.TrimSpace(b.Source)) {
+	case "spectrum", "wave", "blend":
+		b.Source = strings.ToLower(strings.TrimSpace(b.Source))
+	default:
+		b.Source = "spectrum"
+	}
 	if b.Amplitude < 0.4 || b.Amplitude > 1.6 {
 		b.Amplitude = 1.0
 	}
 	if b.Speed < 0.2 || b.Speed > 3.0 {
 		b.Speed = 1.0
+	}
+	if b.BeatPulse < 0 {
+		b.BeatPulse = 0
+	}
+	if b.BeatPulse > 2.0 {
+		b.BeatPulse = 2.0
 	}
 	switch strings.ToLower(strings.TrimSpace(b.Palette)) {
 	case "theme", "noir", "amber", "ocean", "mono":
@@ -318,6 +366,8 @@ func DefaultHyperspace() HyperspaceConfig {
 		Trail:     1.0,
 		Speed:     1.0,
 		BeatPulse: 1.0,
+		Spin:      0.0,
+		CoreGlow:  false,
 		Direction: "forward",
 		Palette:   "theme",
 	}
@@ -335,6 +385,12 @@ func (h *HyperspaceConfig) Normalize() {
 	}
 	if h.BeatPulse < 0 || h.BeatPulse > 2.0 {
 		h.BeatPulse = 1.0
+	}
+	if h.Spin < 0 {
+		h.Spin = 0
+	}
+	if h.Spin > 2.0 {
+		h.Spin = 2.0
 	}
 	switch strings.ToLower(strings.TrimSpace(h.Direction)) {
 	case "forward", "reverse":
@@ -355,6 +411,9 @@ func DefaultScope() ScopeConfig {
 		Style:     "line",
 		Gain:      1.0,
 		Baseline:  true,
+		Grid:      false,
+		Smooth:    false,
+		Stereo:    false,
 		Thickness: false,
 		Palette:   "theme",
 	}

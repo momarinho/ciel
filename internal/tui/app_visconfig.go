@@ -178,10 +178,26 @@ var driversHighConfigFields = []visConfigField{
 	},
 }
 
+var arcEnCielBarStyles = []string{"half", "cava", "led", "dot"}
+var arcEnCielPeakChars = []string{"▔", "━", "─", "▀", "▪"}
 var arcEnCielPalettes = []string{"theme", "prism", "ocean", "sunset", "mono"}
 
 var arcEnCielConfigFields = []visConfigField{
 	visConfigFields[0], // Mode
+	{
+		label: "Bar Style",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.BarStyle },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.BarStyle = cycleString(arcEnCielBarStyles, c.ArcEnCiel.BarStyle, dir)
+		},
+	},
+	{
+		label: "Orientation",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.Orientation },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.Orientation = cycleString(visOrientations, c.ArcEnCiel.Orientation, dir)
+		},
+	},
 	{
 		label: "Bar Width",
 		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.ArcEnCiel.BarWidth) },
@@ -204,24 +220,48 @@ var arcEnCielConfigFields = []visConfigField{
 		},
 	},
 	{
+		label: "Smooth Gradient",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.SmoothGradient) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, _ int) {
+			c.ArcEnCiel.SmoothGradient = !c.ArcEnCiel.SmoothGradient
+		},
+	},
+	{
+		label: "Reverse",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.Reverse) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.Reverse = !c.ArcEnCiel.Reverse },
+	},
+	{
 		label: "Peak Hold",
 		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.PeakHold) },
 		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.PeakHold = !c.ArcEnCiel.PeakHold },
 	},
 	{
-		label: "Mirror",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.Mirror) },
-		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.Mirror = !c.ArcEnCiel.Mirror },
+		label: "Peak Char",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.PeakChar },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.PeakChar = cycleString(arcEnCielPeakChars, c.ArcEnCiel.PeakChar, dir)
+		},
 	},
+	visConfigFields[8],  // Monstercat (shared FFT)
 	visConfigFields[9],  // Sensitivity (shared FFT)
 	visConfigFields[10], // Gravity (shared FFT)
+	visConfigFields[11], // Noise Reduction (shared FFT)
 }
 
 var bebopStyles = []string{"line", "filled", "dotted"}
+var bebopSources = []string{"spectrum", "wave", "blend"}
 var bebopPalettes = []string{"theme", "noir", "amber", "ocean", "mono"}
 
 var bebopConfigFields = []visConfigField{
 	visConfigFields[0], // Mode
+	{
+		label: "Source",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Bebop.Source },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Bebop.Source = cycleString(bebopSources, c.Bebop.Source, dir)
+		},
+	},
 	{
 		label: "Wave Count",
 		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.Bebop.WaveCount) },
@@ -244,6 +284,11 @@ var bebopConfigFields = []visConfigField{
 		},
 	},
 	{
+		label: "Thickness",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Bebop.Thickness) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Bebop.Thickness = !c.Bebop.Thickness },
+	},
+	{
 		label: "Mirror",
 		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Bebop.Mirror) },
 		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Bebop.Mirror = !c.Bebop.Mirror },
@@ -262,6 +307,15 @@ var bebopConfigFields = []visConfigField{
 			c.Bebop.Speed = round2(clampFloat(c.Bebop.Speed+float64(dir)*0.2, 0.2, 3.0))
 		},
 	},
+	{
+		label: "Beat Pulse",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Bebop.BeatPulse) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Bebop.BeatPulse = round2(clampFloat(c.Bebop.BeatPulse+float64(dir)*0.2, 0.0, 2.0))
+		},
+	},
+	visConfigFields[9],  // Sensitivity (shared FFT)
+	visConfigFields[11], // Noise Reduction (shared FFT)
 }
 
 var hyperspaceDirections = []string{"forward", "reverse"}
@@ -298,6 +352,18 @@ var hyperspaceConfigFields = []visConfigField{
 		},
 	},
 	{
+		label: "Spin",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Hyperspace.Spin) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Hyperspace.Spin = round2(clampFloat(c.Hyperspace.Spin+float64(dir)*0.2, 0.0, 2.0))
+		},
+	},
+	{
+		label: "Core Glow",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Hyperspace.CoreGlow) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Hyperspace.CoreGlow = !c.Hyperspace.CoreGlow },
+	},
+	{
 		label: "Speed",
 		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Hyperspace.Speed) },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
@@ -311,6 +377,8 @@ var hyperspaceConfigFields = []visConfigField{
 			c.Hyperspace.BeatPulse = round2(clampFloat(c.Hyperspace.BeatPulse+float64(dir)*0.2, 0.0, 2.0))
 		},
 	},
+	visConfigFields[9],  // Sensitivity (shared FFT)
+	visConfigFields[11], // Noise Reduction (shared FFT)
 }
 
 var scopeStyles = []string{"line", "mirror", "bars", "dots"}
@@ -343,6 +411,21 @@ var scopeConfigFields = []visConfigField{
 		label: "Baseline",
 		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Scope.Baseline) },
 		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Scope.Baseline = !c.Scope.Baseline },
+	},
+	{
+		label: "Grid",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Scope.Grid) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Scope.Grid = !c.Scope.Grid },
+	},
+	{
+		label: "Smooth",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Scope.Smooth) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Scope.Smooth = !c.Scope.Smooth },
+	},
+	{
+		label: "Stereo",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Scope.Stereo) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Scope.Stereo = !c.Scope.Stereo },
 	},
 	{
 		label: "Thickness",

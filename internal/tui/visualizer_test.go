@@ -159,32 +159,41 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 	th := ThemeByName("ciel-dark")
 	const w, h = 60, 8
 
-	// Arc-en-Ciel (half-block bars)
+	// Arc-en-Ciel (flagship customizable prism bars)
 	v := NewVisualizer(VisArcEnCiel)
-	for _, mirror := range []bool{false, true} {
-		cfg := config.DefaultVisualizer()
-		cfg.ArcEnCiel.BarWidth = 3
-		cfg.ArcEnCiel.BarSpacing = 1
-		cfg.ArcEnCiel.Mirror = mirror
-		cfg.ArcEnCiel.Palette = "prism"
-		v.SetCavaConfig(cfg)
-		if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
-			t.Fatalf("arc-en-ciel mirror=%v: got %d lines, want %d", mirror, len(lines), h)
+	for _, style := range []string{"half", "cava", "led", "dot"} {
+		for _, orient := range []string{"bottom", "top", "center", "stereo-mirror"} {
+			cfg := config.DefaultVisualizer()
+			cfg.ArcEnCiel.BarWidth = 2
+			cfg.ArcEnCiel.BarSpacing = 1
+			cfg.ArcEnCiel.BarStyle = style
+			cfg.ArcEnCiel.Orientation = orient
+			cfg.ArcEnCiel.Reverse = (style == "led")
+			cfg.ArcEnCiel.SmoothGradient = (orient != "top")
+			cfg.ArcEnCiel.PeakChar = "━"
+			cfg.ArcEnCiel.Palette = "prism"
+			v.SetCavaConfig(cfg)
+			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
+				t.Fatalf("arc-en-ciel style=%s orient=%s: got %d lines, want %d", style, orient, len(lines), h)
+			}
 		}
 	}
 
 	// Bebop (Braille waves)
 	v = NewVisualizer(VisBebop)
 	for _, st := range []string{"line", "filled", "dotted"} {
-		for _, mirror := range []bool{false, true} {
+		for _, src := range []string{"spectrum", "wave", "blend"} {
 			cfg := config.DefaultVisualizer()
 			cfg.Bebop.Style = st
-			cfg.Bebop.Mirror = mirror
-			cfg.Bebop.WaveCount = 2
+			cfg.Bebop.Source = src
+			cfg.Bebop.Thickness = (st == "line")
+			cfg.Bebop.BeatPulse = 1.4
+			cfg.Bebop.Mirror = (src == "blend")
+			cfg.Bebop.WaveCount = 3
 			cfg.Bebop.Palette = "amber"
 			v.SetCavaConfig(cfg)
 			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
-				t.Fatalf("bebop style=%s mirror=%v: got %d lines, want %d", st, mirror, len(lines), h)
+				t.Fatalf("bebop style=%s src=%s: got %d lines, want %d", st, src, len(lines), h)
 			}
 		}
 	}
@@ -195,6 +204,8 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 		cfg := config.DefaultVisualizer()
 		cfg.Hyperspace.Stars = 140
 		cfg.Hyperspace.Trail = 2.0
+		cfg.Hyperspace.Spin = 1.2
+		cfg.Hyperspace.CoreGlow = true
 		cfg.Hyperspace.Direction = dir
 		cfg.Hyperspace.Palette = "cyan"
 		v.SetCavaConfig(cfg)
@@ -204,16 +215,23 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 	}
 
 	// Podcast Scope
+	frame.WaveL = frame.Wave
+	frame.WaveR = frame.Wave
 	v = NewVisualizer(VisPodcastScope)
 	for _, st := range []string{"line", "mirror", "bars", "dots"} {
-		cfg := config.DefaultVisualizer()
-		cfg.Scope.Style = st
-		cfg.Scope.Thickness = true
-		cfg.Scope.Baseline = false
-		cfg.Scope.Palette = "phosphor"
-		v.SetCavaConfig(cfg)
-		if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
-			t.Fatalf("scope style=%s: got %d lines, want %d", st, len(lines), h)
+		for _, stereo := range []bool{false, true} {
+			cfg := config.DefaultVisualizer()
+			cfg.Scope.Style = st
+			cfg.Scope.Thickness = true
+			cfg.Scope.Baseline = false
+			cfg.Scope.Grid = true
+			cfg.Scope.Smooth = true
+			cfg.Scope.Stereo = stereo
+			cfg.Scope.Palette = "phosphor"
+			v.SetCavaConfig(cfg)
+			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
+				t.Fatalf("scope style=%s stereo=%v: got %d lines, want %d", st, stereo, len(lines), h)
+			}
 		}
 	}
 }
