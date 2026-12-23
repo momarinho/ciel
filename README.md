@@ -11,7 +11,7 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 |  - 60 FPS radix-2 FFT + 6 Unicode Braille/half-block visualizers  |
 |  - ffmpeg PCM decoder (local/RSS) & yt-dlp -o - | ffmpeg (YouTube)|
 |  - parec @DEFAULT_MONITOR@ cava-style system audio monitor        |
-|  - Local, YouTube, RSS, radio, Subsonic, Jellyfin, Plex, MPRIS    |
+|  - Local, YouTube, RSS, radio, Subsonic, MPRIS                    |
 +---------------------------------+---------------------------------+
                                   | HTTP + SSE (127.0.0.1:8421)
                                   v
@@ -31,7 +31,7 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 ## Key Features
 
 - **Standalone Resilience:** The Go player stays at 60 FPS and 100% functional even if the Python sidecar or Ollama is offline.
-- **6 Fully Customizable Visualizers (`v` cycle, `V` fullscreen, `c` live config):** `Arc-en-Ciel`, `Bebop`, **`Cava`** (stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, `Driver's High` (with audio-reactive horizon EQ skyline), and `Podcast Scope` — every mode has dedicated live-preview settings in `c` and `config.toml`.
+- **6 Fully Customizable Visualizers (`v` cycle, `V` fullscreen, `c` live config):** **`Arc-en-Ciel`** (minimalist half-block bars with prism palettes & peak hold), **`Bebop`** (smooth Braille waves modulated by live FFT), **`Cava`** (full stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, `Driver's High` (audio-reactive horizon EQ skyline), and `Podcast Scope` — every mode is audio-reactive with subtle idle drift and dedicated live-preview settings in `c` and `config.toml`.
 - **10-Band Real-Time Equalizer (`e`), Normalization & Crossfade:** Pure-Go biquad EQ bank with 7 presets, optional ReplayGain-style normalization (`track`/`album`/`rms` with RMS fallback), gapless pre-buffering, and optional 0–5s equal-power crossfade.
 - **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p` — create, rename, save queue, bulk-add, reorder, import/export, delete with confirmation), Favorites (`f`), and `Recent` history tabs.
 - **Built-in + External Themes (`t`, `T`):** 23 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
@@ -42,7 +42,7 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 - **Hybrid RAG Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
 - **Live Synced Lyrics & Transcripts (`l`):** Auto-follows playback position across timestamped chunks.
 - **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with jumpable `[MM:SS]` citations) through deterministic SQLite guardrails, with live observability in `d` and Cockpit.
-- **Self-Hosted Server Sync (`--subsonic-sync`, `--jellyfin-sync`, `--plex-sync`, `y`, or `[sync] on_start`):** Idempotently mirrors remote playlists into SQLite, reports per-playlist errors, and resolves authenticated stream URLs at playback time without persisting tokens.
+- **Self-Hosted Server Sync (`--subsonic-sync`, `y`, or `[sync] on_start`):** Idempotently mirrors Navidrome/Subsonic playlists into SQLite, reports per-playlist errors, and resolves authenticated stream URLs at playback time without persisting tokens.
 - **Settings, Sync & Plugin Events (`,`, `y`):** In-TUI settings for providers, scrobble, normalization, crossfade, plugins, and sync-on-start; plugins receive `on_track_change`, `on_play`, `on_pause`, and `on_stop`.
 
 ## Requirements
@@ -102,8 +102,6 @@ make release VERSION=0.2.0
 | :--- | :--- | :--- |
 | `--scan` | `false` | Scan configured `music_dirs` on startup |
 | `--subsonic-sync` | `false` | Sync playlists from configured Navidrome / Subsonic server on startup |
-| `--jellyfin-sync` | `false` | Sync playlists from configured Jellyfin server on startup |
-| `--plex-sync` | `false` | Sync playlists from configured Plex server on startup |
 | `--add <url>` | `""` | Import a YouTube playlist/video, RSS podcast, `.m3u`/`.m3u8`/`.pls` file/URL, or direct audio stream URL on startup |
 | `--monitor` | `false` | Start in PipeWire/PulseAudio system audio monitor mode |
 | `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
@@ -221,29 +219,15 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
   username = ""
   password_env = "CIEL_SUBSONIC_PASSWORD"
 
-[jellyfin]
-  url = ""                              # optional: Jellyfin server URL
-  user_id = ""
-  api_key_env = "CIEL_JELLYFIN_API_KEY"
-
-[plex]
-  url = ""                              # optional: Plex server URL
-  token_env = "CIEL_PLEX_TOKEN"
-  library_id = ""
-
 [plugins]
   enabled = true                        # loads ~/.config/ciel/plugins/<name>/plugin.toml (JSON-lines hooks)
 
 [sync]
-  on_start = false                      # mirror configured Subsonic/Jellyfin/Plex playlists at startup
+  on_start = false                      # mirror configured Subsonic playlists at startup
 
 [scrobble]
   listenbrainz_enabled = false
   listenbrainz_token_env = "CIEL_LISTENBRAINZ_TOKEN"
-  lastfm_enabled = false
-  lastfm_api_key_env = "CIEL_LASTFM_API_KEY"
-  lastfm_secret_env = "CIEL_LASTFM_SECRET"
-  lastfm_session_env = "CIEL_LASTFM_SESSION_KEY"
 
 [youtube]
   cookies_from = "" # set e.g. "firefox" or "chromium" only if you need private playlists
@@ -273,7 +257,7 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
 
 `config.toml` is updated in place: comments, unknown keys, and unknown sections are preserved when Ciel saves settings or player state.
 
-**Environment Variables:** `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CIEL_CONFIG_PATH`, `CIEL_DB_PATH`, `CIEL_CLOUD_API_KEY`, `CIEL_SUBSONIC_PASSWORD`, `CIEL_JELLYFIN_API_KEY`, `CIEL_PLEX_TOKEN`, `CIEL_LISTENBRAINZ_TOKEN`, `CIEL_LASTFM_API_KEY`, `CIEL_LASTFM_SECRET`, `CIEL_LASTFM_SESSION_KEY`.
+**Environment Variables:** `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CIEL_CONFIG_PATH`, `CIEL_DB_PATH`, `CIEL_CLOUD_API_KEY`, `CIEL_SUBSONIC_PASSWORD`, `CIEL_LISTENBRAINZ_TOKEN`.
 
 ## Plugins
 

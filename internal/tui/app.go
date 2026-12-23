@@ -110,29 +110,9 @@ func NewApp(opts Options) *App {
 			PasswordEnv: opts.Config.Subsonic.PasswordEnv,
 		})
 	}
-	if opts.Jellyfin == nil {
-		opts.Jellyfin = provider.NewJellyfinProvider(provider.JellyfinConfig{
-			URL:       opts.Config.Jellyfin.URL,
-			UserID:    opts.Config.Jellyfin.UserID,
-			APIKeyEnv: opts.Config.Jellyfin.APIKeyEnv,
-		})
-	}
-	if opts.Plex == nil {
-		opts.Plex = provider.NewPlexProvider(provider.PlexConfig{
-			URL:       opts.Config.Plex.URL,
-			TokenEnv:  opts.Config.Plex.TokenEnv,
-			LibraryID: opts.Config.Plex.LibraryID,
-		})
-	}
 	if opts.Resolver != nil {
 		if opts.Resolver.Subsonic == nil {
 			opts.Resolver.Subsonic = opts.Subsonic
-		}
-		if opts.Resolver.Jellyfin == nil {
-			opts.Resolver.Jellyfin = opts.Jellyfin
-		}
-		if opts.Resolver.Plex == nil {
-			opts.Resolver.Plex = opts.Plex
 		}
 	}
 	themes := LoadThemeList(opts.ThemesDir)

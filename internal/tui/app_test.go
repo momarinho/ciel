@@ -1047,6 +1047,13 @@ func TestHeaderMonitorNoticeAndVisibleShuffleRestore(t *testing.T) {
 	if len(app2.items) != 1 || app2.items[0].ID != "m1" {
 		t.Fatalf("expected Music tab to keep only m1, got %+v", app2.items)
 	}
+	// Empty optional tabs (YouTube, Favorites, Recent) are hidden; populated ones stay visible.
+	visTabs := app2.visibleSourceTabs()
+	for _, idx := range visTabs {
+		if sourceTabs[idx].sourceType == "youtube" || sourceTabs[idx].sourceType == "fav" || sourceTabs[idx].sourceType == "recent" {
+			t.Fatalf("expected empty optional tab %q hidden, got visible=%v", sourceTabs[idx].label, visTabs)
+		}
+	}
 }
 
 func runAppCmd(app *App, cmd tea.Cmd) {
@@ -1302,18 +1309,14 @@ func TestSettingsProviderValidation(t *testing.T) {
 	cfg.Scrobble = config.ScrobbleConfig{
 		ListenBrainzEnabled:  true,
 		ListenBrainzTokenEnv: "TEST_LB_TOKEN",
-		LastFMEnabled:        true,
-		LastFMAPIKeyEnv:      "MISSING_LASTFM_KEY",
-		LastFMSecretEnv:      "MISSING_LASTFM_SECRET",
-		LastFMSessionEnv:     "MISSING_LASTFM_SESSION",
 	}
 	app := NewApp(Options{Config: cfg, Player: newMockPlayer()})
 	msg := app.validateProvidersCmd()().(settingsValidatedMsg)
 	if !strings.Contains(msg.summary, "subsonic ok") || !strings.Contains(msg.summary, "listenbrainz configured") {
 		t.Fatalf("expected successful provider summary, got %+v", msg)
 	}
-	if len(msg.errors) != 3 {
-		t.Fatalf("expected three missing Last.fm env errors, got %+v", msg)
+	if len(msg.errors) != 0 {
+		t.Fatalf("expected no validation errors, got %+v", msg)
 	}
 }
 

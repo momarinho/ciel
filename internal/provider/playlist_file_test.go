@@ -46,18 +46,6 @@ func TestExportM3URedactsRemoteCredentials(t *testing.T) {
 	plPath := filepath.Join(dir, "remote.m3u")
 	items := []db.MediaItem{
 		{
-			ID:         "px_7",
-			SourceType: "plex",
-			SourceURI:  "https://plex.example/library/parts/7/file.flac?X-Plex-Token=secret",
-			Title:      "Secret",
-		},
-		{
-			ID:         "jf_1",
-			SourceType: "jellyfin",
-			SourceURI:  "https://jf.example/Audio/1/stream?api_key=secret&static=true",
-			Title:      "Secret JF",
-		},
-		{
 			ID:         "sub_2",
 			SourceType: "subsonic",
 			SourceURI:  "https://sub.example/rest/stream?u=me&t=secret&s=salt&id=2",
@@ -72,7 +60,7 @@ func TestExportM3URedactsRemoteCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(data)
-	for _, secret := range []string{"secret", "salt", "X-Plex-Token", "api_key", "t=secret", "s=salt"} {
+	for _, secret := range []string{"secret", "salt", "t=secret", "s=salt"} {
 		if strings.Contains(out, secret) {
 			t.Fatalf("export leaked %q:\n%s", secret, out)
 		}

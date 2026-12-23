@@ -325,6 +325,36 @@ func (a *App) applySourceTab() {
 	a.syncPlayingIdx()
 }
 
+// visibleSourceTabs returns indices into sourceTabs, hiding empty optional tabs
+// (YouTube, Podcasts, Radio, Favorites, Recent) to keep the header bar uncluttered.
+func (a *App) visibleSourceTabs() []int {
+	out := make([]int, 0, len(sourceTabs))
+	for i, tab := range sourceTabs {
+		if i == a.sourceTab || tab.sourceType == "" || tab.sourceType == "local" || tab.sourceType == "music" {
+			out = append(out, i)
+			continue
+		}
+		hasItem := false
+		for _, it := range a.library {
+			switch tab.sourceType {
+			case "fav":
+				hasItem = it.IsFavorite
+			case "recent":
+				hasItem = it.PlayCount > 0
+			default:
+				hasItem = it.SourceType == tab.sourceType
+			}
+			if hasItem {
+				break
+			}
+		}
+		if hasItem {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 func (a *App) cycleSourceTab(dir int) {
 	a.queueFilter = ""
 	a.queueFiltering = false
@@ -333,7 +363,16 @@ func (a *App) cycleSourceTab(dir int) {
 		a.customPlaylistName = ""
 		a.sourceTab = 0
 	} else {
-		a.sourceTab = (a.sourceTab + dir + len(sourceTabs)) % len(sourceTabs)
+		visible := a.visibleSourceTabs()
+		pos := 0
+		for i, idx := range visible {
+			if idx == a.sourceTab {
+				pos = i
+				break
+			}
+		}
+		nextPos := (pos + dir + len(visible)) % len(visible)
+		a.sourceTab = visible[nextPos]
 	}
 	a.applySourceTab()
 	a.statusNotice = "view: " + sourceTabs[a.sourceTab].label

@@ -21,8 +21,6 @@ func DeterministicID(prefix, uri string) string {
 type Resolver struct {
 	YouTube  *YouTubeProvider
 	Subsonic *SubsonicProvider
-	Jellyfin *JellyfinProvider
-	Plex     *PlexProvider
 }
 
 func NewResolver(yt *YouTubeProvider) *Resolver {
@@ -37,14 +35,6 @@ func (r *Resolver) ResolveStream(_ context.Context, item db.MediaItem) (string, 
 		if id, ok := canonicalID(item.SourceURI, subsonicURIPrefix); ok && r.Subsonic != nil {
 			return r.Subsonic.StreamURL(id), nil
 		}
-	case "jellyfin":
-		if id, ok := canonicalID(item.SourceURI, jellyfinURIPrefix); ok && r.Jellyfin != nil {
-			return r.Jellyfin.StreamURL(id), nil
-		}
-	case "plex":
-		if partKey, ok := canonicalID(item.SourceURI, plexURIPrefix); ok && r.Plex != nil {
-			return r.Plex.StreamURL(partKey), nil
-		}
 	default:
 		return "", fmt.Errorf("unsupported source type: %q", item.SourceType)
 	}
@@ -57,8 +47,6 @@ func (r *Resolver) ResolveStream(_ context.Context, item db.MediaItem) (string, 
 
 const (
 	subsonicURIPrefix = "subsonic://song/"
-	jellyfinURIPrefix = "jellyfin://item/"
-	plexURIPrefix     = "plex://part/"
 )
 
 func canonicalID(raw, prefix string) (string, bool) {

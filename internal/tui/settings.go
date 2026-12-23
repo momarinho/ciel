@@ -121,18 +121,8 @@ func (a *App) settingsFields() []settingsField {
 		textField("Subsonic URL", func(a *App) *string { return &a.cfg.Subsonic.URL }),
 		textField("Subsonic username", func(a *App) *string { return &a.cfg.Subsonic.Username }),
 		textField("Subsonic password env", func(a *App) *string { return &a.cfg.Subsonic.PasswordEnv }),
-		textField("Jellyfin URL", func(a *App) *string { return &a.cfg.Jellyfin.URL }),
-		textField("Jellyfin user ID", func(a *App) *string { return &a.cfg.Jellyfin.UserID }),
-		textField("Jellyfin API key env", func(a *App) *string { return &a.cfg.Jellyfin.APIKeyEnv }),
-		textField("Plex URL", func(a *App) *string { return &a.cfg.Plex.URL }),
-		textField("Plex library ID", func(a *App) *string { return &a.cfg.Plex.LibraryID }),
-		textField("Plex token env", func(a *App) *string { return &a.cfg.Plex.TokenEnv }),
 		boolField("ListenBrainz enabled", func(a *App) *bool { return &a.cfg.Scrobble.ListenBrainzEnabled }),
 		textField("ListenBrainz token env", func(a *App) *string { return &a.cfg.Scrobble.ListenBrainzTokenEnv }),
-		boolField("Last.fm enabled", func(a *App) *bool { return &a.cfg.Scrobble.LastFMEnabled }),
-		textField("Last.fm API key env", func(a *App) *string { return &a.cfg.Scrobble.LastFMAPIKeyEnv }),
-		textField("Last.fm secret env", func(a *App) *string { return &a.cfg.Scrobble.LastFMSecretEnv }),
-		textField("Last.fm session env", func(a *App) *string { return &a.cfg.Scrobble.LastFMSessionEnv }),
 		boolField("Normalize enabled", func(a *App) *bool { return &a.cfg.Audio.Normalize.Enabled }),
 		choiceField("Normalize mode", func(a *App) *string { return &a.cfg.Audio.Normalize.Mode }, []string{"track", "album", "rms"}),
 		floatField("Normalize preamp", func(a *App) *float64 { return &a.cfg.Audio.Normalize.PreampDB }, "dB", 0.5, -12, 12),
@@ -234,10 +224,6 @@ func (a *App) saveSettings() tea.Cmd {
 	a.opts.Scrobbler = scrobble.New(scrobble.Config{
 		ListenBrainzEnabled:  a.cfg.Scrobble.ListenBrainzEnabled,
 		ListenBrainzTokenEnv: a.cfg.Scrobble.ListenBrainzTokenEnv,
-		LastFMEnabled:        a.cfg.Scrobble.LastFMEnabled,
-		LastFMAPIKeyEnv:      a.cfg.Scrobble.LastFMAPIKeyEnv,
-		LastFMSecretEnv:      a.cfg.Scrobble.LastFMSecretEnv,
-		LastFMSessionEnv:     a.cfg.Scrobble.LastFMSessionEnv,
 	})
 	if a.cfg.Plugins.Enabled {
 		if dir, err := plugin.DefaultDir(); err == nil {
@@ -257,20 +243,8 @@ func (a *App) reconfigureProviders() {
 		Username:    a.cfg.Subsonic.Username,
 		PasswordEnv: a.cfg.Subsonic.PasswordEnv,
 	})
-	a.opts.Jellyfin = provider.NewJellyfinProvider(provider.JellyfinConfig{
-		URL:       a.cfg.Jellyfin.URL,
-		UserID:    a.cfg.Jellyfin.UserID,
-		APIKeyEnv: a.cfg.Jellyfin.APIKeyEnv,
-	})
-	a.opts.Plex = provider.NewPlexProvider(provider.PlexConfig{
-		URL:       a.cfg.Plex.URL,
-		TokenEnv:  a.cfg.Plex.TokenEnv,
-		LibraryID: a.cfg.Plex.LibraryID,
-	})
 	if a.opts.Resolver != nil {
 		a.opts.Resolver.Subsonic = a.opts.Subsonic
-		a.opts.Resolver.Jellyfin = a.opts.Jellyfin
-		a.opts.Resolver.Plex = a.opts.Plex
 	}
 }
 
@@ -292,28 +266,10 @@ func (a *App) validateProvidersCmd() tea.Cmd {
 		check("subsonic", a.opts.Subsonic != nil && a.opts.Subsonic.Configured(), func(ctx context.Context) error {
 			return a.opts.Subsonic.Ping(ctx)
 		})
-		check("jellyfin", a.opts.Jellyfin != nil && a.opts.Jellyfin.Configured(), func(ctx context.Context) error {
-			return a.opts.Jellyfin.Ping(ctx)
-		})
-		check("plex", a.opts.Plex != nil && a.opts.Plex.Configured(), func(ctx context.Context) error {
-			return a.opts.Plex.Ping(ctx)
-		})
 		if a.cfg.Scrobble.ListenBrainzEnabled && strings.TrimSpace(os.Getenv(a.cfg.Scrobble.ListenBrainzTokenEnv)) == "" {
 			errs = append(errs, "listenbrainz: missing "+a.cfg.Scrobble.ListenBrainzTokenEnv)
 		} else if a.cfg.Scrobble.ListenBrainzEnabled {
 			okParts = append(okParts, "listenbrainz configured")
-		}
-		if a.cfg.Scrobble.LastFMEnabled {
-			missing := false
-			for _, env := range []string{a.cfg.Scrobble.LastFMAPIKeyEnv, a.cfg.Scrobble.LastFMSecretEnv, a.cfg.Scrobble.LastFMSessionEnv} {
-				if strings.TrimSpace(os.Getenv(env)) == "" {
-					errs = append(errs, "lastfm: missing "+env)
-					missing = true
-				}
-			}
-			if !missing {
-				okParts = append(okParts, "lastfm configured")
-			}
 		}
 		return settingsValidatedMsg{summary: strings.Join(okParts, " · "), errors: errs}
 	}
@@ -341,8 +297,6 @@ func (a *App) syncServersCmd() tea.Cmd {
 			}
 		}
 		syncOne("subsonic", a.opts.Subsonic != nil && a.opts.Subsonic.Configured(), a.opts.Subsonic)
-		syncOne("jellyfin", a.opts.Jellyfin != nil && a.opts.Jellyfin.Configured(), a.opts.Jellyfin)
-		syncOne("plex", a.opts.Plex != nil && a.opts.Plex.Configured(), a.opts.Plex)
 		if !anyConfigured {
 			msg.empty = true
 		}

@@ -99,8 +99,6 @@ func TestCanonicalizeStoredRemoteURIs(t *testing.T) {
 
 	seed := []db.MediaItem{
 		{ID: "sub_2", SourceType: "subsonic", SourceURI: "https://sub.example/rest/stream?t=secret&s=salt&id=2", Title: "Sub"},
-		{ID: "jf_1", SourceType: "jellyfin", SourceURI: "https://jf.example/Audio/1/stream?api_key=secret", Title: "JF"},
-		{ID: "px_7", SourceType: "plex", SourceURI: "https://plex.example/library/parts/7/file.flac?X-Plex-Token=secret", Title: "PX"},
 	}
 	for _, item := range seed {
 		if err := store.UpsertMediaItem(ctx, item); err != nil {
@@ -108,7 +106,7 @@ func TestCanonicalizeStoredRemoteURIs(t *testing.T) {
 		}
 	}
 	n, err := CanonicalizeStoredRemoteURIs(ctx, store)
-	if err != nil || n != 3 {
+	if err != nil || n != 1 {
 		t.Fatalf("CanonicalizeStoredRemoteURIs: n=%d err=%v", n, err)
 	}
 	items, err := store.ListMediaItems(ctx)
@@ -122,7 +120,7 @@ func TestCanonicalizeStoredRemoteURIs(t *testing.T) {
 			t.Fatalf("credential remained in %+v", item)
 		}
 	}
-	if got["sub_2"] != "subsonic://song/2" || got["jf_1"] != "jellyfin://item/1" || !strings.HasPrefix(got["px_7"], "plex://part/") {
+	if got["sub_2"] != "subsonic://song/2" {
 		t.Fatalf("unexpected canonical URIs: %+v", got)
 	}
 }

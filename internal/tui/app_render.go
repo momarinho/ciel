@@ -344,7 +344,8 @@ func (a *App) renderQueue(w, h int) string {
 		tabLine = joinLR(left, right, w)
 	} else {
 		var parts []string
-		for i, tab := range sourceTabs {
+		for _, i := range a.visibleSourceTabs() {
+			tab := sourceTabs[i]
 			if i == a.sourceTab {
 				parts = append(parts, accent.Render("["+tab.label+"]"))
 			} else {

@@ -6,7 +6,7 @@ Ciel is split into a zero-CGo Go core (TUI, audio engine, media providers, MPRIS
 
 | Layer | Stack | Owns | Never Touches |
 | :--- | :--- | :--- | :--- |
-| **Go Core** | `bubbletea`, `lipgloss`, `oto/v3`, `modernc.org/sqlite`, `godbus/dbus/v5` | TUI, 60 FPS FFT & visualizers, `ffmpeg`/`yt-dlp` PCM decoding, `parec` monitor, local/YouTube/RSS/radio/Subsonic/Jellyfin/Plex providers, MPRIS, IPC, scrobble, plugins, sidecar supervisor | Embeddings, Whisper, LLM SDKs, prompt engineering |
+| **Go Core** | `bubbletea`, `lipgloss`, `oto/v3`, `modernc.org/sqlite`, `godbus/dbus/v5` | TUI, 60 FPS FFT & visualizers, `ffmpeg`/`yt-dlp` PCM decoding, `parec` monitor, local/YouTube/RSS/radio/Subsonic providers, MPRIS, IPC, ListenBrainz scrobble, plugins, sidecar supervisor | Embeddings, Whisper, LLM SDKs, prompt engineering |
 | **Python Sidecar** | Python 3.12+/3.13, `uv`, `FastAPI`, `Pydantic`, `httpx`, `openai`, `sqlite-vec`, `faster-whisper` | Lyrics/caption/Whisper ingestion, timestamped chunking, FTS5 + `sqlite-vec` Hybrid RAG, Hybrid LLM router, guardrails, telemetry, evals | Audio hardware, PCM streams, terminal rendering |
 | **Shared State** | SQLite WAL (`~/.local/share/ciel/library.db`) | `media_items`, `chunks`, `chunks_fts`, `chunks_vec`, `ingestion_jobs`, `telemetry_logs` | Ephemeral playback state (play/pause, active queue, volume) |
 
@@ -17,7 +17,7 @@ Ciel is split into a zero-CGo Go core (TUI, audio engine, media providers, MPRIS
    - **Python writes:** `chunks`, `chunks_fts`, `chunks_vec`, `ingestion_jobs` (`running` -> `done`/`failed`), `media_items.indexed_at`, `telemetry_logs`.
 3. **Standalone Resilience:** Go remains 60 FPS and fully playable when the sidecar or Ollama is offline.
 4. **Process Safety:** Subprocesses (`ffmpeg`, `yt-dlp`, `parec`, `uvicorn`, plugin commands) run in their own process groups or bounded contexts (`Setpgid: true` / `start_new_session=True` / 2s plugin timeout) and are killed on cancel/exit.
-5. **Credential Hygiene:** Jellyfin/Plex/Subsonic credentials are resolved only at playback time; `media_items.source_uri` and exported `.m3u` files store canonical or redacted URIs, never API keys/tokens.
+5. **Credential Hygiene:** Subsonic credentials are resolved only at playback time; `media_items.source_uri` and exported `.m3u` files store canonical or redacted URIs, never API keys/tokens.
 6. **Idempotent Provider Sync:** remote playlist sync upserts by stable media ID and replaces playlist contents transactionally, reporting per-playlist errors instead of silently continuing.
 
 ---
@@ -89,7 +89,7 @@ internal/config/          TOML config loader, comment-preserving updates & XDG/e
 internal/db/              modernc.org/sqlite WAL store, migrations & idempotent playlist/replace helpers
 internal/mpris/           Linux D-Bus MPRIS media keys server
 internal/plugin/          JSON-lines subprocess plugin loader/dispatcher
-internal/provider/        Local, YouTube, RSS, Radio Browser/custom radio, Subsonic, Jellyfin, Plex, playlist-file parsers & sync
+internal/provider/        Local, YouTube, RSS, Radio Browser/custom radio, Subsonic, playlist-file parsers & sync
 internal/sidecar/         HTTP/SSE client & uvicorn process-group supervisor
 internal/tui/             Bubble Tea app, 23 themes, 6 visualizers, settings, modals (search, lyrics, copilot, telemetry, radio, playlists)
 internal/version/         Build metadata injected via -ldflags
@@ -102,7 +102,7 @@ sidecar/evals/            Deterministic retrieval, guardrail, and tool-calling e
 ## 7. Configuration, Sync & Distribution
 
 - **Paths:** `CIEL_CONFIG_PATH` and `CIEL_DB_PATH` override XDG paths in both the Go core and the Python sidecar; otherwise `XDG_CONFIG_HOME`/`XDG_DATA_HOME` are honored. The config is updated in place while preserving comments, unknown keys, and unknown tables.
-- **Runtime settings:** `,` opens an in-TUI settings overlay for Subsonic/Jellyfin/Plex, scrobble, normalization, crossfade, plugins, and `sync.on_start`. Secrets remain environment-variable references.
-- **Server sync:** `--subsonic-sync`, `--jellyfin-sync`, `--plex-sync`, `y`, or `sync.on_start = true` mirror remote playlists transactionally. Remote items use canonical `subsonic://`, `jellyfin://`, and `plex://` URIs; authenticated stream URLs are resolved only at playback.
+- **Runtime settings:** `,` opens an in-TUI settings overlay for Subsonic, ListenBrainz, normalization, crossfade, plugins, and `sync.on_start`. Secrets remain environment-variable references.
+- **Server sync:** `--subsonic-sync`, `y`, or `sync.on_start = true` mirror remote playlists transactionally. Remote items use canonical `subsonic://` URIs; authenticated stream URLs are resolved only at playback.
 - **Packaging:** the Arch package installs the sidecar source and declares `python` and `uv` as runtime dependencies. The sidecar lazily provisions an isolated environment in the user cache on first start.
 - **Versioning/release:** `make build` and `make release` inject version, commit, and build date through `internal/version`; `ciel --version` prints them. The Release workflow produces Linux amd64/arm64 archives and `SHA256SUMS`; the regular CI validates tests, race detector, `go vet`, formatting, coverage, and release cross-builds.

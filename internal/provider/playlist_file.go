@@ -84,7 +84,7 @@ func ExportM3U(filePath string, items []db.MediaItem) error {
 // URLs as a last line of defense for exports of legacy catalog rows.
 func exportSourceURI(item db.MediaItem) string {
 	switch item.SourceType {
-	case "subsonic", "jellyfin", "plex":
+	case "subsonic":
 	default:
 		return item.SourceURI
 	}
@@ -96,7 +96,7 @@ func exportSourceURI(item db.MediaItem) string {
 	redacted := false
 	for key := range q {
 		switch strings.ToLower(key) {
-		case "api_key", "x-plex-token", "t", "s":
+		case "t", "s":
 			q.Del(key)
 			redacted = true
 		}

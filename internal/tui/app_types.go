@@ -80,8 +80,6 @@ type Options struct {
 	RSS        *provider.RSSProvider
 	Radio      *provider.RadioProvider
 	Subsonic   *provider.SubsonicProvider
-	Jellyfin   *provider.JellyfinProvider
-	Plex       *provider.PlexProvider
 	MPRIS      *mpris.Server
 	Scrobbler  *scrobble.Scrobbler
 	Plugins    *plugin.Manager

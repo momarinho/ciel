@@ -15,8 +15,6 @@ type Config struct {
 	Visualizer VisualizerConfig `toml:"visualizer"`
 	Radio      RadioConfig      `toml:"radio"`
 	Subsonic   SubsonicConfig   `toml:"subsonic"`
-	Jellyfin   JellyfinConfig   `toml:"jellyfin"`
-	Plex       PlexConfig       `toml:"plex"`
 	Plugins    PluginsConfig    `toml:"plugins"`
 	Scrobble   ScrobbleConfig   `toml:"scrobble"`
 	YouTube    YouTubeConfig    `toml:"youtube"`
@@ -27,18 +25,6 @@ type Config struct {
 
 type SyncConfig struct {
 	OnStart bool `toml:"on_start"`
-}
-
-type JellyfinConfig struct {
-	URL       string `toml:"url"`
-	UserID    string `toml:"user_id"`
-	APIKeyEnv string `toml:"api_key_env"`
-}
-
-type PlexConfig struct {
-	URL       string `toml:"url"`
-	TokenEnv  string `toml:"token_env"`
-	LibraryID string `toml:"library_id"`
 }
 
 type PluginsConfig struct {
@@ -54,10 +40,6 @@ type SubsonicConfig struct {
 type ScrobbleConfig struct {
 	ListenBrainzEnabled  bool   `toml:"listenbrainz_enabled"`
 	ListenBrainzTokenEnv string `toml:"listenbrainz_token_env"`
-	LastFMEnabled        bool   `toml:"lastfm_enabled"`
-	LastFMAPIKeyEnv      string `toml:"lastfm_api_key_env"`
-	LastFMSecretEnv      string `toml:"lastfm_secret_env"`
-	LastFMSessionEnv     string `toml:"lastfm_session_env"`
 }
 
 type AudioConfig struct {
@@ -578,22 +560,12 @@ func Default() Config {
 		Subsonic: SubsonicConfig{
 			PasswordEnv: "CIEL_SUBSONIC_PASSWORD",
 		},
-		Jellyfin: JellyfinConfig{
-			APIKeyEnv: "CIEL_JELLYFIN_API_KEY",
-		},
-		Plex: PlexConfig{
-			TokenEnv: "CIEL_PLEX_TOKEN",
-		},
 		Plugins: PluginsConfig{
 			Enabled: true,
 		},
 		Scrobble: ScrobbleConfig{
 			ListenBrainzEnabled:  false,
 			ListenBrainzTokenEnv: "CIEL_LISTENBRAINZ_TOKEN",
-			LastFMEnabled:        false,
-			LastFMAPIKeyEnv:      "CIEL_LASTFM_API_KEY",
-			LastFMSecretEnv:      "CIEL_LASTFM_SECRET",
-			LastFMSessionEnv:     "CIEL_LASTFM_SESSION_KEY",
 		},
 		YouTube: YouTubeConfig{
 			CookiesFrom: "",

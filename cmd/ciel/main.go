@@ -79,8 +79,6 @@ func main() {
 	themeFlag := flag.String("theme", "", "override theme name")
 	scanFlag := flag.Bool("scan", false, "scan configured local music_dirs on startup")
 	subsonicSyncFlag := flag.Bool("subsonic-sync", false, "sync playlists from configured Navidrome/Subsonic server on startup")
-	jellyfinSyncFlag := flag.Bool("jellyfin-sync", false, "sync playlists from configured Jellyfin server on startup")
-	plexSyncFlag := flag.Bool("plex-sync", false, "sync playlists from configured Plex server on startup")
 	addFlag := flag.String("add", "", "import a YouTube playlist/video, RSS podcast, .m3u/.pls file, or stream URL on startup")
 	versionFlag := flag.Bool("version", false, "print version and build metadata")
 	flag.Parse()
@@ -120,16 +118,6 @@ func main() {
 		Username:    cfg.Subsonic.Username,
 		PasswordEnv: cfg.Subsonic.PasswordEnv,
 	})
-	jellyfinProv := provider.NewJellyfinProvider(provider.JellyfinConfig{
-		URL:       cfg.Jellyfin.URL,
-		UserID:    cfg.Jellyfin.UserID,
-		APIKeyEnv: cfg.Jellyfin.APIKeyEnv,
-	})
-	plexProv := provider.NewPlexProvider(provider.PlexConfig{
-		URL:       cfg.Plex.URL,
-		TokenEnv:  cfg.Plex.TokenEnv,
-		LibraryID: cfg.Plex.LibraryID,
-	})
 	var pluginMgr *plugin.Manager
 	if cfg.Plugins.Enabled {
 		if pDir, pErr := plugin.DefaultDir(); pErr == nil {
@@ -139,15 +127,9 @@ func main() {
 	scrobbler := scrobble.New(scrobble.Config{
 		ListenBrainzEnabled:  cfg.Scrobble.ListenBrainzEnabled,
 		ListenBrainzTokenEnv: cfg.Scrobble.ListenBrainzTokenEnv,
-		LastFMEnabled:        cfg.Scrobble.LastFMEnabled,
-		LastFMAPIKeyEnv:      cfg.Scrobble.LastFMAPIKeyEnv,
-		LastFMSecretEnv:      cfg.Scrobble.LastFMSecretEnv,
-		LastFMSessionEnv:     cfg.Scrobble.LastFMSessionEnv,
 	})
 	resolver := provider.NewResolver(ytProv)
 	resolver.Subsonic = subsonicProv
-	resolver.Jellyfin = jellyfinProv
-	resolver.Plex = plexProv
 
 	ctx := context.Background()
 	if migrated, err := provider.CanonicalizeStoredRemoteURIs(ctx, store); err != nil {
@@ -172,12 +154,6 @@ func main() {
 	}
 	if syncRequested(*subsonicSyncFlag, cfg.Sync.OnStart) && subsonicProv.Configured() {
 		syncProvider("subsonic", subsonicProv)
-	}
-	if syncRequested(*jellyfinSyncFlag, cfg.Sync.OnStart) && jellyfinProv.Configured() {
-		syncProvider("jellyfin", jellyfinProv)
-	}
-	if syncRequested(*plexSyncFlag, cfg.Sync.OnStart) && plexProv.Configured() {
-		syncProvider("plex", plexProv)
 	}
 	if u := strings.TrimSpace(*addFlag); u != "" {
 		var imported []db.MediaItem
@@ -302,8 +278,6 @@ func main() {
 		RSS:             rssProv,
 		Radio:           radioProv,
 		Subsonic:        subsonicProv,
-		Jellyfin:        jellyfinProv,
-		Plex:            plexProv,
 		MPRIS:           mprisSrv,
 		Scrobbler:       scrobbler,
 		Plugins:         pluginMgr,

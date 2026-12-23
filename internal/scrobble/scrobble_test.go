@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestListenBrainzAndLastFMScrobble(t *testing.T) {
+func TestListenBrainzScrobble(t *testing.T) {
 	var gotLBAuth, gotLBType string
 	lbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotLBAuth = r.Header.Get("Authorization")
@@ -21,29 +21,12 @@ func TestListenBrainzAndLastFMScrobble(t *testing.T) {
 	}))
 	defer lbSrv.Close()
 
-	var gotLFMMethod, gotLFMSig string
-	lfmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		gotLFMMethod = r.FormValue("method")
-		gotLFMSig = r.FormValue("api_sig")
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer lfmSrv.Close()
-
 	t.Setenv("TEST_LB_TOK", "tok123")
-	t.Setenv("TEST_LFM_KEY", "key1")
-	t.Setenv("TEST_LFM_SEC", "sec1")
-	t.Setenv("TEST_LFM_SK", "sk1")
 
 	s := New(Config{
 		ListenBrainzEnabled:  true,
 		ListenBrainzURL:      lbSrv.URL,
 		ListenBrainzTokenEnv: "TEST_LB_TOK",
-		LastFMEnabled:        true,
-		LastFMURL:            lfmSrv.URL,
-		LastFMAPIKeyEnv:      "TEST_LFM_KEY",
-		LastFMSecretEnv:      "TEST_LFM_SEC",
-		LastFMSessionEnv:     "TEST_LFM_SK",
 	})
 	if !s.Enabled() {
 		t.Fatalf("expected scrobbler enabled")
@@ -55,8 +38,5 @@ func TestListenBrainzAndLastFMScrobble(t *testing.T) {
 	}
 	if gotLBAuth != "Token tok123" || gotLBType != "single" {
 		t.Fatalf("unexpected LB request: auth=%q type=%q", gotLBAuth, gotLBType)
-	}
-	if gotLFMMethod != "track.scrobble" || len(gotLFMSig) != 32 {
-		t.Fatalf("unexpected LFM request: method=%q sig=%q", gotLFMMethod, gotLFMSig)
 	}
 }

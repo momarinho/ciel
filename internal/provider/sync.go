@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/momarinho/ciel/internal/db"
@@ -98,24 +97,6 @@ func canonicalRemoteURI(item db.MediaItem) (string, bool) {
 			return item.SourceURI, false
 		}
 		return subsonicSourceURI(id), true
-	case "jellyfin":
-		if _, ok := canonicalID(item.SourceURI, jellyfinURIPrefix); ok {
-			return item.SourceURI, false
-		}
-		id := strings.TrimPrefix(item.ID, "jf_")
-		if id == "" || id == item.ID {
-			return item.SourceURI, false
-		}
-		return jellyfinSourceURI(id), true
-	case "plex":
-		if _, ok := canonicalID(item.SourceURI, plexURIPrefix); ok {
-			return item.SourceURI, false
-		}
-		u, err := url.Parse(item.SourceURI)
-		if err != nil || u.Path == "" {
-			return item.SourceURI, false
-		}
-		return plexSourceURI(u.Path), true
 	default:
 		return item.SourceURI, false
 	}
