@@ -435,6 +435,60 @@ var scopeConfigFields = []visConfigField{
 	},
 }
 
+var moonCharsets = []string{"code", "ascii", "shade", "braille"}
+var moonPalettes = []string{"edgerunners", "theme", "cyan", "mono"}
+
+var moonConfigFields = []visConfigField{
+	visConfigFields[0], // Mode
+	{
+		label: "Charset",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Moon.Charset },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Moon.Charset = cycleString(moonCharsets, c.Moon.Charset, dir)
+		},
+	},
+	{
+		label: "Palette",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Moon.Palette },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Moon.Palette = cycleString(moonPalettes, c.Moon.Palette, dir)
+		},
+	},
+	{
+		label: "Figures",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Moon.Figures) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Moon.Figures = !c.Moon.Figures },
+	},
+	{
+		label: "Stars",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Moon.Stars) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Moon.Stars = !c.Moon.Stars },
+	},
+	{
+		label: "Earth Size",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Moon.EarthSize) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Moon.EarthSize = round2(clampFloat(c.Moon.EarthSize+float64(dir)*0.1, 0.6, 1.4))
+		},
+	},
+	{
+		label: "Beat Pulse",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Moon.BeatPulse) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Moon.BeatPulse = round2(clampFloat(c.Moon.BeatPulse+float64(dir)*0.2, 0.0, 2.0))
+		},
+	},
+	{
+		label: "Speed",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Moon.Speed) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Moon.Speed = round2(clampFloat(c.Moon.Speed+float64(dir)*0.2, 0.2, 3.0))
+		},
+	},
+	visConfigFields[9],  // Sensitivity (shared FFT)
+	visConfigFields[11], // Noise Reduction (shared FFT)
+}
+
 func (a *App) activeVisConfigFields() []visConfigField {
 	switch a.vis.Mode {
 	case VisArcEnCiel:
@@ -447,6 +501,8 @@ func (a *App) activeVisConfigFields() []visConfigField {
 		return driversHighConfigFields
 	case VisPodcastScope:
 		return scopeConfigFields
+	case VisMoon:
+		return moonConfigFields
 	default:
 		return visConfigFields
 	}

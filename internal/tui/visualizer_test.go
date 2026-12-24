@@ -41,8 +41,11 @@ func TestAllVisualizerModesRenderExactHeight(t *testing.T) {
 		}
 		v.NextMode()
 	}
-	if visModeCount != 6 {
-		t.Fatalf("expected 6 visualizer modes, got %d", visModeCount)
+	if visModeCount != 7 {
+		t.Fatalf("expected 7 visualizer modes, got %d", visModeCount)
+	}
+	if ParseVisMode("moon") != VisMoon {
+		t.Fatalf("expected ParseVisMode('moon') == VisMoon")
 	}
 	if ParseVisMode("cava") != VisCava {
 		t.Fatalf("expected ParseVisMode('cava') == VisCava")
@@ -238,6 +241,24 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 			v.SetCavaConfig(cfg)
 			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
 				t.Fatalf("scope style=%s stereo=%v: got %d lines, want %d", st, stereo, len(lines), h)
+			}
+		}
+	}
+
+	// The Moon
+	v = NewVisualizer(VisMoon)
+	for _, cs := range []string{"code", "ascii", "shade", "braille"} {
+		for _, pal := range []string{"edgerunners", "theme", "cyan", "mono"} {
+			cfg := config.DefaultVisualizer()
+			cfg.Moon.Charset = cs
+			cfg.Moon.Palette = pal
+			cfg.Moon.Figures = true
+			cfg.Moon.Stars = true
+			cfg.Moon.EarthSize = 1.1
+			cfg.Moon.BeatPulse = 1.2
+			v.SetCavaConfig(cfg)
+			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
+				t.Fatalf("moon charset=%s palette=%s: got %d lines, want %d", cs, pal, len(lines), h)
 			}
 		}
 	}
