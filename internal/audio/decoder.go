@@ -42,7 +42,15 @@ func isHTTPStream(source string) bool {
 func buildFFmpegArgs(source string, seekSec int, speed float64) []string {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
 	if isHTTPStream(source) {
-		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5")
+		args = append(args,
+			"-timeout", "10000000",
+			"-reconnect", "1",
+			"-reconnect_streamed", "1",
+			"-reconnect_on_network_error", "1",
+			"-reconnect_max_retries", "3",
+			"-reconnect_delay_max", "5",
+			"-reconnect_delay_total_max", "15",
+		)
 	}
 	if seekSec > 0 {
 		args = append(args, "-ss", strconv.Itoa(seekSec))

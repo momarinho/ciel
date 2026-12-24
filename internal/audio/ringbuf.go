@@ -108,6 +108,12 @@ func (r *RingBuffer) FillRatio() float64 {
 	return float64(r.count) / float64(len(r.buf))
 }
 
+func (r *RingBuffer) IsClosed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closed
+}
+
 // SampleTap stores the latest stereo PCM samples in [-1, 1] for non-blocking FFT reads.
 type SampleTap struct {
 	mu    sync.Mutex

@@ -108,6 +108,7 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 	a.saveCurrentResumePos()
 	a.lastPreloadURI = ""
 	a.scrobbleSentID = ""
+	a.stallRetriedID = ""
 	a.playStartedAt = time.Now().Unix()
 	a.playingIdx = idx
 	a.items[idx].PlayCount++
@@ -630,6 +631,8 @@ func (a *App) maybeSaveResumePos() {
 	if time.Since(a.lastSaveAt) < 5*time.Second {
 		return
 	}
+	a.lastSaveAt = time.Now()
+	a.checkPlaybackStall()
 	a.saveCurrentResumePos()
 	a.maybePreloadNextTrack()
 	a.maybeScrobbleCurrent()
@@ -639,6 +642,31 @@ func (a *App) maybeSaveResumePos() {
 		if st.State == audio.StatePlaying || st.State == audio.StatePaused {
 			a.opts.MPRIS.UpdatePosition(int(st.PositionSec))
 		}
+	}
+}
+
+func (a *App) checkPlaybackStall() {
+	if a.opts.Player == nil || a.playingItem == nil {
+		return
+	}
+	st := a.opts.Player.Status()
+	if st.State != audio.StatePlaying || !st.Stalled {
+		return
+	}
+	it := *a.playingItem
+	if a.stallRetriedID == it.ID {
+		a.statusNotice = "stream stalled — press Enter to retry"
+		return
+	}
+	a.stallRetriedID = it.ID
+	if provider.IsLiveRadioItem(it) {
+		if err := a.opts.Player.Play(st.Source, 0); err == nil {
+			a.statusNotice = "stream stalled — reconnecting..."
+		}
+		return
+	}
+	if err := a.opts.Player.Seek(int(st.PositionSec)); err == nil {
+		a.statusNotice = "stream stalled — reconnecting..."
 	}
 }
 

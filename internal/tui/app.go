@@ -94,6 +94,7 @@ type App struct {
 	artMediaID     string
 	artRendered    string
 	scrobbleSentID string
+	stallRetriedID string
 	playStartedAt  int64
 	autoMonitorOff bool
 }

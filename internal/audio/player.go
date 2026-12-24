@@ -6,6 +6,7 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ebitengine/oto/v3"
 )
@@ -39,6 +40,7 @@ type Status struct {
 	Speed       float64
 	Volume      float64
 	BufferFill  float64
+	Stalled     bool
 }
 
 type Player struct {
@@ -72,6 +74,7 @@ type Player struct {
 	source     string
 	basePosSec float64
 	bytesRead  atomic.Int64
+	lastDataAt atomic.Int64
 	speed      float64
 	volume     float64
 }
@@ -259,6 +262,14 @@ func (p *Player) TogglePause() {
 		}
 	case StatePaused:
 		p.stopPauseMonitorLocked()
+		p.lastDataAt.Store(time.Now().UnixNano())
+		if p.otoPlayer.Err() != nil || (p.ring != nil && p.ring.IsClosed() && !p.otoPlayer.IsPlaying()) {
+			// Revive a dead/errored stream instead of calling Play() on an exhausted player.
+			if p.source != "" {
+				_ = p.startLocked(p.source, int(p.positionLocked()), p.speed)
+			}
+			return
+		}
 		p.otoPlayer.Play()
 		p.state = StatePlaying
 	}
@@ -310,8 +321,18 @@ func (p *Player) Status() Status {
 	defer p.mu.Unlock()
 
 	fill := 0.0
+	stalled := false
 	if p.ring != nil {
 		fill = p.ring.FillRatio()
+	}
+	if p.state == StatePlaying && p.source != "" {
+		if p.otoPlayer != nil && p.otoPlayer.Err() != nil {
+			stalled = true
+		} else if p.ring != nil && p.ring.IsClosed() && (p.otoPlayer == nil || !p.otoPlayer.IsPlaying()) {
+			stalled = true
+		} else if last := p.lastDataAt.Load(); last > 0 && fill == 0 && time.Since(time.Unix(0, last)) >= 10*time.Second {
+			stalled = true
+		}
 	}
 	return Status{
 		State:       p.state,
@@ -320,6 +341,7 @@ func (p *Player) Status() Status {
 		Speed:       p.speed,
 		Volume:      p.volume,
 		BufferFill:  fill,
+		Stalled:     stalled,
 	}
 }
 
@@ -380,6 +402,7 @@ func (p *Player) startLocked(source string, startSec int, speed float64) error {
 	}
 
 	p.bytesRead.Store(0)
+	p.lastDataAt.Store(time.Now().UnixNano())
 	if p.eq != nil {
 		p.eq.ResetState()
 	}
@@ -398,6 +421,7 @@ func (p *Player) startLocked(source string, startSec int, speed float64) error {
 		fadeOutDec:     fadeOutDec,
 		crossfadeTotal: crossfadeBytes,
 		bytesRead:      &p.bytesRead,
+		lastDataAt:     &p.lastDataAt,
 		onEOF: func() {
 			if ctx.Err() == nil && p.onTrackEnd != nil {
 				go p.onTrackEnd()
@@ -503,6 +527,7 @@ type tapReader struct {
 	crossfadeTotal int
 	crossfadePos   int
 	bytesRead      *atomic.Int64
+	lastDataAt     *atomic.Int64
 	onEOF          func()
 	eofOnce        sync.Once
 }
@@ -562,6 +587,9 @@ func (t *tapReader) Read(p []byte) (int, error) {
 			t.norm.ProcessPCM(p[:n])
 		}
 		t.bytesRead.Add(int64(n))
+		if t.lastDataAt != nil {
+			t.lastDataAt.Store(time.Now().UnixNano())
+		}
 		t.tap.WritePCM(p[:n])
 	}
 	if err == io.EOF {

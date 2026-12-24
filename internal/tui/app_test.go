@@ -986,6 +986,31 @@ func TestPlayingTrackFollowAndIndicator(t *testing.T) {
 	}
 }
 
+func TestCheckPlaybackStallReconnectsOnce(t *testing.T) {
+	mp := newMockPlayer()
+	mp.status = audio.Status{
+		State:       audio.StatePlaying,
+		Source:      "https://example.test/track.mp3",
+		PositionSec: 34,
+		Speed:       1.0,
+		Volume:      1.0,
+		Stalled:     true,
+	}
+	app := NewApp(Options{Config: config.Default(), Player: mp})
+	it := db.MediaItem{ID: "rad_1", SourceType: "radio", SourceURI: mp.status.Source, TagsJSON: `["radio","track"]`, Title: "Pixel Dreams"}
+	app.playingItem = &it
+
+	app.checkPlaybackStall()
+	if !strings.Contains(app.statusNotice, "reconnecting") || app.stallRetriedID != "rad_1" {
+		t.Fatalf("expected single auto-reconnect notice, got %q retried=%q", app.statusNotice, app.stallRetriedID)
+	}
+
+	app.checkPlaybackStall()
+	if !strings.Contains(app.statusNotice, "press Enter") {
+		t.Fatalf("expected retry hint after second stall without loop, got %q", app.statusNotice)
+	}
+}
+
 func TestHeaderMonitorNoticeAndVisibleShuffleRestore(t *testing.T) {
 	mp := newMockPlayer()
 	mp.status.State = audio.StateMonitor

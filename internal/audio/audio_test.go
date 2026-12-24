@@ -75,8 +75,10 @@ func TestBuildFFmpegArgs(t *testing.T) {
 	}
 
 	httpArgs := buildFFmpegArgs("https://stream.example.com/lofi.mp3", 0, 1.0)
-	if !slices.Contains(httpArgs, "-reconnect") || !slices.Contains(httpArgs, "-reconnect_streamed") || !slices.Contains(httpArgs, "-reconnect_delay_max") {
-		t.Fatalf("expected reconnect flags for HTTP stream: %v", httpArgs)
+	for _, flag := range []string{"-timeout", "-reconnect", "-reconnect_streamed", "-reconnect_on_network_error", "-reconnect_max_retries", "-reconnect_delay_max", "-reconnect_delay_total_max"} {
+		if !slices.Contains(httpArgs, flag) {
+			t.Fatalf("expected %s flag for HTTP stream: %v", flag, httpArgs)
+		}
 	}
 }
 
