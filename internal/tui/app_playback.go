@@ -509,20 +509,34 @@ func (a *App) removeSelectedItem() tea.Cmd {
 }
 
 func (a *App) movePlaylistItem(delta int) tea.Cmd {
+	vis := a.visibleItemIndices()
+	if len(vis) == 0 || a.cursor < 0 || a.cursor >= len(vis) {
+		return nil
+	}
+	return a.movePlaylistItemTo(a.cursor + delta)
+}
+
+func (a *App) movePlaylistItemTo(target int) tea.Cmd {
 	if a.customPlaylistID == "" || a.opts.Store == nil {
 		a.statusNotice = "reorder: open a saved playlist first"
 		return nil
 	}
+	if a.shuffle {
+		a.statusNotice = "reorder: disable shuffle (s) first"
+		return nil
+	}
 	vis := a.visibleItemIndices()
-	if a.cursor < 0 || a.cursor >= len(vis) {
+	if a.cursor < 0 || a.cursor >= len(vis) || target < 0 || target >= len(vis) || target == a.cursor {
 		return nil
 	}
-	target := a.cursor + delta
-	if target < 0 || target >= len(vis) {
-		return nil
+	rawFrom, rawTo := vis[a.cursor], vis[target]
+	moved := a.items[rawFrom]
+	if rawFrom < rawTo {
+		copy(a.items[rawFrom:rawTo], a.items[rawFrom+1:rawTo+1])
+	} else {
+		copy(a.items[rawTo+1:rawFrom+1], a.items[rawTo:rawFrom])
 	}
-	rawA, rawB := vis[a.cursor], vis[target]
-	a.items[rawA], a.items[rawB] = a.items[rawB], a.items[rawA]
+	a.items[rawTo] = moved
 	a.cursor = target
 	a.syncPlayingIdx()
 	plID := a.customPlaylistID
@@ -535,7 +549,7 @@ func (a *App) movePlaylistItem(delta int) tea.Cmd {
 		if err := a.opts.Store.ReorderPlaylist(context.Background(), plID, ids); err != nil {
 			return statusNoticeMsg{err: err}
 		}
-		return statusNoticeMsg{notice: "reordered playlist: " + truncate(name, 24)}
+		return statusNoticeMsg{notice: fmt.Sprintf("moved to #%d in %s", rawTo+1, truncate(name, 20))}
 	}
 }
 

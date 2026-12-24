@@ -115,7 +115,7 @@ func (a *App) renderHelp(w, h int) string {
 		fg.Render("  s/z shuffle  r repeat   -/+ vol   m mute   e EQ   [/] spd   S sleep"),
 		"",
 		accent.Render("Playlists & Radio"),
-		fg.Render("  Tab/S-Tab tabs   p playlists   f fav   / filter   A next   x remove   J/K reorder"),
+		fg.Render("  Tab/S-Tab tabs   p playlists   f fav   / filter   A next   x remove   K/J/H/G reorder"),
 		fg.Render("  g radio browser (/ filter, Enter load/play, o peek, s save)"),
 		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)   R scan local dirs"),
 		fg.Render("  y sync servers   , settings"),

@@ -1231,6 +1231,25 @@ func TestPlaylistsRenameSaveQueueBulkAddAndReorder(t *testing.T) {
 	if err != nil || len(reordered) != 2 || reordered[0].ID != "t2" || reordered[1].ID != "t1" {
 		t.Fatalf("expected reordered playlist [t2 t1], got %+v err=%v", reordered, err)
 	}
+
+	// H moves selected track straight to #1; G moves it to the end.
+	app.cursor = 1
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	runAppCmd(app, cmd)
+	if app.cursor != 0 || app.items[0].ID != "t1" {
+		t.Fatalf("expected 'H' to move t1 to #1, got cursor=%d first=%s", app.cursor, app.items[0].ID)
+	}
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	runAppCmd(app, cmd)
+	if app.cursor != 1 || app.items[1].ID != "t1" {
+		t.Fatalf("expected 'G' to move t1 to end, got cursor=%d last=%s", app.cursor, app.items[1].ID)
+	}
+
+	// Esc exits saved/radio playlist straight back to the main library (no radio loop trap).
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.overlay != OverlayNone || app.customPlaylistName != "" || app.customPlaylistID != "" {
+		t.Fatalf("expected Esc to exit playlist back to library home, got overlay=%v name=%q id=%q", app.overlay, app.customPlaylistName, app.customPlaylistID)
+	}
 }
 
 func TestSettingsOverlayPersistsAndAppliesAudio(t *testing.T) {

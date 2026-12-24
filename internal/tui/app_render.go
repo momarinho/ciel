@@ -11,6 +11,13 @@ import (
 	"github.com/momarinho/ciel/internal/tui/modals"
 )
 
+func (a *App) visualizerHeight(innerH int) int {
+	if a.vis.Mode == VisMoon && innerH >= 24 {
+		return max(9, min(16, innerH/2))
+	}
+	return max(5, min(9, innerH/3))
+}
+
 func (a *App) View() string {
 	w := max(48, a.width)
 	h := max(16, a.height)
@@ -29,8 +36,8 @@ func (a *App) View() string {
 	header := a.renderHeader(innerW)
 	footer := a.renderFooter(innerW)
 
-	// Visualizer height: clean unobstructed strip.
-	visH := max(5, min(9, innerH/3))
+	// Visualizer height: clean unobstructed strip (taller for The Moon in compact mode).
+	visH := a.visualizerHeight(innerH)
 	visBlock := a.vis.Render(a.frame, innerW, visH, a.theme)
 
 	// Remaining height for body (header=3 lines, 3 hairlines=3, footer=1).
@@ -343,8 +350,12 @@ func (a *App) renderQueue(w, h int) string {
 			shf = "[SHF:ON]"
 		}
 		rpt := "[RPT:" + strings.ToUpper(a.repeat) + "]"
-		left := accent.Render("▸ "+truncate(a.customPlaylistName, max(8, w-48))) + "  " + muted.Render(shf+" "+rpt)
-		right := muted.Render(fmt.Sprintf("%d/%d%s · Esc radio · Tab lib", min(a.cursor+1, len(visIdx)), len(visIdx), nowTag))
+		left := accent.Render("▸ "+truncate(a.customPlaylistName, max(8, w-52))) + "  " + muted.Render(shf+" "+rpt)
+		navHint := "g radio · Esc lib"
+		if a.customPlaylistID != "" {
+			navHint = "K/J move · H top · Esc lib"
+		}
+		right := muted.Render(fmt.Sprintf("%d/%d%s · %s", min(a.cursor+1, len(visIdx)), len(visIdx), nowTag, navHint))
 		tabLine = joinLR(left, right, w)
 	} else {
 		var parts []string

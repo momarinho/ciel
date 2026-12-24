@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -8,246 +9,287 @@ import (
 	"github.com/momarinho/ciel/internal/audio"
 )
 
-type moonPalette struct {
-	star      lipgloss.Style
-	rim       lipgloss.Style
-	rimBright lipgloss.Style
-	earthDark lipgloss.Style
-	earthMid  lipgloss.Style
-	earthWarm lipgloss.Style
-	earthGlow lipgloss.Style
-	floorDark lipgloss.Style
-	floorMid  lipgloss.Style
-	floorLit  lipgloss.Style
-	leftCoat  lipgloss.Style
-	leftTrim  lipgloss.Style
-	leftHair  lipgloss.Style
-	rightCoat lipgloss.Style
-	rightSuit lipgloss.Style
-	rightHair lipgloss.Style
-	rightNeck lipgloss.Style
+// moonTone caches quantized RGB lipgloss styles so 60 FPS ASCII rendering stays fast.
+type moonTone struct {
+	styles map[uint32]lipgloss.Style
 }
 
-func buildMoonPalette(name string, t Theme) moonPalette {
-	mk := func(c lipgloss.Color) lipgloss.Style { return lipgloss.NewStyle().Foreground(c) }
-	switch name {
-	case "mono":
-		return moonPalette{
-			star:      mk("#71717a"),
-			rim:       mk("#a1a1aa"),
-			rimBright: mk("#f4f4f5"),
-			earthDark: mk("#3f3f46"),
-			earthMid:  mk("#71717a"),
-			earthWarm: mk("#d4d4d8"),
-			earthGlow: mk("#ffffff"),
-			floorDark: mk("#3f3f46"),
-			floorMid:  mk("#a1a1aa"),
-			floorLit:  mk("#f4f4f5"),
-			leftCoat:  mk("#e4e4e7"),
-			leftTrim:  mk("#ffffff"),
-			leftHair:  mk("#52525b"),
-			rightCoat: mk("#d4d4d8"),
-			rightSuit: mk("#52525b"),
-			rightHair: mk("#f4f4f5"),
-			rightNeck: mk("#a1a1aa"),
-		}
-	case "cyan":
-		return moonPalette{
-			star:      mk("#7dd3fc"),
-			rim:       mk("#0284c7"),
-			rimBright: mk("#bae6fd"),
-			earthDark: mk("#0c4a6e"),
-			earthMid:  mk("#0369a1"),
-			earthWarm: mk("#38bdf8"),
-			earthGlow: mk("#e0f2fe"),
-			floorDark: mk("#1e293b"),
-			floorMid:  mk("#64748b"),
-			floorLit:  mk("#e0f2fe"),
-			leftCoat:  mk("#bae6fd"),
-			leftTrim:  mk("#f0f9ff"),
-			leftHair:  mk("#334155"),
-			rightCoat: mk("#e2e8f0"),
-			rightSuit: mk("#334155"),
-			rightHair: mk("#f0f9ff"),
-			rightNeck: mk("#38bdf8"),
-		}
-	case "theme":
-		return moonPalette{
-			star:      mk(t.Muted),
-			rim:       mk(t.Accent),
-			rimBright: mk(t.Peak),
-			earthDark: mk(t.Border),
-			earthMid:  mk(t.Muted),
-			earthWarm: mk(t.Mid),
-			earthGlow: mk(t.Peak),
-			floorDark: mk(t.Muted),
-			floorMid:  mk(t.Fg),
-			floorLit:  mk(t.Peak),
-			leftCoat:  mk(t.High),
-			leftTrim:  mk(t.Accent),
-			leftHair:  mk(t.Border),
-			rightCoat: mk(t.Fg),
-			rightSuit: mk(t.Muted),
-			rightHair: mk(t.Accent2),
-			rightNeck: mk(t.Peak),
-		}
-	default: // "edgerunners"
-		return moonPalette{
-			star:      mk("#94a3b8"),
-			rim:       mk("#0284c7"),
-			rimBright: mk("#7dd3fc"),
-			earthDark: mk("#4a3728"),
-			earthMid:  mk("#8c6a3e"),
-			earthWarm: mk("#eab308"),
-			earthGlow: mk("#fef9c3"),
-			floorDark: mk("#475569"),
-			floorMid:  mk("#94a3b8"),
-			floorLit:  mk("#f8fafc"),
-			leftCoat:  mk("#facc15"),
-			leftTrim:  mk("#bae6fd"),
-			leftHair:  mk("#374151"),
-			rightCoat: mk("#e2e8f0"),
-			rightSuit: mk("#475569"),
-			rightHair: mk("#ddd6fe"),
-			rightNeck: mk("#fb7185"),
-		}
+func (mt *moonTone) get(c rgb) lipgloss.Style {
+	// Quantize each channel to multiples of 8 (32 levels/channel) for high cache hit rate.
+	rq := c.r & 0xf8
+	gq := c.g & 0xf8
+	bq := c.b & 0xf8
+	key := uint32(rq)<<16 | uint32(gq)<<8 | uint32(bq)
+	if s, ok := mt.styles[key]; ok {
+		return s
 	}
+	s := lipgloss.NewStyle().Foreground(lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", rq, gq, bq)))
+	mt.styles[key] = s
+	return s
+}
+
+func moonMix(a, b rgb, t float64) rgb {
+	return lerpRGB(a, b, clampUnit(t))
 }
 
 func moonRamp(charset string) []rune {
 	switch charset {
 	case "ascii":
-		return []rune{' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'}
+		return []rune{' ', '.', ',', ':', '-', '=', '+', '*', '#', '%', '@'}
 	case "shade":
 		return []rune{' ', '░', '▒', '▓', '█'}
 	case "braille":
 		return []rune{' ', '⠄', '⠆', '⠖', '⠶', '⠷', '⠿', '⡿', '⣿'}
-	default: // "code"
-		return []rune{' ', '.', ':', '/', ';', '$', '#', '@'}
+	default: // "code" — clean stippled density ramp inspired by terminal ASCII reels (no noisy slashes)
+		return []rune{' ', '.', ',', ':', '-', '=', '+', 's', 'S', '$', '#', '@'}
 	}
 }
 
-func pickRamp(ramp []rune, v float64) rune {
-	c := clampUnit(v)
+func moonPickChar(ramp []rune, lum float64) rune {
+	c := clampUnit(lum)
 	idx := int(math.Round(c * float64(len(ramp)-1)))
 	return ramp[idx]
 }
 
-// moonFigureHit classifies a normalized cell relative to the seated duo.
-// Both figures remain permanently intact (no dissolution) with a clear glowing
-// gap between them so Earth's central flare shines right through.
-// Returns (hit, kind):
-//
-//	left:  1=coat, 2=trim, 3=hair
-//	right: 4=coat, 5=suit, 6=hair, 7=neck
-func moonFigureHit(dx, ny, groundY, figH, sepX float64) (bool, uint8) {
-	ly := (groundY - ny) / figH // 0 at ground, 1 at top of head
-	if ly < 0 || ly > 1.04 {
-		return false, 0
+// Smooth deterministic value noise + FBM for high-contrast swirling Earth clouds/continents.
+func moonHash(ix, iy int) float64 {
+	n := math.Sin(float64(ix)*127.1+float64(iy)*311.7) * 43758.5453123
+	return n - math.Floor(n)
+}
+
+func moonNoise(x, y float64) float64 {
+	ix := int(math.Floor(x))
+	iy := int(math.Floor(y))
+	fx := x - float64(ix)
+	fy := y - float64(iy)
+	ux := fx * fx * (3.0 - 2.0*fx)
+	uy := fy * fy * (3.0 - 2.0*fy)
+	a := moonHash(ix, iy)
+	b := moonHash(ix+1, iy)
+	c := moonHash(ix, iy+1)
+	d := moonHash(ix+1, iy+1)
+	return a + (b-a)*ux + (c-a)*uy + (a-b-c+d)*ux*uy
+}
+
+func moonFBM(x, y float64) float64 {
+	sum := 0.0
+	amp := 0.52
+	freq := 1.0
+	for i := 0; i < 4; i++ {
+		sum += amp * moonNoise(x*freq, y*freq)
+		freq *= 2.07
+		amp *= 0.5
+	}
+	return sum
+}
+
+type moonThemeRGB struct {
+	star      rgb
+	rimDark   rgb
+	rimBright rgb
+	earthDeep rgb
+	earthMid  rgb
+	earthWarm rgb
+	earthHot  rgb
+	floorDark rgb
+	floorMid  rgb
+	floorLit  rgb
+	leftCoat  rgb
+	leftHi    rgb
+	leftTrim  rgb
+	leftHair  rgb
+	rightCoat rgb
+	rightHi   rgb
+	rightSuit rgb
+	rightHair rgb
+	rightNeck rgb
+}
+
+func buildMoonRGB(name string, t Theme) moonThemeRGB {
+	col := func(c lipgloss.Color, fb rgb) rgb {
+		if parsed, ok := parseColorRGB(c); ok {
+			return parsed
+		}
+		return fb
+	}
+	switch name {
+	case "mono":
+		return moonThemeRGB{
+			star: rgb{160, 165, 175}, rimDark: rgb{90, 90, 95}, rimBright: rgb{235, 235, 240},
+			earthDeep: rgb{22, 22, 24}, earthMid: rgb{88, 88, 94}, earthWarm: rgb{175, 175, 182}, earthHot: rgb{255, 255, 255},
+			floorDark: rgb{38, 38, 42}, floorMid: rgb{128, 128, 134}, floorLit: rgb{240, 240, 244},
+			leftCoat: rgb{215, 215, 220}, leftHi: rgb{255, 255, 255}, leftTrim: rgb{160, 160, 165}, leftHair: rgb{70, 70, 75},
+			rightCoat: rgb{200, 200, 206}, rightHi: rgb{245, 245, 248}, rightSuit: rgb{64, 64, 70}, rightHair: rgb{235, 235, 240}, rightNeck: rgb{150, 150, 155},
+		}
+	case "cyan":
+		return moonThemeRGB{
+			star: rgb{148, 210, 255}, rimDark: rgb{3, 105, 161}, rimBright: rgb{186, 230, 253},
+			earthDeep: rgb{7, 25, 45}, earthMid: rgb{12, 74, 110}, earthWarm: rgb{56, 189, 248}, earthHot: rgb{224, 242, 254},
+			floorDark: rgb{24, 38, 56}, floorMid: rgb{100, 128, 156}, floorLit: rgb{224, 242, 254},
+			leftCoat: rgb{125, 211, 252}, leftHi: rgb{240, 249, 255}, leftTrim: rgb{56, 189, 248}, leftHair: rgb{51, 65, 85},
+			rightCoat: rgb{203, 213, 225}, rightHi: rgb{248, 250, 252}, rightSuit: rgb{42, 58, 78}, rightHair: rgb{224, 242, 254}, rightNeck: rgb{56, 189, 248},
+		}
+	case "theme":
+		low := col(t.Low, rgb{56, 189, 248})
+		mid := col(t.Mid, rgb{168, 85, 247})
+		high := col(t.High, rgb{250, 204, 21})
+		peak := col(t.Peak, rgb{254, 249, 195})
+		muted := col(t.Muted, rgb{92, 100, 115})
+		fg := col(t.Fg, rgb{220, 230, 242})
+		accent := col(t.Accent, rgb{56, 189, 248})
+		accent2 := col(t.Accent2, rgb{192, 132, 252})
+		return moonThemeRGB{
+			star: muted, rimDark: low, rimBright: peak,
+			earthDeep: moonMix(muted, rgb{0, 0, 0}, 0.65), earthMid: mid, earthWarm: high, earthHot: peak,
+			floorDark: moonMix(muted, rgb{0, 0, 0}, 0.45), floorMid: fg, floorLit: peak,
+			leftCoat: high, leftHi: peak, leftTrim: accent, leftHair: muted,
+			rightCoat: fg, rightHi: peak, rightSuit: muted, rightHair: accent2, rightNeck: peak,
+		}
+	default: // "edgerunners"
+		return moonThemeRGB{
+			star: rgb{180, 195, 215}, rimDark: rgb{6, 95, 165}, rimBright: rgb{125, 218, 255},
+			earthDeep: rgb{38, 28, 20}, earthMid: rgb{122, 88, 44}, earthWarm: rgb{234, 179, 8}, earthHot: rgb{255, 250, 210},
+			floorDark: rgb{54, 58, 68}, floorMid: rgb{148, 154, 165}, floorLit: rgb{248, 246, 236},
+			leftCoat: rgb{234, 195, 20}, leftHi: rgb{254, 243, 160}, leftTrim: rgb{170, 230, 255}, leftHair: rgb{48, 54, 68},
+			rightCoat: rgb{214, 222, 236}, rightHi: rgb{250, 250, 255}, rightSuit: rgb{62, 70, 92}, rightHair: rgb{221, 210, 248}, rightNeck: rgb{244, 63, 94},
+		}
+	}
+}
+
+// moonFigureShade returns (hit, kind, shade[0..1], glyphHint) for the seated duo.
+// Both silhouettes remain intact with subtle 3D rim lighting from Earth's central flare.
+func moonFigureShade(dx, ny, groundY, figH, sepX float64) (bool, uint8, float64, rune) {
+	ly := (groundY - ny) / figH
+	if ly < 0 || ly > 1.05 {
+		return false, 0, 0, ' '
 	}
 
-	// Left seated figure (yellow/amber jacket, wide high collar, spiky dark hair).
+	// Left seated figure (yellow/amber jacket, wide high collar, dark hair).
 	lx := dx + sepX
 	if math.Abs(lx) <= 0.145 {
-		if ly >= 0.72 && ly <= 1.02 {
-			hd := (lx*lx)/(0.044*0.044) + ((ly-0.84)*(ly-0.84))/(0.145*0.145)
-			crest := lx > -0.015 && lx < 0.052 && ly > 0.87 && ly < 1.03 && math.Abs(lx-0.018) < (1.03-ly)*0.42
+		if ly >= 0.72 && ly <= 1.03 {
+			hd := (lx*lx)/(0.044*0.044) + ((ly-0.84)*(ly-0.84))/(0.148*0.148)
+			crest := lx > -0.015 && lx < 0.055 && ly > 0.87 && ly < 1.04 && math.Abs(lx-0.018) < (1.04-ly)*0.45
 			if hd <= 1.0 || crest {
-				return true, 3
+				shade := clampUnit(0.35 + (lx+0.04)*4.5 + (ly-0.78)*1.8)
+				return true, 3, shade, '@'
 			}
 		}
-		if ly >= 0.61 && ly < 0.74 && math.Abs(lx) <= 0.054 {
-			return true, 1
+		if ly >= 0.60 && ly < 0.74 && math.Abs(lx) <= 0.055 {
+			shade := clampUnit(0.55 + lx*6.5)
+			return true, 1, shade, '|'
 		}
-		if ly >= 0.02 && ly < 0.63 {
-			// Rounded shoulders narrowing slightly at waist and resting wide at base.
-			shoulderW := 0.072 + 0.014*math.Sin((ly-0.25)*math.Pi*1.4)
+		if ly >= 0.01 && ly < 0.63 {
+			sw := 0.074 + 0.015*math.Sin((ly-0.25)*math.Pi*1.4)
 			if ly < 0.22 {
-				shoulderW += (0.22 - ly) * 0.08
+				sw += (0.22 - ly) * 0.09
 			}
 			if ly > 0.50 {
-				shoulderW -= (ly - 0.50) * 0.18
+				sw -= (ly - 0.50) * 0.18
 			}
-			if math.Abs(lx) <= shoulderW {
+			if math.Abs(lx) <= sw {
+				// Jacket fold texture + brighter right edge facing Earth's golden flare.
+				fold := 0.5 + 0.5*math.Sin(lx*75.0+ly*8.0)
+				rim := clampUnit((lx/max(0.01, sw))*0.55 + 0.45)
+				shade := clampUnit(0.32 + rim*0.50 + fold*0.18)
 				if ly >= 0.43 && ly <= 0.49 {
-					return true, 2
+					return true, 2, shade, '='
 				}
-				return true, 1
+				glyph := '$'
+				if fold < 0.35 {
+					glyph = ';'
+				} else if lx > sw*0.55 {
+					glyph = '/'
+				} else if lx < -sw*0.55 {
+					glyph = '\\'
+				}
+				return true, 1, shade, glyph
 			}
 		}
-		// Outstretched planted arms touching the lunar dust.
 		if ly >= 0.0 && ly < 0.48 {
-			armX := 0.074 + (0.46-ly)*0.115
+			armX := 0.076 + (0.46-ly)*0.118
 			if math.Abs(math.Abs(lx)-armX) <= 0.021 {
-				return true, 1
+				g := '/'
+				if lx > 0 {
+					g = '\\'
+				}
+				return true, 1, 0.72, g
 			}
 		}
 	}
 
-	// Right seated figure (silver-lavender bob hair, pale jacket, dark suit, red neck accent).
+	// Right seated figure (lavender-silver bob hair, white open jacket, dark suit, red neck).
 	rx := dx - sepX
-	if math.Abs(rx) <= 0.135 {
-		if ly >= 0.70 && ly <= 0.99 {
-			hd := (rx*rx)/(0.044*0.044) + ((ly-0.83)*(ly-0.83))/(0.145*0.145)
+	if math.Abs(rx) <= 0.138 {
+		if ly >= 0.69 && ly <= 1.00 {
+			hd := (rx*rx)/(0.045*0.045) + ((ly-0.83)*(ly-0.83))/(0.148*0.148)
 			if hd <= 1.0 {
-				return true, 6
+				// Bright inner edge facing left toward Earth's flare.
+				shade := clampUnit(0.42 + (0.04-rx)*6.0 + (ly-0.78)*1.5)
+				return true, 6, shade, ':'
 			}
 		}
-		if ly >= 0.62 && ly < 0.70 && math.Abs(rx) <= 0.018 {
-			return true, 7
+		if ly >= 0.61 && ly < 0.70 && math.Abs(rx) <= 0.018 {
+			return true, 7, 0.95, ':'
 		}
-		if ly >= 0.02 && ly < 0.62 {
-			shoulderW := 0.064 + 0.012*math.Sin((ly-0.24)*math.Pi*1.4)
+		if ly >= 0.01 && ly < 0.62 {
+			sw := 0.066 + 0.013*math.Sin((ly-0.24)*math.Pi*1.4)
 			if ly < 0.22 {
-				shoulderW += (0.22 - ly) * 0.06
+				sw += (0.22 - ly) * 0.07
 			}
 			if ly > 0.50 {
-				shoulderW -= (ly - 0.50) * 0.16
+				sw -= (ly - 0.50) * 0.16
 			}
-			if math.Abs(rx) <= shoulderW {
-				if ly >= 0.50 || math.Abs(rx) >= shoulderW*0.42 {
-					return true, 4
+			if math.Abs(rx) <= sw {
+				rim := clampUnit((-rx/max(0.01, sw))*0.55 + 0.45)
+				fold := 0.5 + 0.5*math.Sin(rx*80.0-ly*7.0)
+				shade := clampUnit(0.32 + rim*0.48 + fold*0.20)
+				if ly >= 0.50 || math.Abs(rx) >= sw*0.42 {
+					g := '|'
+					if rx < -sw*0.45 {
+						g = '/'
+					} else if rx > sw*0.45 {
+						g = '\\'
+					}
+					return true, 4, shade, g
 				}
-				return true, 5
+				return true, 5, clampUnit(0.28 + rim*0.45), ';'
 			}
 		}
 		if ly >= 0.0 && ly < 0.46 {
-			armX := 0.068 + (0.44-ly)*0.10
-			if math.Abs(math.Abs(rx)-armX) <= 0.018 {
-				return true, 4
+			armX := 0.070 + (0.44-ly)*0.102
+			if math.Abs(math.Abs(rx)-armX) <= 0.019 {
+				g := '/'
+				if rx > 0 {
+					g = '\\'
+				}
+				return true, 4, 0.76, g
 			}
 		}
 	}
-	return false, 0
+	return false, 0, 0, ' '
 }
 
 func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 	cfg := v.Cava.Moon
 	cfg.Normalize()
 
-	pal := buildMoonPalette(cfg.Palette, t)
+	pal := buildMoonRGB(cfg.Palette, t)
 	ramp := moonRamp(cfg.Charset)
+	mt := moonTone{styles: make(map[uint32]lipgloss.Style, 128)}
 
-	// Clamp effective aspect slightly on ultra-wide compact bars so Earth spans wide
-	// and both silhouettes stay crisp instead of shrinking to a tiny center dot.
-	rawAspect := float64(w) / float64(max(1, h)*2)
-	aspect := rawAspect
-	sepX := 0.205
-	groundY := 0.80
-	figH := 0.41
-	earthBottomY := groundY - 0.10
-	earthR := 0.92 * cfg.EarthSize
-	if h <= 12 {
-		aspect = math.Min(rawAspect, 2.2)
-		sepX = 0.24
-		groundY = 0.77
-		figH = 0.52
-		earthBottomY = groundY - 0.11
-		earthR = 1.05 * cfg.EarthSize
-	}
+	// Keep TRUE circular cell aspect (≈2:1) everywhere so characters and Earth
+	// NEVER get squashed into flat pancakes on wide terminals or compact boxes.
+	cellAspect := 2.0
+	unitY := float64(max(1, h-1))
+	groundY := 0.79
+	figH := 0.40
+	sepX := 0.22
+	earthBottomY := groundY - 0.13
+	earthR := 0.90 * cfg.EarthSize
 	earthCY := earthBottomY - earthR
 
-	drift := v.phase * 0.28 * cfg.Speed
+	drift := v.phase * 0.22 * cfg.Speed
 	beat := (f.Bass*0.7 + f.RMS*0.3) * cfg.BeatPulse
 
 	var out strings.Builder
@@ -255,115 +297,123 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 		if row > 0 {
 			out.WriteByte('\n')
 		}
-		ny := float64(row) / float64(max(1, h-1))
+		ny := float64(row) / unitY
 		for col := 0; col < w; col++ {
-			nx := float64(col) / float64(max(1, w-1))
-			dx := (nx - 0.5) * aspect
+			dx := (float64(col) - float64(w-1)*0.5) / (unitY * cellAspect)
 
-			// 1. Both seated silhouettes (always intact, in foreground).
+			// 1. Both seated silhouettes (always intact, rim-lit, crisp foreground).
 			if cfg.Figures {
-				if hit, kind := moonFigureHit(dx, ny, groundY, figH, sepX); hit {
-					ch := moonFigureGlyph(kind, cfg.Charset, row+col)
-					var st lipgloss.Style
+				if hit, kind, shade, hint := moonFigureShade(dx, ny, groundY, figH, sepX); hit {
+					var colRGB rgb
 					switch kind {
 					case 1:
-						st = pal.leftCoat
+						colRGB = moonMix(pal.leftCoat, pal.leftHi, shade*0.75+beat*0.15)
 					case 2:
-						st = pal.leftTrim
+						colRGB = moonMix(pal.leftTrim, pal.leftHi, shade*0.5)
 					case 3:
-						st = pal.leftHair
+						colRGB = moonMix(pal.leftHair, pal.leftCoat, clampUnit(shade*0.45-0.12))
 					case 4:
-						st = pal.rightCoat
+						colRGB = moonMix(pal.rightCoat, pal.rightHi, shade*0.7+beat*0.12)
 					case 5:
-						st = pal.rightSuit
+						colRGB = moonMix(pal.rightSuit, pal.rightCoat, shade*0.45)
 					case 6:
-						st = pal.rightHair
+						colRGB = moonMix(pal.rightHair, pal.rightHi, shade*0.65)
 					default:
-						st = pal.rightNeck
+						colRGB = pal.rightNeck
 					}
-					out.WriteString(st.Render(string(ch)))
+					ch := hint
+					if cfg.Charset == "shade" || cfg.Charset == "braille" {
+						ch = moonPickChar(ramp, clampUnit(0.45+shade*0.55))
+					}
+					out.WriteString(mt.get(colRGB).Render(string(ch)))
 					continue
 				}
 			}
 
-			// 2. Rocky lunar ground lit by Earth's central glow.
+			// 2. Rocky lunar floor lit strongly below Earth's central glow.
 			if ny >= groundY {
 				gy := (ny - groundY) / max(0.01, 1.0-groundY)
-				rock := 0.5 + 0.25*math.Sin(dx*24.0+gy*9.0) + 0.25*math.Cos(dx*39.0-gy*17.0)
-				glow := math.Exp(-dx * dx * 3.8)
-				lum := clampUnit((0.18 + glow*0.80 + beat*0.14) * (0.55 + rock*0.55))
-				ch := pickRamp(ramp, lum)
-				if lum > 0.66 {
-					out.WriteString(pal.floorLit.Render(string(ch)))
-				} else if lum > 0.34 {
-					out.WriteString(pal.floorMid.Render(string(ch)))
-				} else {
-					out.WriteString(pal.floorDark.Render(string(ch)))
+				rock := moonFBM(dx*11.0, gy*6.0+1.7)
+				detail := moonNoise(dx*34.0, gy*18.0)
+				glow := math.Exp(-dx * dx * 3.4)
+				crest := 0.0
+				if row == int(math.Ceil(groundY*unitY)) {
+					crest = 0.22 // lit horizon ridge
 				}
+				lum := clampUnit((0.12 + glow*0.85 + crest + beat*0.12) * (0.42 + rock*0.58) * (0.72 + detail*0.40))
+				if lum < 0.06 {
+					out.WriteByte(' ')
+					continue
+				}
+				var colRGB rgb
+				if lum > 0.62 {
+					colRGB = moonMix(pal.floorMid, pal.floorLit, (lum-0.62)/0.38)
+				} else {
+					colRGB = moonMix(pal.floorDark, pal.floorMid, lum/0.62)
+				}
+				out.WriteString(mt.get(colRGB).Render(string(moonPickChar(ramp, lum))))
 				continue
 			}
 
-			// 3. Curved Earth lower hemisphere with tight cyan atmospheric rim & golden core.
+			// 3. Curved Earth lower hemisphere with tight cyan rim & high-contrast continents.
 			dy := ny - earthCY
 			dist := math.Sqrt(dx*dx + dy*dy)
 
-			if dist > earthR*0.955 && dist <= earthR*(1.032+beat*0.03) && ny > 0.03 {
-				rimFalloff := 1.0 - math.Abs(dist-earthR)/(earthR*(0.045+beat*0.03))
-				rimLum := clampUnit(rimFalloff*(0.85+beat*0.28) + f.Mid*0.10)
+			// Tight atmospheric cyan-blue halo hugging Earth's lower limb.
+			if dist > earthR*0.955 && dist <= earthR*(1.032+beat*0.025) && ny > 0.02 {
+				rimT := 1.0 - math.Abs(dist-earthR)/(earthR*(0.045+beat*0.025))
+				rimLum := clampUnit(rimT*(0.85+beat*0.28) + f.Mid*0.08)
 				if rimLum > 0.14 {
-					ch := pickRamp(ramp, rimLum)
-					if rimLum > 0.62 {
-						out.WriteString(pal.rimBright.Render(string(ch)))
-					} else {
-						out.WriteString(pal.rim.Render(string(ch)))
-					}
+					cRGB := moonMix(pal.rimDark, pal.rimBright, rimLum)
+					out.WriteString(mt.get(cRGB).Render(string(moonPickChar(ramp, rimLum))))
 					continue
 				}
 			}
 
-			if dist <= earthR*0.955 {
-				// Rich continent/cloud bands swirling softly across Earth's bowl.
-				swirl := math.Sin(dx*8.5+drift+math.Cos(ny*9.5)*0.9) * 0.45
-				swirl += math.Cos(dx*17.0-drift*0.5+ny*15.0) * 0.32
-				swirl += math.Sin((dx-ny)*25.0+drift*0.25) * 0.23
-				clouds := clampUnit(0.46 + swirl*0.54)
+			if dist <= earthR*0.962 {
+				// Domain-warped FBM yields intricate swirling continents/clouds against dark oceans.
+				wx := moonFBM(dx*3.8+drift*0.55, ny*4.2-drift*0.15)
+				wy := moonFBM(dx*3.8+4.3-drift*0.35, ny*4.2+2.1)
+				field := moonFBM(dx*5.2+wx*1.6+drift*0.45, ny*5.6+wy*1.4)
+				// High-contrast gamma curve creates crisp pitch-black ocean voids like the reel.
+				clouds := math.Pow(clampUnit((field-0.31)*1.82), 1.65)
 
-				// Warm golden sunflare glowing right between the seated silhouettes.
-				flareDX := dx
-				flareDY := (ny - (earthBottomY - 0.19)) * 1.4
-				flare := math.Exp(-(flareDX*flareDX + flareDY*flareDY) * (6.2 - min(2.4, beat*2.0)))
+				// Golden solar flare centered right behind the gap between both figures.
+				fdy := (ny - (earthBottomY - 0.18)) * 1.55
+				flare := math.Exp(-(dx*dx + fdy*fdy) * (9.2 - min(2.8, beat*2.2)))
 
-				topFade := clampUnit((ny + 0.22) * 1.32)
-				edgeFade := clampUnit((earthR - dist) / (earthR * 0.12))
-				lum := clampUnit((clouds*0.72 + flare*0.85 + beat*0.12) * topFade * (0.55 + edgeFade*0.45))
-				if lum > 0.12 {
-					ch := pickRamp(ramp, lum)
+				// Fade softly into dark upper space and outer corners.
+				topFade := clampUnit((ny + 0.08) * 1.38)
+				edgeFade := clampUnit((earthR - dist) / (earthR * 0.14))
+				lum := clampUnit((clouds*0.86 + flare*0.85 + beat*0.10) * topFade * (0.48 + edgeFade*0.52))
+
+				if lum > 0.08 {
+					var cRGB rgb
 					switch {
-					case flare > 0.48 && lum > 0.58:
-						out.WriteString(pal.earthGlow.Render(string(ch)))
-					case lum > 0.50:
-						out.WriteString(pal.earthWarm.Render(string(ch)))
-					case lum > 0.30:
-						out.WriteString(pal.earthMid.Render(string(ch)))
+					case flare > 0.46 && lum > 0.60:
+						cRGB = moonMix(pal.earthWarm, pal.earthHot, (lum-0.55)/0.45)
+					case lum > 0.44:
+						cRGB = moonMix(pal.earthMid, pal.earthWarm, (lum-0.44)/0.56)
 					default:
-						out.WriteString(pal.earthDark.Render(string(ch)))
+						cRGB = moonMix(pal.earthDeep, pal.earthMid, lum/0.44)
 					}
+					out.WriteString(mt.get(cRGB).Render(string(moonPickChar(ramp, lum))))
 					continue
 				}
 			}
 
-			// 4. Deep space stars (twinkling subtly with High/RMS).
+			// 4. Deep space stars twinkling softly on High/RMS.
 			if cfg.Stars {
-				hVal := math.Sin(float64(col*127+row*311)*0.17) * 43758.5453
-				frac := hVal - math.Floor(hVal)
-				if frac > 0.988-f.High*0.008 {
-					twinkle := math.Sin(v.phase*0.9 + frac*90.0)
-					if twinkle > 0.0 {
+				frac := moonHash(col*3+17, row*5+31)
+				if frac > 0.990-f.High*0.007 {
+					twinkle := math.Sin(v.phase*0.9 + frac*95.0)
+					if twinkle > 0.05 {
 						ch := '.'
-						if twinkle > 0.65 {
+						if twinkle > 0.68 {
 							ch = '*'
 						}
-						out.WriteString(pal.star.Render(string(ch)))
+						colRGB := moonMix(pal.floorDark, pal.star, twinkle)
+						out.WriteString(mt.get(colRGB).Render(string(ch)))
 						continue
 					}
 				}
@@ -373,37 +423,4 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 		}
 	}
 	return out.String()
-}
-
-func moonFigureGlyph(kind uint8, charset string, seed int) rune {
-	switch charset {
-	case "shade":
-		if kind == 3 || kind == 5 {
-			return '▓'
-		}
-		return '█'
-	case "braille":
-		return '⣿'
-	case "ascii":
-		switch kind {
-		case 1, 4:
-			return '#'
-		case 2, 7:
-			return '='
-		default:
-			return '@'
-		}
-	default: // "code"
-		switch kind {
-		case 1, 4:
-			if seed%3 == 0 {
-				return '$'
-			}
-			return '#'
-		case 2, 7:
-			return '='
-		default:
-			return '@'
-		}
-	}
 }

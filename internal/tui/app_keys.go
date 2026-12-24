@@ -300,7 +300,12 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		if a.customPlaylistName != "" {
-			a.overlay = OverlayRadio
+			a.customPlaylistID = ""
+			a.customPlaylistName = ""
+			a.queueFilter = ""
+			a.queueFiltering = false
+			a.applySourceTab()
+			a.statusNotice = "view: " + sourceTabs[a.sourceTab].label
 			return a, nil
 		}
 	case "tab":
@@ -342,6 +347,16 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "K":
 		if a.customPlaylistID != "" {
 			return a, a.movePlaylistItem(-1)
+		}
+	case "H":
+		if a.customPlaylistID != "" {
+			return a, a.movePlaylistItemTo(0)
+		}
+	case "G":
+		if a.customPlaylistID != "" {
+			if vis := a.visibleItemIndices(); len(vis) > 0 {
+				return a, a.movePlaylistItemTo(len(vis) - 1)
+			}
 		}
 	case "u":
 		a.overlay = OverlayAddURL
@@ -531,7 +546,7 @@ func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		h := max(16, a.height)
 		innerW := w - 4
 		innerH := h - 2
-		visH := max(5, min(9, innerH/3))
+		visH := a.visualizerHeight(innerH)
 
 		// Row 3 is header line 3 (progress bar).
 		if msg.Y == 3 && a.playingItem != nil && a.playingItem.DurationSec > 0 && !provider.IsLiveRadioItem(*a.playingItem) {
