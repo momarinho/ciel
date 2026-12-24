@@ -102,6 +102,12 @@ func TestCavaStylesOrientationsAndGradients(t *testing.T) {
 	if len(gs) != h {
 		t.Fatalf("expected %d gradient styles, got %d", h, len(gs))
 	}
+
+	// Ensure ANSI 'default' theme preserves native ANSI stops instead of fake hardcoded hex.
+	ansiStyles := v.getGradientStyles(4, Themes[0], []string{"2", "6", "3", "1"})
+	if fg := ansiStyles[0].GetForeground(); fg != Themes[0].Low {
+		t.Fatalf("expected native ANSI foreground %q, got %q", Themes[0].Low, fg)
+	}
 }
 
 func TestDriversHighCustomizationsRenderExactHeight(t *testing.T) {

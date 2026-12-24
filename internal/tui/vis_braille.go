@@ -13,30 +13,8 @@ type rgb struct {
 	r, g, b uint8
 }
 
-var ansi16RGB = map[string]rgb{
-	"0":  {0x1e, 0x1e, 0x1e},
-	"1":  {0xe0, 0x55, 0x55},
-	"2":  {0x50, 0xc8, 0x78},
-	"3":  {0xf0, 0xc6, 0x74},
-	"4":  {0x5f, 0x87, 0xff},
-	"5":  {0xbb, 0x86, 0xfc},
-	"6":  {0x56, 0xc6, 0xd8},
-	"7":  {0xd8, 0xd8, 0xd8},
-	"8":  {0x6c, 0x6c, 0x6c},
-	"9":  {0xff, 0x6e, 0x6e},
-	"10": {0x69, 0xff, 0x94},
-	"11": {0xff, 0xff, 0xa5},
-	"12": {0x80, 0xb8, 0xff},
-	"13": {0xd6, 0xac, 0xff},
-	"14": {0xa4, 0xff, 0xff},
-	"15": {0xff, 0xff, 0xff},
-}
-
 func parseColorRGB(c lipgloss.Color) (rgb, bool) {
 	s := strings.TrimSpace(string(c))
-	if col, ok := ansi16RGB[s]; ok {
-		return col, true
-	}
 	s = strings.TrimPrefix(s, "#")
 	if len(s) != 6 {
 		return rgb{}, false
@@ -87,11 +65,20 @@ func (v *Visualizer) getGradientStyles(height int, t Theme, custom []string) []l
 
 	styles := make([]lipgloss.Style, height)
 	if len(stops) < 2 {
-		fallback := []lipgloss.Color{t.Low, t.Mid, t.High, t.Peak}
+		// Preserve native ANSI terminal colors rather than converting them to fake hex RGB.
+		raw := make([]lipgloss.Color, 0, len(custom))
+		for _, s := range custom {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				raw = append(raw, lipgloss.Color(trimmed))
+			}
+		}
+		if len(raw) < 2 {
+			raw = []lipgloss.Color{t.Low, t.Mid, t.High, t.Peak}
+		}
 		for i := 0; i < height; i++ {
 			ratio := float64(i) / float64(max(1, height-1))
-			idx := int(math.Round(ratio * float64(len(fallback)-1)))
-			styles[i] = lipgloss.NewStyle().Foreground(fallback[idx])
+			idx := int(math.Round(ratio * float64(len(raw)-1)))
+			styles[i] = lipgloss.NewStyle().Foreground(raw[idx])
 		}
 	} else {
 		for i := 0; i < height; i++ {
