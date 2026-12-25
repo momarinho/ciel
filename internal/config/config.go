@@ -118,7 +118,7 @@ type RadioConfig struct {
 }
 
 type VisualizerConfig struct {
-	Mode           string            `toml:"mode"`        // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope | moon | rooftop
+	Mode           string            `toml:"mode"`        // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope | rooftop
 	BarStyle       string            `toml:"bar_style"`   // cava | led | block | dot
 	Bars           int               `toml:"bars"`        // 0 = auto
 	BarWidth       int               `toml:"bar_width"`   // 1..6
@@ -137,16 +137,15 @@ type VisualizerConfig struct {
 	Hyperspace     HyperspaceConfig  `toml:"hyperspace"`
 	DriversHigh    DriversHighConfig `toml:"drivers_high"`
 	Scope          ScopeConfig       `toml:"scope"`
-	Moon           MoonConfig        `toml:"moon"`
 	Rooftop        RooftopConfig     `toml:"rooftop"`
 }
 
 type RooftopConfig struct {
-	Charset   string  `toml:"charset"`    // auto | kitty | braille | hd | ascii | code | shade
+	Charset   string  `toml:"charset"`    // auto | kitty | micro-ascii | braille | hd | ascii | code | shade
 	Palette   string  `toml:"palette"`    // ink | amber | cyan | theme
 	ImagePath string  `toml:"image_path"` // optional local PNG/JPG frame (never bundled in repo)
-	Clouds    bool    `toml:"clouds"`     // show dramatic billowing sky clouds
-	Figure    bool    `toml:"figure"`     // show seated rooftop silhouette
+	Clouds    bool    `toml:"clouds"`     // show drifting sky clouds
+	Figure    bool    `toml:"figure"`     // show seated rooftop silhouette + animated cigarette smoke
 	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
 	Speed     float64 `toml:"speed"`      // 0.2..3.0
 }
@@ -164,7 +163,7 @@ func DefaultRooftop() RooftopConfig {
 
 func (r *RooftopConfig) Normalize() {
 	switch strings.ToLower(strings.TrimSpace(r.Charset)) {
-	case "auto", "kitty", "braille", "hd", "ascii", "code", "shade":
+	case "auto", "kitty", "micro-ascii", "braille", "hd", "ascii", "code", "shade":
 		r.Charset = strings.ToLower(strings.TrimSpace(r.Charset))
 	default:
 		r.Charset = "auto"
@@ -183,56 +182,6 @@ func (r *RooftopConfig) Normalize() {
 	}
 	if r.Speed < 0.2 || r.Speed > 3.0 {
 		r.Speed = 1.0
-	}
-}
-
-type MoonConfig struct {
-	Charset   string  `toml:"charset"`    // auto | kitty | braille | hd | ascii | code | shade
-	Palette   string  `toml:"palette"`    // edgerunners | theme | cyan | mono
-	ImagePath string  `toml:"image_path"` // optional local PNG/JPG frame (never bundled in repo)
-	Figures   bool    `toml:"figures"`    // show both seated silhouettes
-	Stars     bool    `toml:"stars"`      // show twinkling stars in deep space
-	EarthSize float64 `toml:"earth_size"` // 0.6..1.4
-	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
-	Speed     float64 `toml:"speed"`      // 0.2..3.0
-}
-
-func DefaultMoon() MoonConfig {
-	return MoonConfig{
-		Charset:   "auto",
-		Palette:   "edgerunners",
-		Figures:   true,
-		Stars:     true,
-		EarthSize: 1.0,
-		BeatPulse: 1.0,
-		Speed:     1.0,
-	}
-}
-
-func (m *MoonConfig) Normalize() {
-	switch strings.ToLower(strings.TrimSpace(m.Charset)) {
-	case "auto", "kitty", "braille", "hd", "ascii", "code", "shade":
-		m.Charset = strings.ToLower(strings.TrimSpace(m.Charset))
-	default:
-		m.Charset = "auto"
-	}
-	switch strings.ToLower(strings.TrimSpace(m.Palette)) {
-	case "edgerunners", "theme", "cyan", "mono":
-		m.Palette = strings.ToLower(strings.TrimSpace(m.Palette))
-	default:
-		m.Palette = "edgerunners"
-	}
-	if m.EarthSize < 0.6 || m.EarthSize > 1.4 {
-		m.EarthSize = 1.0
-	}
-	if m.BeatPulse < 0 {
-		m.BeatPulse = 0
-	}
-	if m.BeatPulse > 2.0 {
-		m.BeatPulse = 2.0
-	}
-	if m.Speed < 0.2 || m.Speed > 3.0 {
-		m.Speed = 1.0
 	}
 }
 
@@ -619,14 +568,13 @@ func DefaultVisualizer() VisualizerConfig {
 		Hyperspace:     DefaultHyperspace(),
 		DriversHigh:    DefaultDriversHigh(),
 		Scope:          DefaultScope(),
-		Moon:           DefaultMoon(),
 		Rooftop:        DefaultRooftop(),
 	}
 }
 
 func (v *VisualizerConfig) Normalize() {
 	switch strings.ToLower(strings.TrimSpace(v.Mode)) {
-	case "arc-en-ciel", "bebop", "cava", "hyperspace", "drivers-high", "scope", "moon", "rooftop":
+	case "arc-en-ciel", "bebop", "cava", "hyperspace", "drivers-high", "scope", "rooftop":
 		v.Mode = strings.ToLower(strings.TrimSpace(v.Mode))
 	default:
 		v.Mode = "arc-en-ciel"
@@ -693,7 +641,6 @@ func (v *VisualizerConfig) Normalize() {
 	v.Hyperspace.Normalize()
 	v.DriversHigh.Normalize()
 	v.Scope.Normalize()
-	v.Moon.Normalize()
 	v.Rooftop.Normalize()
 }
 

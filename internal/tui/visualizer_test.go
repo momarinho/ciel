@@ -41,14 +41,11 @@ func TestAllVisualizerModesRenderExactHeight(t *testing.T) {
 		}
 		v.NextMode()
 	}
-	if visModeCount != 8 {
-		t.Fatalf("expected 8 visualizer modes, got %d", visModeCount)
+	if visModeCount != 7 {
+		t.Fatalf("expected 7 visualizer modes, got %d", visModeCount)
 	}
 	if ParseVisMode("rooftop") != VisRooftop {
 		t.Fatalf("expected ParseVisMode('rooftop') == VisRooftop")
-	}
-	if ParseVisMode("moon") != VisMoon {
-		t.Fatalf("expected ParseVisMode('moon') == VisMoon")
 	}
 	if ParseVisMode("cava") != VisCava {
 		t.Fatalf("expected ParseVisMode('cava') == VisCava")
@@ -248,27 +245,9 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 		}
 	}
 
-	// The Moon
-	v = NewVisualizer(VisMoon)
-	for _, cs := range []string{"auto", "kitty", "braille", "hd", "ascii", "code", "shade"} {
-		for _, pal := range []string{"edgerunners", "theme", "cyan", "mono"} {
-			cfg := config.DefaultVisualizer()
-			cfg.Moon.Charset = cs
-			cfg.Moon.Palette = pal
-			cfg.Moon.Figures = true
-			cfg.Moon.Stars = true
-			cfg.Moon.EarthSize = 1.1
-			cfg.Moon.BeatPulse = 1.2
-			v.SetCavaConfig(cfg)
-			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
-				t.Fatalf("moon charset=%s palette=%s: got %d lines, want %d", cs, pal, len(lines), h)
-			}
-		}
-	}
-
 	// GTO Rooftop
 	v = NewVisualizer(VisRooftop)
-	for _, cs := range []string{"auto", "kitty", "braille", "hd", "ascii", "code", "shade"} {
+	for _, cs := range []string{"auto", "kitty", "micro-ascii", "braille", "hd", "ascii", "code", "shade"} {
 		for _, pal := range []string{"ink", "amber", "cyan", "theme"} {
 			cfg := config.DefaultVisualizer()
 			cfg.Rooftop.Charset = cs
@@ -283,15 +262,13 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 		}
 	}
 
-	// Verify exact line counts across wide compact dropdown strip and fullscreen.
-	for _, mode := range []VisMode{VisMoon, VisRooftop} {
-		v = NewVisualizer(mode)
-		cfg := config.DefaultVisualizer()
-		v.SetCavaConfig(cfg)
-		for _, dims := range [][2]int{{116, 14}, {120, 30}} {
-			if lines := strings.Split(v.Render(frame, dims[0], dims[1], th), "\n"); len(lines) != dims[1] {
-				t.Fatalf("mode=%s dims=%dx%d: got %d lines, want %d", mode, dims[0], dims[1], len(lines), dims[1])
-			}
+	// Verify exact line counts across dropdown, compact, fullscreen, and tall zoomed-out windows.
+	v = NewVisualizer(VisRooftop)
+	cfg := config.DefaultVisualizer()
+	v.SetCavaConfig(cfg)
+	for _, dims := range [][2]int{{116, 9}, {116, 14}, {120, 32}, {180, 48}} {
+		if lines := strings.Split(v.Render(frame, dims[0], dims[1], th), "\n"); len(lines) != dims[1] {
+			t.Fatalf("mode=%s dims=%dx%d: got %d lines, want %d", VisRooftop, dims[0], dims[1], len(lines), dims[1])
 		}
 	}
 }

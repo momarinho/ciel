@@ -12,8 +12,9 @@ import (
 )
 
 func (a *App) visualizerHeight(innerH int) int {
-	if (a.vis.Mode == VisMoon || a.vis.Mode == VisRooftop) && innerH >= 24 {
-		return max(9, min(16, innerH/2))
+	if a.vis.Mode == VisRooftop && innerH >= 18 {
+		want := max(9, min(36, (innerH*45)/100))
+		return min(want, max(5, innerH-11))
 	}
 	return max(5, min(9, innerH/3))
 }
@@ -36,7 +37,7 @@ func (a *App) View() string {
 	header := a.renderHeader(innerW)
 	footer := a.renderFooter(innerW)
 
-	// Visualizer height: clean unobstructed strip (taller for The Moon in compact mode).
+	// Visualizer height: clean unobstructed strip (taller for GTO Rooftop in compact mode).
 	visH := a.visualizerHeight(innerH)
 	visBlock := a.vis.Render(a.frame, innerW, visH, a.theme)
 

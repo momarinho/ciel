@@ -18,7 +18,6 @@ const (
 	VisHyperspace
 	VisDriversHigh
 	VisPodcastScope
-	VisMoon
 	VisRooftop
 	visModeCount
 )
@@ -37,8 +36,6 @@ func (m VisMode) String() string {
 		return "Driver's High"
 	case VisPodcastScope:
 		return "Podcast Scope"
-	case VisMoon:
-		return "The Moon"
 	case VisRooftop:
 		return "GTO Rooftop"
 	default:
@@ -60,8 +57,6 @@ func (m VisMode) Slug() string {
 		return "drivers-high"
 	case VisPodcastScope:
 		return "scope"
-	case VisMoon:
-		return "moon"
 	case VisRooftop:
 		return "rooftop"
 	default:
@@ -81,8 +76,6 @@ func ParseVisMode(name string) VisMode {
 		return VisDriversHigh
 	case "scope", "podcast", "podcast-scope":
 		return VisPodcastScope
-	case "moon", "the-moon", "the moon":
-		return VisMoon
 	case "rooftop", "gto", "gto-rooftop", "gto rooftop":
 		return VisRooftop
 	default:
@@ -157,8 +150,6 @@ func (v *Visualizer) Render(frame audio.Frame, width, height int, theme Theme) s
 		return v.renderDriversHigh(frame, width, height, theme)
 	case VisPodcastScope:
 		return v.renderScope(frame, width, height, theme)
-	case VisMoon:
-		return v.renderMoon(frame, width, height, theme)
 	case VisRooftop:
 		return v.renderRooftop(frame, width, height, theme)
 	default:

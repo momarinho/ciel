@@ -719,7 +719,6 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 		{VisHyperspace, "Core Glow"},
 		{VisDriversHigh, "Skyline"},
 		{VisPodcastScope, "Stereo"},
-		{VisMoon, "Earth Size"},
 		{VisRooftop, "Clouds"},
 	}
 	for _, tc := range cases {
