@@ -217,30 +217,22 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 	return out
 }
 
-func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64, closeUp bool) {
+func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64) {
 	b := src.Bounds()
 	iw, ih := b.Dx(), b.Dy()
 	if iw <= 0 || ih <= 0 {
 		return
 	}
 
-	cropU0, cropU1, cropV0, cropV1 := 0.0, 1.0, 0.0, 1.0
-	if closeUp {
-		// Focus cleanly on Onizuka + cigarette smoke + AC boxes + doorway in compact braille.
-		cropU0, cropU1 = 0.35, 0.98
-		cropV0, cropV1 = 0.16, 0.99
-	}
-	cropW := cropU1 - cropU0
-	cropH := cropV1 - cropV0
-	cropAspect := (cropW * float64(iw)) / (cropH * float64(ih))
+	srcAspect := float64(iw) / float64(ih)
 
 	worldW := float64(cv.w)
 	worldH := float64(cv.h)
 	drawH := worldH
-	drawW := drawH * cropAspect
+	drawW := drawH * srcAspect
 	if drawW > worldW {
 		drawW = worldW
-		drawH = drawW / cropAspect
+		drawH = drawW / srcAspect
 	}
 	originX := (worldW - drawW) * 0.5
 	originY := (worldH - drawH) * 0.5
@@ -249,26 +241,20 @@ func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalett
 	stride := src.Stride
 
 	for py := 0; py < cv.h; py++ {
-		nv0 := (float64(py) - originY) / drawH
-		nv1 := (float64(py+1) - originY) / drawH
-		nv := (nv0 + nv1) * 0.5
-		if nv < 0 || nv >= 1 {
+		v0 := (float64(py) - originY) / drawH
+		v1 := (float64(py+1) - originY) / drawH
+		v := (v0 + v1) * 0.5
+		if v < 0 || v >= 1 {
 			continue
 		}
-		v0 := cropV0 + nv0*cropH
-		v1 := cropV0 + nv1*cropH
-		v := (v0 + v1) * 0.5
 
 		for px := 0; px < cv.w; px++ {
-			nu0 := (float64(px) - originX) / drawW
-			nu1 := (float64(px+1) - originX) / drawW
-			nu := (nu0 + nu1) * 0.5
-			if nu < 0 || nu >= 1 {
+			u0 := (float64(px) - originX) / drawW
+			u1 := (float64(px+1) - originX) / drawW
+			u := (u0 + u1) * 0.5
+			if u < 0 || u >= 1 {
 				continue
 			}
-			u0 := cropU0 + nu0*cropW
-			u1 := cropU0 + nu1*cropW
-			u := (u0 + u1) * 0.5
 
 			du, dv := 0.0, 0.0
 			if cfg.Clouds {
@@ -337,7 +323,7 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 		}
 		cv := newPixelCanvas(w*2, h*4)
 		cv.fill(pal.ink, 0.0, false)
-		renderRooftopFromImage(cv, artImg, pal, cfg, v.phase, beat, h < 36)
+		renderRooftopFromImage(cv, artImg, pal, cfg, v.phase, beat)
 		return cv.renderBraille(0.14)
 	}
 
