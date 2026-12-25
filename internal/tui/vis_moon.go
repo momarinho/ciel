@@ -32,24 +32,7 @@ func moonMix(a, b rgb, t float64) rgb {
 	return lerpRGB(a, b, clampUnit(t))
 }
 
-func moonRamp(charset string) []rune {
-	switch charset {
-	case "ascii":
-		return []rune{' ', '.', ',', ':', '-', '=', '+', '*', '#', '%', '@'}
-	case "shade":
-		return []rune{' ', '░', '▒', '▓', '█'}
-	case "braille":
-		return []rune{' ', '⠄', '⠆', '⠖', '⠶', '⠷', '⠿', '⡿', '⣿'}
-	default: // "code" — clean stippled density ramp inspired by terminal ASCII reels (no noisy slashes)
-		return []rune{' ', '.', ',', ':', '-', '=', '+', 's', 'S', '$', '#', '@'}
-	}
-}
-
-func moonPickChar(ramp []rune, lum float64) rune {
-	c := clampUnit(lum)
-	idx := int(math.Round(c * float64(len(ramp)-1)))
-	return ramp[idx]
-}
+// Keep existing moonRamp/moonPickChar removed in favor of shared vis_ascii_fx.go.
 
 // Smooth deterministic value noise + FBM for high-contrast swirling Earth clouds/continents.
 func moonHash(ix, iy int) float64 {
@@ -275,7 +258,7 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 	cfg.Normalize()
 
 	pal := buildMoonRGB(cfg.Palette, t)
-	ramp := moonRamp(cfg.Charset)
+	ramp := selectASCIIRamp(cfg.Charset)
 	mt := moonTone{styles: make(map[uint32]lipgloss.Style, 128)}
 
 	// Keep TRUE circular cell aspect (≈2:1) everywhere so characters and Earth
@@ -292,14 +275,18 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 	drift := v.phase * 0.22 * cfg.Speed
 	beat := (f.Bass*0.7 + f.RMS*0.3) * cfg.BeatPulse
 
-	var out strings.Builder
+	nCells := w * h
+	lumBuf := make([]float64, nCells)
+	rgbBuf := make([]rgb, nCells)
+	charBuf := make([]rune, nCells)
+	isFig := make([]bool, nCells)
+
 	for row := 0; row < h; row++ {
-		if row > 0 {
-			out.WriteByte('\n')
-		}
 		ny := float64(row) / unitY
 		for col := 0; col < w; col++ {
+			idx := row*w + col
 			dx := (float64(col) - float64(w-1)*0.5) / (unitY * cellAspect)
+			charBuf[idx] = ' '
 
 			// 1. Both seated silhouettes (always intact, rim-lit, crisp foreground).
 			if cfg.Figures {
@@ -307,25 +294,31 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 					var colRGB rgb
 					switch kind {
 					case 1:
-						colRGB = moonMix(pal.leftCoat, pal.leftHi, shade*0.75+beat*0.15)
+						colRGB = moonMix(pal.leftCoat, pal.leftHi, shade*0.78+beat*0.16)
 					case 2:
-						colRGB = moonMix(pal.leftTrim, pal.leftHi, shade*0.5)
+						colRGB = moonMix(pal.leftTrim, pal.leftHi, shade*0.52)
 					case 3:
 						colRGB = moonMix(pal.leftHair, pal.leftCoat, clampUnit(shade*0.45-0.12))
 					case 4:
-						colRGB = moonMix(pal.rightCoat, pal.rightHi, shade*0.7+beat*0.12)
+						colRGB = moonMix(pal.rightCoat, pal.rightHi, shade*0.74+beat*0.14)
 					case 5:
-						colRGB = moonMix(pal.rightSuit, pal.rightCoat, shade*0.45)
+						colRGB = moonMix(pal.rightSuit, pal.rightCoat, shade*0.48)
 					case 6:
-						colRGB = moonMix(pal.rightHair, pal.rightHi, shade*0.65)
+						colRGB = moonMix(pal.rightHair, pal.rightHi, shade*0.68)
 					default:
 						colRGB = pal.rightNeck
 					}
-					ch := hint
-					if cfg.Charset == "shade" || cfg.Charset == "braille" {
-						ch = moonPickChar(ramp, clampUnit(0.45+shade*0.55))
+					lum := clampUnit(0.30 + shade*0.70)
+					lumBuf[idx] = lum
+					rgbBuf[idx] = colRGB
+					isFig[idx] = true
+					if cfg.Charset == "ascii" {
+						charBuf[idx] = sampleRamp(ramp, clampUnit(lum+bayerOffset(row, col, 0.05)))
+					} else if cfg.Charset == "shade" || cfg.Charset == "braille" {
+						charBuf[idx] = sampleRamp(ramp, clampUnit(0.45+shade*0.55))
+					} else {
+						charBuf[idx] = hint
 					}
-					out.WriteString(mt.get(colRGB).Render(string(ch)))
 					continue
 				}
 			}
@@ -338,20 +331,20 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 				glow := math.Exp(-dx * dx * 3.4)
 				crest := 0.0
 				if row == int(math.Ceil(groundY*unitY)) {
-					crest = 0.22 // lit horizon ridge
+					crest = 0.24
 				}
-				lum := clampUnit((0.12 + glow*0.85 + crest + beat*0.12) * (0.42 + rock*0.58) * (0.72 + detail*0.40))
+				lum := clampUnit((0.12 + glow*0.86 + crest + beat*0.12) * (0.42 + rock*0.58) * (0.72 + detail*0.40))
 				if lum < 0.06 {
-					out.WriteByte(' ')
 					continue
 				}
-				var colRGB rgb
+				dithered := clampUnit(lum + bayerOffset(row, col, 0.06))
+				lumBuf[idx] = lum
 				if lum > 0.62 {
-					colRGB = moonMix(pal.floorMid, pal.floorLit, (lum-0.62)/0.38)
+					rgbBuf[idx] = moonMix(pal.floorMid, pal.floorLit, (lum-0.62)/0.38)
 				} else {
-					colRGB = moonMix(pal.floorDark, pal.floorMid, lum/0.62)
+					rgbBuf[idx] = moonMix(pal.floorDark, pal.floorMid, lum/0.62)
 				}
-				out.WriteString(mt.get(colRGB).Render(string(moonPickChar(ramp, lum))))
+				charBuf[idx] = sampleRamp(ramp, dithered)
 				continue
 			}
 
@@ -359,50 +352,49 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 			dy := ny - earthCY
 			dist := math.Sqrt(dx*dx + dy*dy)
 
-			// Tight atmospheric cyan-blue halo hugging Earth's lower limb.
 			if dist > earthR*0.955 && dist <= earthR*(1.032+beat*0.025) && ny > 0.02 {
 				rimT := 1.0 - math.Abs(dist-earthR)/(earthR*(0.045+beat*0.025))
 				rimLum := clampUnit(rimT*(0.85+beat*0.28) + f.Mid*0.08)
 				if rimLum > 0.14 {
-					cRGB := moonMix(pal.rimDark, pal.rimBright, rimLum)
-					out.WriteString(mt.get(cRGB).Render(string(moonPickChar(ramp, rimLum))))
+					dithered := clampUnit(rimLum + bayerOffset(row, col, 0.05))
+					lumBuf[idx] = rimLum
+					rgbBuf[idx] = moonMix(pal.rimDark, pal.rimBright, rimLum)
+					charBuf[idx] = sampleRamp(ramp, dithered)
 					continue
 				}
 			}
 
 			if dist <= earthR*0.962 {
-				// Domain-warped FBM yields intricate swirling continents/clouds against dark oceans.
 				wx := moonFBM(dx*3.8+drift*0.55, ny*4.2-drift*0.15)
 				wy := moonFBM(dx*3.8+4.3-drift*0.35, ny*4.2+2.1)
 				field := moonFBM(dx*5.2+wx*1.6+drift*0.45, ny*5.6+wy*1.4)
-				// High-contrast gamma curve creates crisp pitch-black ocean voids like the reel.
 				clouds := math.Pow(clampUnit((field-0.31)*1.82), 1.65)
 
-				// Golden solar flare centered right behind the gap between both figures.
 				fdy := (ny - (earthBottomY - 0.18)) * 1.55
 				flare := math.Exp(-(dx*dx + fdy*fdy) * (9.2 - min(2.8, beat*2.2)))
 
-				// Fade softly into dark upper space and outer corners.
 				topFade := clampUnit((ny + 0.08) * 1.38)
 				edgeFade := clampUnit((earthR - dist) / (earthR * 0.14))
 				lum := clampUnit((clouds*0.86 + flare*0.85 + beat*0.10) * topFade * (0.48 + edgeFade*0.52))
 
 				if lum > 0.08 {
-					var cRGB rgb
+					dithered := clampUnit(lum + bayerOffset(row, col, 0.055))
+					lumBuf[idx] = lum
 					switch {
 					case flare > 0.46 && lum > 0.60:
-						cRGB = moonMix(pal.earthWarm, pal.earthHot, (lum-0.55)/0.45)
+						rgbBuf[idx] = moonMix(pal.earthWarm, pal.earthHot, (lum-0.55)/0.45)
 					case lum > 0.44:
-						cRGB = moonMix(pal.earthMid, pal.earthWarm, (lum-0.44)/0.56)
+						rgbBuf[idx] = moonMix(pal.earthMid, pal.earthWarm, (lum-0.44)/0.56)
 					default:
-						cRGB = moonMix(pal.earthDeep, pal.earthMid, lum/0.44)
+						rgbBuf[idx] = moonMix(pal.earthDeep, pal.earthMid, lum/0.44)
 					}
-					out.WriteString(mt.get(cRGB).Render(string(moonPickChar(ramp, lum))))
+					charBuf[idx] = sampleRamp(ramp, dithered)
 					continue
 				}
 			}
 
 			// 4. Deep space stars twinkling softly on High/RMS.
+			// Keep lumBuf at 0 so single-pixel stars never trigger Sobel edges on neighbors.
 			if cfg.Stars {
 				frac := moonHash(col*3+17, row*5+31)
 				if frac > 0.990-f.High*0.007 {
@@ -412,14 +404,38 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 						if twinkle > 0.68 {
 							ch = '*'
 						}
-						colRGB := moonMix(pal.floorDark, pal.star, twinkle)
-						out.WriteString(mt.get(colRGB).Render(string(ch)))
-						continue
+						rgbBuf[idx] = moonMix(pal.floorDark, pal.star, twinkle)
+						charBuf[idx] = ch
 					}
 				}
 			}
+		}
+	}
 
-			out.WriteByte(' ')
+	// Sharpen silhouettes, Earth limb, and horizon ridge with directional edge strokes.
+	if cfg.Charset == "ascii" || cfg.Charset == "code" {
+		applySobelEdges(lumBuf, charBuf, w, h, 0.48)
+		// Restore explicit colored glyphs inside tiny figures if edge pass overwrote them with dark noise.
+		for i, ch := range charBuf {
+			if ch == ' ' && isFig[i] {
+				charBuf[i] = ':'
+			}
+		}
+	}
+
+	var out strings.Builder
+	for row := 0; row < h; row++ {
+		if row > 0 {
+			out.WriteByte('\n')
+		}
+		for col := 0; col < w; col++ {
+			idx := row*w + col
+			ch := charBuf[idx]
+			if ch == ' ' {
+				out.WriteByte(' ')
+				continue
+			}
+			out.WriteString(mt.get(rgbBuf[idx]).Render(string(ch)))
 		}
 	}
 	return out.String()

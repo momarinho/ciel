@@ -12,7 +12,7 @@ import (
 )
 
 func (a *App) visualizerHeight(innerH int) int {
-	if a.vis.Mode == VisMoon && innerH >= 24 {
+	if (a.vis.Mode == VisMoon || a.vis.Mode == VisRooftop) && innerH >= 24 {
 		return max(9, min(16, innerH/2))
 	}
 	return max(5, min(9, innerH/3))

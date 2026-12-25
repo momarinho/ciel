@@ -19,6 +19,7 @@ const (
 	VisDriversHigh
 	VisPodcastScope
 	VisMoon
+	VisRooftop
 	visModeCount
 )
 
@@ -38,6 +39,8 @@ func (m VisMode) String() string {
 		return "Podcast Scope"
 	case VisMoon:
 		return "The Moon"
+	case VisRooftop:
+		return "GTO Rooftop"
 	default:
 		return "Arc-en-Ciel"
 	}
@@ -59,6 +62,8 @@ func (m VisMode) Slug() string {
 		return "scope"
 	case VisMoon:
 		return "moon"
+	case VisRooftop:
+		return "rooftop"
 	default:
 		return "arc-en-ciel"
 	}
@@ -78,6 +83,8 @@ func ParseVisMode(name string) VisMode {
 		return VisPodcastScope
 	case "moon", "the-moon", "the moon":
 		return VisMoon
+	case "rooftop", "gto", "gto-rooftop", "gto rooftop":
+		return VisRooftop
 	default:
 		return VisArcEnCiel
 	}
@@ -146,6 +153,8 @@ func (v *Visualizer) Render(frame audio.Frame, width, height int, theme Theme) s
 		return v.renderScope(frame, width, height, theme)
 	case VisMoon:
 		return v.renderMoon(frame, width, height, theme)
+	case VisRooftop:
+		return v.renderRooftop(frame, width, height, theme)
 	default:
 		return v.renderArcEnCiel(frame, width, height, theme)
 	}

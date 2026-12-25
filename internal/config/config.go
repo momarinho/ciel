@@ -118,7 +118,7 @@ type RadioConfig struct {
 }
 
 type VisualizerConfig struct {
-	Mode           string            `toml:"mode"`        // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope | moon
+	Mode           string            `toml:"mode"`        // arc-en-ciel | bebop | cava | hyperspace | drivers-high | scope | moon | rooftop
 	BarStyle       string            `toml:"bar_style"`   // cava | led | block | dot
 	Bars           int               `toml:"bars"`        // 0 = auto
 	BarWidth       int               `toml:"bar_width"`   // 1..6
@@ -138,6 +138,51 @@ type VisualizerConfig struct {
 	DriversHigh    DriversHighConfig `toml:"drivers_high"`
 	Scope          ScopeConfig       `toml:"scope"`
 	Moon           MoonConfig        `toml:"moon"`
+	Rooftop        RooftopConfig     `toml:"rooftop"`
+}
+
+type RooftopConfig struct {
+	Charset   string  `toml:"charset"`    // code | ascii | shade | braille
+	Palette   string  `toml:"palette"`    // ink | amber | cyan | theme
+	Clouds    bool    `toml:"clouds"`     // show dramatic billowing sky clouds
+	Figure    bool    `toml:"figure"`     // show seated rooftop silhouette
+	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
+	Speed     float64 `toml:"speed"`      // 0.2..3.0
+}
+
+func DefaultRooftop() RooftopConfig {
+	return RooftopConfig{
+		Charset:   "ascii",
+		Palette:   "ink",
+		Clouds:    true,
+		Figure:    true,
+		BeatPulse: 1.0,
+		Speed:     1.0,
+	}
+}
+
+func (r *RooftopConfig) Normalize() {
+	switch strings.ToLower(strings.TrimSpace(r.Charset)) {
+	case "code", "ascii", "shade", "braille":
+		r.Charset = strings.ToLower(strings.TrimSpace(r.Charset))
+	default:
+		r.Charset = "ascii"
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Palette)) {
+	case "ink", "amber", "cyan", "theme":
+		r.Palette = strings.ToLower(strings.TrimSpace(r.Palette))
+	default:
+		r.Palette = "ink"
+	}
+	if r.BeatPulse < 0 {
+		r.BeatPulse = 0
+	}
+	if r.BeatPulse > 2.0 {
+		r.BeatPulse = 2.0
+	}
+	if r.Speed < 0.2 || r.Speed > 3.0 {
+		r.Speed = 1.0
+	}
 }
 
 type MoonConfig struct {
@@ -573,12 +618,13 @@ func DefaultVisualizer() VisualizerConfig {
 		DriversHigh:    DefaultDriversHigh(),
 		Scope:          DefaultScope(),
 		Moon:           DefaultMoon(),
+		Rooftop:        DefaultRooftop(),
 	}
 }
 
 func (v *VisualizerConfig) Normalize() {
 	switch strings.ToLower(strings.TrimSpace(v.Mode)) {
-	case "arc-en-ciel", "bebop", "cava", "hyperspace", "drivers-high", "scope", "moon":
+	case "arc-en-ciel", "bebop", "cava", "hyperspace", "drivers-high", "scope", "moon", "rooftop":
 		v.Mode = strings.ToLower(strings.TrimSpace(v.Mode))
 	default:
 		v.Mode = "arc-en-ciel"
@@ -646,6 +692,7 @@ func (v *VisualizerConfig) Normalize() {
 	v.DriversHigh.Normalize()
 	v.Scope.Normalize()
 	v.Moon.Normalize()
+	v.Rooftop.Normalize()
 }
 
 func Default() Config {

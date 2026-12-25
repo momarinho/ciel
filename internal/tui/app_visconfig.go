@@ -489,6 +489,52 @@ var moonConfigFields = []visConfigField{
 	visConfigFields[11], // Noise Reduction (shared FFT)
 }
 
+var rooftopPalettes = []string{"ink", "amber", "cyan", "theme"}
+
+var rooftopConfigFields = []visConfigField{
+	visConfigFields[0], // Mode
+	{
+		label: "Charset",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Rooftop.Charset },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Rooftop.Charset = cycleString(moonCharsets, c.Rooftop.Charset, dir)
+		},
+	},
+	{
+		label: "Palette",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.Rooftop.Palette },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Rooftop.Palette = cycleString(rooftopPalettes, c.Rooftop.Palette, dir)
+		},
+	},
+	{
+		label: "Clouds",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Rooftop.Clouds) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Rooftop.Clouds = !c.Rooftop.Clouds },
+	},
+	{
+		label: "Figure",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.Rooftop.Figure) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.Rooftop.Figure = !c.Rooftop.Figure },
+	},
+	{
+		label: "Beat Pulse",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Rooftop.BeatPulse) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Rooftop.BeatPulse = round2(clampFloat(c.Rooftop.BeatPulse+float64(dir)*0.2, 0.0, 2.0))
+		},
+	},
+	{
+		label: "Speed",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.Rooftop.Speed) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.Rooftop.Speed = round2(clampFloat(c.Rooftop.Speed+float64(dir)*0.2, 0.2, 3.0))
+		},
+	},
+	visConfigFields[9],  // Sensitivity (shared FFT)
+	visConfigFields[11], // Noise Reduction (shared FFT)
+}
+
 func (a *App) activeVisConfigFields() []visConfigField {
 	switch a.vis.Mode {
 	case VisArcEnCiel:
@@ -503,6 +549,8 @@ func (a *App) activeVisConfigFields() []visConfigField {
 		return scopeConfigFields
 	case VisMoon:
 		return moonConfigFields
+	case VisRooftop:
+		return rooftopConfigFields
 	default:
 		return visConfigFields
 	}

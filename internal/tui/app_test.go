@@ -706,6 +706,7 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 		{VisDriversHigh, "Skyline"},
 		{VisPodcastScope, "Stereo"},
 		{VisMoon, "Earth Size"},
+		{VisRooftop, "Clouds"},
 	}
 	for _, tc := range cases {
 		app.vis.Mode = tc.mode

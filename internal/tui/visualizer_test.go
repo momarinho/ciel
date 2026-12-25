@@ -41,8 +41,11 @@ func TestAllVisualizerModesRenderExactHeight(t *testing.T) {
 		}
 		v.NextMode()
 	}
-	if visModeCount != 7 {
-		t.Fatalf("expected 7 visualizer modes, got %d", visModeCount)
+	if visModeCount != 8 {
+		t.Fatalf("expected 8 visualizer modes, got %d", visModeCount)
+	}
+	if ParseVisMode("rooftop") != VisRooftop {
+		t.Fatalf("expected ParseVisMode('rooftop') == VisRooftop")
 	}
 	if ParseVisMode("moon") != VisMoon {
 		t.Fatalf("expected ParseVisMode('moon') == VisMoon")
@@ -259,6 +262,23 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 			v.SetCavaConfig(cfg)
 			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
 				t.Fatalf("moon charset=%s palette=%s: got %d lines, want %d", cs, pal, len(lines), h)
+			}
+		}
+	}
+
+	// GTO Rooftop
+	v = NewVisualizer(VisRooftop)
+	for _, cs := range []string{"code", "ascii", "shade", "braille"} {
+		for _, pal := range []string{"ink", "amber", "cyan", "theme"} {
+			cfg := config.DefaultVisualizer()
+			cfg.Rooftop.Charset = cs
+			cfg.Rooftop.Palette = pal
+			cfg.Rooftop.Clouds = true
+			cfg.Rooftop.Figure = true
+			cfg.Rooftop.BeatPulse = 1.2
+			v.SetCavaConfig(cfg)
+			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
+				t.Fatalf("rooftop charset=%s palette=%s: got %d lines, want %d", cs, pal, len(lines), h)
 			}
 		}
 	}
