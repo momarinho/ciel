@@ -51,8 +51,17 @@ func buildRooftopRGB(name string, t Theme) rooftopPalette {
 	}
 }
 
+// resolveSceneCharset picks 2x4 braille automatically when charset is "auto",
+// giving 8x effective resolution inside compact strips without shrinking terminal font.
+func resolveSceneCharset(charset string, _ int) string {
+	if charset == "auto" {
+		return "braille"
+	}
+	return charset
+}
+
 func rooftopCanvasDims(charset string, w, h int) (pw, ph int, pxAspect float64) {
-	switch charset {
+	switch resolveSceneCharset(charset, h) {
 	case "braille":
 		return w * 2, h * 4, 1.0
 	case "hd":
@@ -66,34 +75,37 @@ func rooftopCanvasDims(charset string, w, h int) (pw, ph int, pxAspect float64) 
 func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	cfg := v.Cava.Rooftop
 	cfg.Normalize()
+	effCharset := resolveSceneCharset(cfg.Charset, h)
 
 	pal := buildRooftopRGB(cfg.Palette, t)
 	// Always draw on square pixels; ascii/code/shade downsample 2x vertically for anti-aliasing.
 	pw, ph, pxAspect := w, h*2, 1.0
-	if cfg.Charset == "braille" {
+	if effCharset == "braille" {
 		pw, ph = w*2, h*4
 	}
 	cv := newPixelCanvas(pw, ph)
 	// Pitch-black night/ink sky background.
 	cv.fill(pal.ink, 0.0, false)
 
-	// Project normalized scene coords (u,v) in [0,1]^2 keeping faithful ~1.42:1 ratio.
-	// In very wide compact strips, zoom slightly anchored around the character/AC/railing.
+	// Responsive camera framing: full composition in fullscreen, closer panoramic crop in compact strips.
 	worldW := float64(pw) * pxAspect
 	worldH := float64(ph)
+	aspect := worldW / max(1.0, worldH)
+	compactT := clampUnit((aspect - 2.1) / 1.3)
+
 	sceneAspect := 1.42
-	viewH := worldH
+	zoom := 1.0 + compactT*0.48
+	viewH := worldH * zoom
 	viewW := viewH * sceneAspect
-	if viewW > worldW {
+	if compactT < 0.01 && viewW > worldW {
 		viewW = worldW
 		viewH = viewW / sceneAspect
-	}
-	vShift := 0.0
-	if worldW/max(1.0, worldH) > 2.35 {
-		vShift = -0.06
+	} else if viewW > worldW*1.08 {
+		viewW = worldW * 1.08
+		viewH = viewW / sceneAspect
 	}
 	originX := (worldW - viewW) * 0.5
-	originY := (worldH-viewH)*0.5 + viewH*vShift
+	originY := (worldH-viewH)*0.5*(1.0-compactT) + (-viewH*0.27)*compactT
 
 	sx := func(u float64) float64 { return (originX + u*viewW) / pxAspect }
 	sy := func(vv float64) float64 { return originY + vv*viewH }
@@ -133,8 +145,10 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 		for _, p := range centerPuffs {
 			cv.fillCircle(sx(p[0]), sy(p[1]), sr(p[2]*pulse), pal.hi, 0.96, true)
 		}
-		// Dramatic left cloud silhouette & cutouts.
+		// Dramatic left cloud silhouette & cutouts (extended for widescreen compact strips).
 		leftPuffs := [][3]float64{
+			{-0.30 + drift*0.4, 0.24, 0.11},
+			{-0.20 + drift*0.4, 0.16, 0.095},
 			{-0.04 + drift*0.5, 0.10, 0.11},
 			{0.07 + drift*0.5, 0.06, 0.085},
 			{0.02 + drift*0.5, 0.22, 0.095},
@@ -175,7 +189,7 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	cv.fillPoly(leftWall, pal.hi, 0.94, true)
 	cv.strokePoly(leftWall, inkW, pal.ink, 0.0, false)
 
-	// Dark angled window on left building with crisp mullion.
+	// Dark angled windows on left building with crisp mullions.
 	win := poly([][2]float64{
 		{0.005, 0.48}, {0.115, 0.505}, {0.115, 0.625}, {0.005, 0.61},
 	})
@@ -183,20 +197,29 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	cv.strokePoly(win, inkW*0.8, pal.ink, 0.0, false)
 	cv.strokeSeg(sx(0.06), sy(0.493), sx(0.06), sy(0.618), inkW*0.75, pal.paper, 0.85, true)
 
+	winFar := poly([][2]float64{
+		{-0.30, 0.41}, {-0.14, 0.445}, {-0.14, 0.57}, {-0.30, 0.55},
+	})
+	cv.fillPoly(winFar, pal.ink, 0.0, false)
+	cv.strokePoly(winFar, inkW*0.75, pal.ink, 0.0, false)
+	cv.strokeSeg(sx(-0.22), sy(0.428), sx(-0.22), sy(0.56), inkW*0.7, pal.paper, 0.85, true)
+
 	// 3. Rooftop floor (bright sunlit concrete).
 	floorPoly := poly([][2]float64{
 		{-0.85, 0.64}, {0.22, 0.72}, {0.425, 0.855}, {1.85, 0.855}, {1.85, 1.35}, {-0.85, 1.35},
 	})
 	cv.fillPoly(floorPoly, pal.hi, 0.96, true)
 
-	// 4. Curved fisheye rooftop railing sweeping down to the AC unit.
-	railPts := make([][2]float64, 0, 12)
-	railBot := make([][2]float64, 0, 12)
-	for i := 0; i <= 10; i++ {
-		u := -0.10 + float64(i)*0.0525
-		tt := clampUnit((u + 0.10) / 0.525)
-		topV := 0.54 + tt*0.20 + tt*tt*0.09
-		botV := topV + 0.14 - tt*0.03
+	// 4. Curved fisheye rooftop railing sweeping down to the AC unit (extended left for widescreen).
+	const railStartU = -0.45
+	const railSpanU = 0.875
+	railPts := make([][2]float64, 0, 15)
+	railBot := make([][2]float64, 0, 15)
+	for i := 0; i <= 14; i++ {
+		tt := float64(i) / 14.0
+		u := railStartU + tt*railSpanU
+		topV := 0.46 + tt*0.28 + tt*tt*0.09
+		botV := topV + 0.15 - tt*0.04
 		railPts = append(railPts, [2]float64{u, topV})
 		railBot = append(railBot, [2]float64{u, botV})
 	}
@@ -207,15 +230,15 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 		cv.strokeSeg(sx(c[0]), sy(c[1]), sx(d[0]), sy(d[1]), inkW*1.0, pal.ink, 0.0, false)
 	}
 	// Vertical railing bars.
-	for i := 0; i <= 18; i++ {
-		tt := float64(i) / 18.0
-		u := -0.10 + tt*0.525
-		topV := 0.54 + tt*0.20 + tt*tt*0.09
-		botV := topV + 0.14 - tt*0.03
+	for i := 0; i <= 26; i++ {
+		tt := float64(i) / 26.0
+		u := railStartU + tt*railSpanU
+		topV := 0.46 + tt*0.28 + tt*tt*0.09
+		botV := topV + 0.15 - tt*0.04
 		cv.strokeSeg(sx(u), sy(topV), sx(u), sy(botV), inkW*0.65, pal.ink, 0.0, false)
 	}
 	// Dark baseboard shadow under railing.
-	cv.strokeSeg(sx(-0.10), sy(0.71), sx(0.425), sy(0.87), inkW*1.3, pal.ink, 0.0, false)
+	cv.strokeSeg(sx(railStartU), sy(0.64), sx(0.425), sy(0.87), inkW*1.3, pal.ink, 0.0, false)
 
 	// 5. Central double AC compressor unit with two large circular spinning fans.
 	acPoly := poly([][2]float64{
@@ -255,8 +278,11 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	cv.fillPoly(rightWall, pal.hi, 0.96, true)
 	cv.strokeSeg(sx(0.575), sy(-0.08), sx(0.585), sy(0.87), inkW*1.1, pal.ink, 0.0, false)
 
+	// Subtle architectural concrete seam on far-right wall for widescreen balance.
+	cv.strokeSeg(sx(1.18), sy(-0.08), sx(1.22), sy(0.73), inkW*0.65, pal.ink, 0.0, false)
+
 	// Diagonal floor/wall corner line on far right.
-	cv.strokeSeg(sx(0.87), sy(0.83), sx(1.65), sy(0.58), inkW*1.0, pal.ink, 0.0, false)
+	cv.strokeSeg(sx(0.87), sy(0.83), sx(1.80), sy(0.54), inkW*1.0, pal.ink, 0.0, false)
 
 	// Recessed steel door panel.
 	doorPoly := poly([][2]float64{
@@ -385,14 +411,14 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 		cv.strokeSeg(sx(0.765+fu), sy(0.495), sx(0.785+fu), sy(0.49), inkW*0.6, pal.ink, 0.0, false)
 	}
 
-	switch cfg.Charset {
+	switch effCharset {
 	case "hd":
 		return cv.renderHalfBlock()
 	case "braille":
 		return cv.renderBraille(0.14)
 	default:
-		ramp := selectInkRamp(cfg.Charset)
-		useSobel := cfg.Charset == "ascii" || cfg.Charset == "code"
+		ramp := selectInkRamp(effCharset)
+		useSobel := effCharset == "ascii" || effCharset == "code"
 		return cv.downsample2Y().renderASCII(ramp, useSobel, 0.45, 0.0, nil, nil)
 	}
 }

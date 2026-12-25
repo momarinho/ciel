@@ -230,25 +230,28 @@ func moonFigureShade(dx, ny, groundY, figH, sepX float64) (bool, uint8, float64,
 func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 	cfg := v.Cava.Moon
 	cfg.Normalize()
+	effCharset := resolveSceneCharset(cfg.Charset, h)
 
 	pal := buildMoonRGB(cfg.Palette, t)
-	pw, ph, pxAspect := rooftopCanvasDims(cfg.Charset, w, h)
+	pw, ph, pxAspect := rooftopCanvasDims(effCharset, w, h)
 	cv := newPixelCanvas(pw, ph)
 
 	var starMask []bool
 	var glyphOverride []rune
-	if cfg.Charset == "ascii" || cfg.Charset == "code" || cfg.Charset == "shade" {
+	if effCharset == "ascii" || effCharset == "code" || effCharset == "shade" {
 		starMask = make([]bool, pw*ph)
 		glyphOverride = make([]rune, pw*ph)
 	}
 
-	// Closer, more detailed camera framing with TRUE circular aspect everywhere.
+	// Responsive camera framing: slightly closer Earth & silhouettes in wide compact strips.
+	aspect := (float64(pw) * pxAspect) / max(1.0, float64(ph))
+	compactT := clampUnit((aspect - 2.1) / 1.3)
 	unitY := float64(max(1, ph-1))
-	groundY := 0.80
-	figH := 0.50
-	sepX := 0.24
-	earthBottomY := groundY - 0.14
-	earthR := 1.02 * cfg.EarthSize
+	groundY := 0.80 + compactT*0.05
+	figH := 0.50 + compactT*0.14
+	sepX := 0.24 + compactT*0.04
+	earthBottomY := groundY - (0.14 + compactT*0.03)
+	earthR := (1.02 + compactT*0.26) * cfg.EarthSize
 	earthCY := earthBottomY - earthR
 
 	drift := v.phase * 0.22 * cfg.Speed
@@ -282,7 +285,7 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 					}
 					lum := clampUnit(0.32 + shade*0.68)
 					cv.set(px, py, colRGB, lum, true)
-					if glyphOverride != nil && cfg.Charset == "code" {
+					if glyphOverride != nil && effCharset == "code" {
 						glyphOverride[idx] = hint
 					}
 					continue
@@ -360,9 +363,9 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 			if cfg.Stars {
 				frac := moonHash(px*3+17, py*5+31)
 				starGate := 0.990
-				if cfg.Charset == "hd" {
+				if effCharset == "hd" {
 					starGate = 0.993
-				} else if cfg.Charset == "braille" {
+				} else if effCharset == "braille" {
 					starGate = 0.996
 				}
 				if frac > starGate-f.High*0.005 {
@@ -385,14 +388,14 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 		}
 	}
 
-	switch cfg.Charset {
+	switch effCharset {
 	case "hd":
 		return cv.renderHalfBlock()
 	case "braille":
 		return cv.renderBraille(0.16)
 	default:
-		ramp := selectASCIIRamp(cfg.Charset)
-		useSobel := cfg.Charset == "ascii" || cfg.Charset == "code"
+		ramp := selectASCIIRamp(effCharset)
+		useSobel := effCharset == "ascii" || effCharset == "code"
 		return cv.renderASCII(ramp, useSobel, 0.48, 0.055, starMask, glyphOverride)
 	}
 }

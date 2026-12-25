@@ -435,7 +435,7 @@ var scopeConfigFields = []visConfigField{
 	},
 }
 
-var moonCharsets = []string{"braille", "hd", "ascii", "code", "shade"}
+var moonCharsets = []string{"auto", "braille", "hd", "ascii", "code", "shade"}
 var moonPalettes = []string{"edgerunners", "theme", "cyan", "mono"}
 
 var moonConfigFields = []visConfigField{

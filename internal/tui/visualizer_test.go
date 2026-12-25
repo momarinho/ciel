@@ -250,7 +250,7 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 
 	// The Moon
 	v = NewVisualizer(VisMoon)
-	for _, cs := range []string{"hd", "braille", "ascii", "code", "shade"} {
+	for _, cs := range []string{"auto", "braille", "hd", "ascii", "code", "shade"} {
 		for _, pal := range []string{"edgerunners", "theme", "cyan", "mono"} {
 			cfg := config.DefaultVisualizer()
 			cfg.Moon.Charset = cs
@@ -268,7 +268,7 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 
 	// GTO Rooftop
 	v = NewVisualizer(VisRooftop)
-	for _, cs := range []string{"hd", "braille", "ascii", "code", "shade"} {
+	for _, cs := range []string{"auto", "braille", "hd", "ascii", "code", "shade"} {
 		for _, pal := range []string{"ink", "amber", "cyan", "theme"} {
 			cfg := config.DefaultVisualizer()
 			cfg.Rooftop.Charset = cs
@@ -279,6 +279,18 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 			v.SetCavaConfig(cfg)
 			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
 				t.Fatalf("rooftop charset=%s palette=%s: got %d lines, want %d", cs, pal, len(lines), h)
+			}
+		}
+	}
+
+	// Verify exact line counts across wide compact dropdown strip and fullscreen.
+	for _, mode := range []VisMode{VisMoon, VisRooftop} {
+		v = NewVisualizer(mode)
+		cfg := config.DefaultVisualizer()
+		v.SetCavaConfig(cfg)
+		for _, dims := range [][2]int{{116, 14}, {120, 30}} {
+			if lines := strings.Split(v.Render(frame, dims[0], dims[1], th), "\n"); len(lines) != dims[1] {
+				t.Fatalf("mode=%s dims=%dx%d: got %d lines, want %d", mode, dims[0], dims[1], len(lines), dims[1])
 			}
 		}
 	}
