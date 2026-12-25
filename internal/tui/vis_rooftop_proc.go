@@ -9,21 +9,16 @@ import (
 
 // renderRooftopProcedural draws the GTO rooftop silhouette scene procedurally
 // when no local image_path is configured.
-func (v *Visualizer) renderRooftopProcedural(cfg config.RooftopConfig, pal rooftopPalette, effCharset string, w, h int, beat, cloudScroll, fanAngle float64) string {
-	var pw, ph int
-	pxAspect := 1.0
-	switch effCharset {
-	case "kitty", "micro-ascii":
-		pw, ph, pxAspect = kittyMicroDims(w, h)
-	case "braille":
-		pw, ph = w*2, h*4
-	default:
-		pw, ph = w, h*2
+func (v *Visualizer) renderRooftopProcedural(cfg config.RooftopConfig, pal rooftopPalette, effCharset string, w, h int, beat float64) string {
+	pw, ph := w*2, h*4
+	if effCharset == "kitty" {
+		pw = clampInt(w*6, 480, 960)
+		ph = max(48, pw*2*h/max(1, w))
 	}
 	cv := newPixelCanvas(pw, ph)
 	cv.fill(pal.ink, 0.0, false)
 
-	worldW := float64(pw) * pxAspect
+	worldW := float64(pw)
 	worldH := float64(ph)
 	aspect := worldW / max(1.0, worldH)
 	compactT := clampUnit((aspect - 2.1) / 1.3)
@@ -42,7 +37,7 @@ func (v *Visualizer) renderRooftopProcedural(cfg config.RooftopConfig, pal rooft
 	originX := (worldW - viewW) * 0.5
 	originY := (worldH-viewH)*0.5*(1.0-compactT) + (-viewH*0.27)*compactT
 
-	sx := func(u float64) float64 { return (originX + u*viewW) / pxAspect }
+	sx := func(u float64) float64 { return originX + u*viewW }
 	sy := func(vv float64) float64 { return originY + vv*viewH }
 	sr := func(r float64) float64 { return r * viewH }
 	inkW := max(0.55, viewH*0.0080)
@@ -58,18 +53,11 @@ func (v *Visualizer) renderRooftopProcedural(cfg config.RooftopConfig, pal rooft
 		return out
 	}
 
-	// Continuous horizontal wrap across sky for scrolling procedural clouds.
-	wrapU := func(u float64) float64 {
-		shifted := math.Mod(u+0.45+cloudScroll*0.8, 1.05)
-		if shifted < 0 {
-			shifted += 1.05
-		}
-		return shifted - 0.45
-	}
-
-	// 1. Billowing white manga cumulus clouds drifting across the sky.
+	// 1. Original cloud clusters gently breathing/swaying with the beat (no scrolling).
 	if cfg.Clouds {
-		pulse := 1.0 + beat*0.06
+		pulse := 1.0 + beat*0.07
+		swayX := math.Sin(v.phase*0.8*cfg.Speed) * (0.006 + beat*0.010)
+		swayY := math.Cos(v.phase*0.6*cfg.Speed) * 0.004
 		puffs := [][3]float64{
 			{0.34, 0.14, 0.095}, {0.44, 0.16, 0.105}, {0.51, 0.22, 0.085},
 			{0.39, 0.25, 0.095}, {0.29, 0.22, 0.070}, {0.22, 0.08, 0.068},
@@ -77,13 +65,13 @@ func (v *Visualizer) renderRooftopProcedural(cfg config.RooftopConfig, pal rooft
 			{0.07, 0.06, 0.085}, {0.02, 0.22, 0.095}, {0.14, 0.29, 0.075},
 		}
 		for _, p := range puffs {
-			cv.fillCircle(sx(wrapU(p[0])), sy(p[1]), sr(p[2]*pulse), pal.hi, 0.96, true)
+			cv.fillCircle(sx(p[0]+swayX), sy(p[1]+swayY), sr(p[2]*pulse), pal.hi, 0.96, true)
 		}
 		lowPuffs := [][3]float64{
 			{0.25, 0.50, 0.065}, {0.33, 0.47, 0.085}, {0.40, 0.52, 0.078}, {0.30, 0.57, 0.072},
 		}
 		for _, p := range lowPuffs {
-			cv.fillCircle(sx(wrapU(p[0])), sy(p[1]), sr(p[2]*pulse), pal.paper, 0.90, true)
+			cv.fillCircle(sx(p[0]+swayX*0.6), sy(p[1]), sr(p[2]*pulse), pal.paper, 0.90, true)
 		}
 	}
 
@@ -133,20 +121,20 @@ func (v *Visualizer) renderRooftopProcedural(cfg config.RooftopConfig, pal rooft
 		cv.strokeSeg(sx(u), sy(topV), sx(u), sy(topV+0.15-tt*0.04), inkW*0.65, pal.ink, 0.0, false)
 	}
 
-	// 5. Central double AC compressor unit with two spinning fans.
+	// 5. Clean double AC compressor boxes with simple circular grilles (no spinning blades).
 	acPoly := poly([][2]float64{{0.42, 0.48}, {0.575, 0.44}, {0.585, 0.875}, {0.42, 0.87}})
 	cv.fillPoly(acPoly, pal.paper, 0.90, true)
 	cv.strokePoly(acPoly, inkW*1.1, pal.ink, 0.0, false)
 
 	fanR := sr(0.072)
-	for fi, fc := range [2][2]float64{{0.495, 0.585}, {0.497, 0.755}} {
+	for _, fc := range [2][2]float64{{0.495, 0.585}, {0.497, 0.755}} {
 		fx, fy := sx(fc[0]), sy(fc[1])
 		cv.fillCircle(fx, fy, fanR, pal.mid, 0.58, true)
-		for bi := 0; bi < 3; bi++ {
-			ang := fanAngle*float64(1+fi%2) + float64(bi)*(2.0*math.Pi/3.0)
-			cv.fillCapsule(fx, fy, fx+math.Cos(ang)*fanR*0.86, fy+math.Sin(ang)*fanR*0.86, fanR*0.20, pal.ink, 0.0, false)
+		for gi := -2; gi <= 2; gi++ {
+			off := float64(gi) * fanR * 0.34
+			span := math.Sqrt(max(0, fanR*fanR-off*off))
+			cv.strokeSeg(fx+off, fy-span, fx+off, fy+span, inkW*0.42, pal.ink, 0.0, false)
 		}
-		cv.fillCircle(fx, fy, fanR*0.16, pal.hi, 0.92, true)
 		cv.strokeCircle(fx, fy, fanR, inkW*0.95, pal.ink, 0.0, false)
 	}
 
@@ -186,30 +174,20 @@ func (v *Visualizer) renderRooftopProcedural(cfg config.RooftopConfig, pal rooft
 		cv.fillCircle(sx(0.79+fu), sy(0.515), sr(0.042), pal.hi, 0.98, true)
 		cv.fillPoly(poly([][2]float64{{0.775 + fu, 0.535}, {0.832 + fu, 0.52}, {0.835 + fu, 0.59}, {0.768 + fu, 0.595}}), pal.ink, 0.0, false)
 
-		// Rising smoke wisp from cigarette.
 		for i := 0; i < 16; i++ {
 			t0 := float64(i) / 16.0
 			t1 := float64(i+1) / 16.0
-			u0 := 0.765 + fu + math.Sin(t0*11.0-v.phase*2.4*cfg.Speed)*(0.008+t0*0.02)
-			u1 := 0.765 + fu + math.Sin(t1*11.0-v.phase*2.4*cfg.Speed)*(0.008+t1*0.02)
+			u0 := 0.748 + fu + math.Sin(t0*11.0-v.phase*2.4*cfg.Speed)*(0.006+t0*0.018) - t0*0.014
+			u1 := 0.748 + fu + math.Sin(t1*11.0-v.phase*2.4*cfg.Speed)*(0.006+t1*0.018) - t1*0.014
 			v0 := 0.495 - t0*0.30
 			v1 := 0.495 - t1*0.30
 			cv.strokeSeg(sx(u0), sy(v0), sx(u1), sy(v1), inkW*0.7, pal.shadow, 0.52, true)
 		}
 	}
 
-	switch effCharset {
-	case "kitty", "micro-ascii":
-		img := renderCanvasToMicroASCIIImage(cv, asciiRampInk, true, 0.42, 0.02, pal.ink, nil)
+	if effCharset == "kitty" {
 		key := fmt.Sprintf("rooftop-proc|%dx%d|%s", w, h, cfg.Palette)
-		return renderKittyCached(v, img, w, h, key)
-	case "hd":
-		return cv.renderHalfBlock()
-	case "braille":
-		return cv.renderBraille(0.14)
-	default:
-		ramp := selectInkRamp(effCharset)
-		useSobel := effCharset == "ascii" || effCharset == "code"
-		return cv.downsample2Y().renderASCII(ramp, useSobel, 0.45, 0.0, nil, nil)
+		return renderKittyCached(v, cv.toNRGBA(pal.ink), w, h, key)
 	}
+	return cv.renderBraille(0.14)
 }

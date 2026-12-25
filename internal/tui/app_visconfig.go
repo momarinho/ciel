@@ -435,7 +435,7 @@ var scopeConfigFields = []visConfigField{
 	},
 }
 
-var rooftopCharsets = []string{"auto", "kitty", "micro-ascii", "braille", "hd", "ascii", "code", "shade"}
+var rooftopCharsets = []string{"auto", "braille"}
 var rooftopPalettes = []string{"ink", "amber", "cyan", "theme"}
 
 var rooftopConfigFields = []visConfigField{

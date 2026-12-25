@@ -247,7 +247,7 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 
 	// GTO Rooftop
 	v = NewVisualizer(VisRooftop)
-	for _, cs := range []string{"auto", "kitty", "micro-ascii", "braille", "hd", "ascii", "code", "shade"} {
+	for _, cs := range []string{"auto", "braille"} {
 		for _, pal := range []string{"ink", "amber", "cyan", "theme"} {
 			cfg := config.DefaultVisualizer()
 			cfg.Rooftop.Charset = cs

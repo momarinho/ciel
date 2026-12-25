@@ -141,10 +141,10 @@ type VisualizerConfig struct {
 }
 
 type RooftopConfig struct {
-	Charset   string  `toml:"charset"`    // auto | kitty | micro-ascii | braille | hd | ascii | code | shade
+	Charset   string  `toml:"charset"`    // auto | braille
 	Palette   string  `toml:"palette"`    // ink | amber | cyan | theme
 	ImagePath string  `toml:"image_path"` // optional local PNG/JPG frame (never bundled in repo)
-	Clouds    bool    `toml:"clouds"`     // show drifting sky clouds
+	Clouds    bool    `toml:"clouds"`     // subtle audio-reactive breathing/sway on sky clouds
 	Figure    bool    `toml:"figure"`     // show seated rooftop silhouette + animated cigarette smoke
 	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
 	Speed     float64 `toml:"speed"`      // 0.2..3.0
@@ -163,7 +163,7 @@ func DefaultRooftop() RooftopConfig {
 
 func (r *RooftopConfig) Normalize() {
 	switch strings.ToLower(strings.TrimSpace(r.Charset)) {
-	case "auto", "kitty", "micro-ascii", "braille", "hd", "ascii", "code", "shade":
+	case "auto", "braille":
 		r.Charset = strings.ToLower(strings.TrimSpace(r.Charset))
 	default:
 		r.Charset = "auto"

@@ -16,7 +16,6 @@ type rooftopPalette struct {
 	mid    rgb
 	paper  rgb
 	hi     rgb
-	fan    rgb
 }
 
 func buildRooftopRGB(name string, t Theme) rooftopPalette {
@@ -30,12 +29,12 @@ func buildRooftopRGB(name string, t Theme) rooftopPalette {
 	case "amber":
 		return rooftopPalette{
 			ink: rgb{16, 10, 6}, shadow: rgb{78, 44, 18}, mid: rgb{176, 108, 44},
-			paper: rgb{246, 204, 126}, hi: rgb{255, 246, 214}, fan: rgb{251, 191, 36},
+			paper: rgb{246, 204, 126}, hi: rgb{255, 246, 214},
 		}
 	case "cyan":
 		return rooftopPalette{
 			ink: rgb{6, 12, 20}, shadow: rgb{30, 56, 82}, mid: rgb{74, 154, 200},
-			paper: rgb{186, 230, 250}, hi: rgb{240, 250, 255}, fan: rgb{56, 189, 248},
+			paper: rgb{186, 230, 250}, hi: rgb{240, 250, 255},
 		}
 	case "theme":
 		muted := col(t.Muted, rgb{92, 100, 115})
@@ -44,47 +43,23 @@ func buildRooftopRGB(name string, t Theme) rooftopPalette {
 		peak := col(t.Peak, rgb{255, 255, 255})
 		return rooftopPalette{
 			ink: lerpRGB(muted, rgb{0, 0, 0}, 0.85), shadow: muted, mid: accent,
-			paper: fg, hi: peak, fan: accent,
+			paper: fg, hi: peak,
 		}
 	default: // "ink" — high-contrast black-and-white manga rooftop look
 		return rooftopPalette{
 			ink: rgb{10, 10, 12}, shadow: rgb{66, 66, 74}, mid: rgb{164, 164, 172},
-			paper: rgb{234, 234, 238}, hi: rgb{255, 255, 255}, fan: rgb{208, 208, 216},
+			paper: rgb{234, 234, 238}, hi: rgb{255, 255, 255},
 		}
 	}
 }
 
 // resolveRooftopCharset picks native 1:1 Kitty Graphics on Ghostty/Kitty/WezTerm
-// when charset is "auto", falling back cleanly on non-Kitty terminals.
+// when charset is "auto", falling back to 2x4 braille elsewhere.
 func resolveRooftopCharset(charset string) string {
-	switch charset {
-	case "auto":
-		if supportsKittyGraphics() {
-			return "kitty"
-		}
-		return "braille"
-	case "kitty":
-		if supportsKittyGraphics() {
-			return "kitty"
-		}
-		return "braille"
-	case "micro-ascii":
-		if supportsKittyGraphics() {
-			return "micro-ascii"
-		}
-		return "ascii"
-	default:
-		return charset
+	if charset == "auto" && supportsKittyGraphics() {
+		return "kitty"
 	}
-}
-
-func kittyMicroDims(w, h int) (pw, ph int, pxAspect float64) {
-	// Each micro-ASCII cell is 4x6 pixels; cell aspect is 4/6 so proportions stay exact.
-	targetW := clampInt(w*8, 480, 960)
-	targetH := max(48, targetW*2*h/max(1, w))
-	pw = max(40, targetW/4)
-	ph = max(12, targetH/6)
-	return pw, ph, 4.0 / 6.0
+	return "braille"
 }
 
 func sampleBilinearLum(pix []uint8, stride, iw, ih int, u, v float64) float64 {
@@ -106,88 +81,64 @@ func sampleBilinearLum(pix []uint8, stride, iw, ih int, u, v float64) float64 {
 	return top*(1-ty) + bot*ty
 }
 
-// applyRooftopSkyClouds floats soft drifting white cloud wisps strictly inside
-// dark open-sky pixels on the upper-left, never distorting the building, chimney, or door.
-func applyRooftopSkyClouds(u, v, lum, phase, beat, speed float64) float64 {
-	wallEdge := 0.545 + v*0.020
-	if u < 0.0 || u >= wallEdge || v < 0.0 || v >= 0.45 || lum >= 0.22 {
-		return lum
+// swayCloudUV gently breathes/sways the ORIGINAL anime clouds inside the open sky
+// region only, with a smooth envelope that fades to zero at building/wall edges.
+func swayCloudUV(u, v, phase, beat, speed float64) (float64, float64) {
+	if u <= 0.0 || u >= 0.54 {
+		return u, v
 	}
-	// Avoid covering the dark window inside the left building.
-	if u < 0.14 && v > 0.34 {
-		return lum
+	skyBot := 0.36
+	if u < 0.19 {
+		skyBot = 0.27
 	}
-	scroll := phase * (0.075 + beat*0.14) * speed
-	su := u - scroll
-	// Two gentle overlapping cloud drift bands for organic manga motion.
-	w1 := math.Sin(su*24.0+v*9.0) * math.Cos(su*11.0-v*14.0+0.8)
-	w2 := math.Sin(su*37.0-v*16.0+1.4) * 0.45
-	val := w1 + w2
-	thresh := 0.66 - beat*0.16
-	if val > thresh {
-		t := clampUnit((val - thresh) * 3.8)
-		// Soft fade near the stairwell wall edge.
-		edgeFade := clampUnit((wallEdge - u) * 16.0)
-		return lum + (0.94-lum)*t*edgeFade
+	if v <= 0.0 || v >= skyBot {
+		return u, v
 	}
-	return lum
+	envU := math.Sin((u / 0.54) * math.Pi)
+	envV := clampUnit((skyBot - v) / 0.08)
+	env := envU * envV
+	amp := (0.004 + beat*0.011) * env
+	du := math.Sin(v*18.0-phase*1.5*speed)*amp + math.Cos(u*9.0+phase*0.9*speed)*amp*0.35
+	dv := math.Cos(u*14.0+phase*1.2*speed) * amp * 0.45
+	return clampUnit(u + du), clampUnit(v + dv)
 }
 
-// applyRooftopArtFX overlays animated AC fan blades, a cigarette, and rising
-// smoke curling smoothly upward from the figure's mouth into the dark doorway/awning.
-func applyRooftopArtFX(u, v, lum, srcAspect, phase, beat, fanAngle float64, cfg config.RooftopConfig) float64 {
-	if cfg.Figure {
-		// Subtle cigarette stick angled slightly down from the mouth.
-		if d := distToSeg(u, v, 0.768, 0.500, 0.782, 0.504); d < 0.0042 {
-			if u > 0.779 {
-				return 0.96 // glowing tip
-			}
-			return 0.88
-		}
-		// Rising sinuous smoke plume from the cigarette tip (v=0.496 -> 0.14).
-		if v >= 0.14 && v <= 0.498 {
-			t := (0.498 - v) / (0.498 - 0.14)
-			sway := math.Sin(t*13.0-phase*2.4*cfg.Speed)*(0.007+t*0.020) +
-				math.Sin(t*21.0-phase*3.8*cfg.Speed)*0.004*(0.4+t)
-			plumeU := 0.782 + sway + t*0.014
-			halfW := 0.0028 + t*0.011 + beat*0.0025
-			du := math.Abs(u - plumeU)
-			if du <= halfW {
-				// Fade wisps softly as they rise and react to audio energy.
-				alpha := (1.0 - du/halfW) * (1.0 - t*0.58) * clampUnit(0.75+beat*0.35)
-				// Light smoke over dark awning/window, soft ink-grey over bright white door.
-				target := 0.38
-				if lum < 0.45 {
-					target = 0.92
-				}
-				return lum*(1.0-alpha) + target*alpha
-			}
-		}
+// applyRooftopSmoke overlays a subtle cigarette and rising sinuous smoke plume
+// curling from the tip slightly left of the figure's eyes/forehead.
+func applyRooftopSmoke(u, v, lum, phase, beat float64, cfg config.RooftopConfig) float64 {
+	if !cfg.Figure {
+		return lum
 	}
-
-	// Rotating blades inside both circular AC grilles (bounded strictly left of drink can).
-	if u < 0.492 {
-		acFans := [2][2]float64{{0.464, 0.592}, {0.464, 0.772}}
-		const fanR = 0.068
-		for fi, fc := range acFans {
-			fdx := (u - fc[0]) * srcAspect
-			fdy := v - fc[1]
-			dist := math.Hypot(fdx, fdy)
-			if dist < fanR*0.92 && dist > fanR*0.16 && lum > 0.25 {
-				ang := math.Atan2(fdy, fdx) + fanAngle*float64(1+fi%2)
-				if math.Abs(math.Sin(ang*1.5)) > 0.86 {
-					lum *= 0.18
-				}
+	// Small cigarette stick angled slightly outward from the mouth.
+	if d := distToSeg(u, v, 0.764, 0.504, 0.779, 0.506); d < 0.0038 {
+		if u < 0.767 {
+			return 0.96 // glowing tip
+		}
+		return 0.88
+	}
+	// Rising sinuous smoke wisp curling upward cleanly left of forehead (v=0.498 -> 0.14).
+	if v >= 0.14 && v <= 0.498 {
+		t := (0.498 - v) / (0.498 - 0.14)
+		sway := math.Sin(t*13.0-phase*2.4*cfg.Speed)*(0.006+t*0.019) +
+			math.Sin(t*21.0-phase*3.8*cfg.Speed)*0.004*(0.4+t)
+		plumeU := 0.764 + sway - t*0.016
+		halfW := 0.0026 + t*0.0105 + beat*0.0022
+		du := math.Abs(u - plumeU)
+		if du <= halfW {
+			alpha := (1.0 - du/halfW) * (1.0 - t*0.56) * clampUnit(0.76+beat*0.32)
+			target := 0.36
+			if lum < 0.45 {
+				target = 0.92
 			}
+			return lum*(1.0-alpha) + target*alpha
 		}
 	}
 	return lum
 }
 
-// renderRooftopKittyImage renders a local anime reference frame at native 1:1 pixel
-// resolution for Kitty Graphics (Ghostty/Kitty/WezTerm), preserving every fine ink line
-// at normal terminal font zoom with subtle scanline texture, scrolling clouds, smoke, and AC fans.
-func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg config.RooftopConfig, phase, beat, fanAngle float64) *image.NRGBA {
+// renderRooftopKittyImage renders the local anime frame at native 1:1 resolution
+// for Kitty Graphics with subtle audio-reactive cloud sway and cigarette smoke.
+func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64) *image.NRGBA {
 	imgW := clampInt(w*10, 640, 1120)
 	imgH := clampInt(imgW*2*h/max(1, w), 140, 720)
 	out := image.NewNRGBA(image.Rect(0, 0, imgW, imgH))
@@ -239,16 +190,17 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 				continue
 			}
 
-			lum := sampleBilinearLum(srcPix, srcStride, iw, ih, u, v)
+			su, sv := u, v
+			if cfg.Clouds {
+				su, sv = swayCloudUV(u, v, phase, beat, cfg.Speed)
+			}
+			lum := sampleBilinearLum(srcPix, srcStride, iw, ih, su, sv)
 			lum = clampUnit((lum - 0.22) / 0.56)
 			lum = lum * lum * (3.0 - 2.0*lum)
 			if beat > 0.05 && lum > 0.55 {
 				lum = clampUnit(lum + beat*0.05)
 			}
-			if cfg.Clouds {
-				lum = applyRooftopSkyClouds(u, v, lum, phase, beat, cfg.Speed)
-			}
-			lum = applyRooftopArtFX(u, v, lum, srcAspect, phase, beat, fanAngle, cfg)
+			lum = applyRooftopSmoke(u, v, lum, phase, beat, cfg)
 
 			if lum < 0.03 {
 				continue
@@ -265,7 +217,7 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 	return out
 }
 
-func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalette, cfg config.RooftopConfig, pxAspect, phase, beat, fanAngle float64, closeUp bool) {
+func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64, closeUp bool) {
 	b := src.Bounds()
 	iw, ih := b.Dx(), b.Dy()
 	if iw <= 0 || ih <= 0 {
@@ -274,16 +226,15 @@ func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalett
 
 	cropU0, cropU1, cropV0, cropV1 := 0.0, 1.0, 0.0, 1.0
 	if closeUp {
-		// Focus cleanly on Onizuka + cigarette smoke + AC unit + doorway in compact text modes.
+		// Focus cleanly on Onizuka + cigarette smoke + AC boxes + doorway in compact braille.
 		cropU0, cropU1 = 0.35, 0.98
 		cropV0, cropV1 = 0.16, 0.99
 	}
 	cropW := cropU1 - cropU0
 	cropH := cropV1 - cropV0
-	srcAspect := float64(iw) / float64(ih)
 	cropAspect := (cropW * float64(iw)) / (cropH * float64(ih))
 
-	worldW := float64(cv.w) * pxAspect
+	worldW := float64(cv.w)
 	worldH := float64(cv.h)
 	drawH := worldH
 	drawW := drawH * cropAspect
@@ -307,12 +258,10 @@ func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalett
 		v0 := cropV0 + nv0*cropH
 		v1 := cropV0 + nv1*cropH
 		v := (v0 + v1) * 0.5
-		sy0 := clampInt(int(v0*float64(ih)), 0, ih-1)
-		sy1 := clampInt(int(v1*float64(ih)), sy0, ih-1)
 
 		for px := 0; px < cv.w; px++ {
-			nu0 := (float64(px)*pxAspect - originX) / drawW
-			nu1 := (float64(px+1)*pxAspect - originX) / drawW
+			nu0 := (float64(px) - originX) / drawW
+			nu1 := (float64(px+1) - originX) / drawW
 			nu := (nu0 + nu1) * 0.5
 			if nu < 0 || nu >= 1 {
 				continue
@@ -321,10 +270,18 @@ func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalett
 			u1 := cropU0 + nu1*cropW
 			u := (u0 + u1) * 0.5
 
-			sx0 := clampInt(int(u0*float64(iw)), 0, iw-1)
-			sx1 := clampInt(int(u1*float64(iw)), sx0, iw-1)
+			du, dv := 0.0, 0.0
+			if cfg.Clouds {
+				su, sv := swayCloudUV(u, v, phase, beat, cfg.Speed)
+				du = su - u
+				dv = sv - v
+			}
+			sx0 := clampInt(int((u0+du)*float64(iw)), 0, iw-1)
+			sx1 := clampInt(int((u1+du)*float64(iw)), sx0, iw-1)
+			sy0 := clampInt(int((v0+dv)*float64(ih)), 0, ih-1)
+			sy1 := clampInt(int((v1+dv)*float64(ih)), sy0, ih-1)
 
-			// Ink-preserving min-pooling keeps thin manga outlines alive in text modes.
+			// Ink-preserving min-pooling keeps thin manga outlines alive in braille.
 			minLum := 1.0
 			sumLum := 0.0
 			count := 0
@@ -345,10 +302,7 @@ func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalett
 			if beat > 0.05 && lum > 0.4 {
 				lum = clampUnit(lum + beat*0.08)
 			}
-			if cfg.Clouds {
-				lum = applyRooftopSkyClouds(u, v, lum, phase, beat, cfg.Speed)
-			}
-			lum = applyRooftopArtFX(u, v, lum, srcAspect, phase, beat, fanAngle, cfg)
+			lum = applyRooftopSmoke(u, v, lum, phase, beat, cfg)
 
 			if lum < 0.14 {
 				continue
@@ -374,45 +328,18 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 
 	pal := buildRooftopRGB(cfg.Palette, t)
 	beat := (f.Bass*0.7 + f.RMS*0.3) * cfg.BeatPulse
-	// Continuous scrolling clouds accelerating gently with bass/RMS.
-	cloudScroll := v.phase * (0.045 + beat*0.095) * cfg.Speed
-	fanAngle := v.phase * (1.5 + beat*3.0) * cfg.Speed
 
 	if artImg := loadCachedArtImage(cfg.ImagePath); artImg != nil {
 		if effCharset == "kitty" {
-			img := renderRooftopKittyImage(artImg, w, h, pal, cfg, v.phase, beat, fanAngle)
+			img := renderRooftopKittyImage(artImg, w, h, pal, cfg, v.phase, beat)
 			key := fmt.Sprintf("rooftop-native|%dx%d|%s|%s", w, h, cfg.Palette, cfg.ImagePath)
 			return renderKittyCached(v, img, w, h, key)
 		}
-		if effCharset == "micro-ascii" {
-			pw, ph, pxAspect := kittyMicroDims(w, h)
-			cv := newPixelCanvas(pw, ph)
-			cv.fill(pal.ink, 0.0, false)
-			renderRooftopFromImage(cv, artImg, pal, cfg, pxAspect, v.phase, beat, fanAngle, false)
-			img := renderCanvasToMicroASCIIImage(cv, asciiRampInk, true, 0.42, 0.02, pal.ink, nil)
-			key := fmt.Sprintf("rooftop-micro|%dx%d|%s|%s", w, h, cfg.Palette, cfg.ImagePath)
-			return renderKittyCached(v, img, w, h, key)
-		}
-		pw, ph := w, h*2
-		if effCharset == "braille" {
-			pw, ph = w*2, h*4
-		}
-		cv := newPixelCanvas(pw, ph)
+		cv := newPixelCanvas(w*2, h*4)
 		cv.fill(pal.ink, 0.0, false)
-		// Adaptive close-up on normal zoom (h < 36) keeps Onizuka + smoke legible in text modes.
-		closeUp := h < 36
-		renderRooftopFromImage(cv, artImg, pal, cfg, 1.0, v.phase, beat, fanAngle, closeUp)
-		switch effCharset {
-		case "hd":
-			return cv.renderHalfBlock()
-		case "braille":
-			return cv.renderBraille(0.14)
-		default:
-			ramp := selectInkRamp(effCharset)
-			useSobel := effCharset == "ascii" || effCharset == "code"
-			return cv.downsample2Y().renderASCII(ramp, useSobel, 0.42, 0.0, nil, nil)
-		}
+		renderRooftopFromImage(cv, artImg, pal, cfg, v.phase, beat, h < 36)
+		return cv.renderBraille(0.14)
 	}
 
-	return v.renderRooftopProcedural(cfg, pal, effCharset, w, h, beat, cloudScroll, fanAngle)
+	return v.renderRooftopProcedural(cfg, pal, effCharset, w, h, beat)
 }
