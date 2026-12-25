@@ -50,6 +50,35 @@ func (c *pixelCanvas) fill(col rgb, lum float64, isLit bool) {
 	}
 }
 
+// downsample2Y averages vertical pixel pairs (w x 2h) into (w x h) so ASCII/code/shade
+// modes keep exact square-pixel geometry with 2x vertical anti-aliasing.
+func (c *pixelCanvas) downsample2Y() *pixelCanvas {
+	outH := max(1, c.h/2)
+	out := newPixelCanvas(c.w, outH)
+	for row := 0; row < outH; row++ {
+		for col := 0; col < c.w; col++ {
+			ti := (row*2)*c.w + col
+			bi := (row*2+1)*c.w + col
+			tLit, bLit := c.lit[ti], c.lit[bi]
+			switch {
+			case !tLit && !bLit:
+				continue
+			case tLit && bLit:
+				out.set(col, row, rgb{
+					r: uint8((int(c.rgb[ti].r) + int(c.rgb[bi].r)) / 2),
+					g: uint8((int(c.rgb[ti].g) + int(c.rgb[bi].g)) / 2),
+					b: uint8((int(c.rgb[ti].b) + int(c.rgb[bi].b)) / 2),
+				}, (c.lum[ti]+c.lum[bi])*0.5, true)
+			case tLit:
+				out.set(col, row, c.rgb[ti], c.lum[ti]*0.5, true)
+			default:
+				out.set(col, row, c.rgb[bi], c.lum[bi]*0.5, true)
+			}
+		}
+	}
+	return out
+}
+
 func (c *pixelCanvas) set(x, y int, col rgb, lum float64, isLit bool) {
 	if x < 0 || x >= c.w || y < 0 || y >= c.h {
 		return

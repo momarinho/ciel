@@ -58,7 +58,8 @@ func rooftopCanvasDims(charset string, w, h int) (pw, ph int, pxAspect float64) 
 	case "hd":
 		return w, h * 2, 1.0
 	default:
-		return w, h, 2.0
+		// Terminal ASCII cells are roughly half as wide as they are tall.
+		return w, h, 0.5
 	}
 }
 
@@ -67,7 +68,11 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	cfg.Normalize()
 
 	pal := buildRooftopRGB(cfg.Palette, t)
-	pw, ph, pxAspect := rooftopCanvasDims(cfg.Charset, w, h)
+	// Always draw on square pixels; ascii/code/shade downsample 2x vertically for anti-aliasing.
+	pw, ph, pxAspect := w, h*2, 1.0
+	if cfg.Charset == "braille" {
+		pw, ph = w*2, h*4
+	}
 	cv := newPixelCanvas(pw, ph)
 	// Pitch-black night/ink sky background.
 	cv.fill(pal.ink, 0.0, false)
@@ -388,6 +393,6 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	default:
 		ramp := selectInkRamp(cfg.Charset)
 		useSobel := cfg.Charset == "ascii" || cfg.Charset == "code"
-		return cv.renderASCII(ramp, useSobel, 0.50, 0.0, nil, nil)
+		return cv.downsample2Y().renderASCII(ramp, useSobel, 0.45, 0.0, nil, nil)
 	}
 }
