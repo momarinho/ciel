@@ -75,7 +75,7 @@ func main() {
 
 	monitorFlag := flag.Bool("monitor", false, "start in system audio monitor mode (cava-style)")
 	fullscreenFlag := flag.Bool("fullscreen", false, "start in fullscreen visualizer mode")
-	visFlag := flag.String("vis", "", "visualizer mode (arc-en-ciel, bebop, cava, hyperspace, drivers-high, scope)")
+	visFlag := flag.String("vis", "", "visualizer mode (arc-en-ciel, bebop, cava, hyperspace, drivers-high, scope, rooftop)")
 	themeFlag := flag.String("theme", "", "override theme name")
 	scanFlag := flag.Bool("scan", false, "scan configured local music_dirs on startup")
 	subsonicSyncFlag := flag.Bool("subsonic-sync", false, "sync playlists from configured Navidrome/Subsonic server on startup")

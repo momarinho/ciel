@@ -178,39 +178,24 @@ var driversHighConfigFields = []visConfigField{
 	},
 }
 
-var arcEnCielBarStyles = []string{"shade", "cava", "led", "dot"}
-var arcEnCielPeakChars = []string{"▔", "━", "─", "▀", "▪"}
-var arcEnCielPalettes = []string{"theme", "prism", "ocean", "sunset", "mono"}
+var arcEnCielStyles = []string{"glass", "wireframe", "neon"}
+var arcEnCielCameras = []string{"canyon", "cruise", "orbit"}
+var arcEnCielPalettes = []string{"theme", "prism", "cyber", "emerald", "amber", "mono"}
 
 var arcEnCielConfigFields = []visConfigField{
 	visConfigFields[0], // Mode
 	{
-		label: "Bar Style",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.BarStyle },
+		label: "Style",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.Style },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.BarStyle = cycleString(arcEnCielBarStyles, c.ArcEnCiel.BarStyle, dir)
+			c.ArcEnCiel.Style = cycleString(arcEnCielStyles, c.ArcEnCiel.Style, dir)
 		},
 	},
 	{
-		label: "Orientation",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.Orientation },
+		label: "Camera",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.Camera },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.Orientation = cycleString(visOrientations, c.ArcEnCiel.Orientation, dir)
-			c.ArcEnCiel.Mirror = c.ArcEnCiel.Orientation == "center"
-		},
-	},
-	{
-		label: "Bar Width",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.ArcEnCiel.BarWidth) },
-		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.BarWidth = clampInt(c.ArcEnCiel.BarWidth+dir, 1, 4)
-		},
-	},
-	{
-		label: "Bar Spacing",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.ArcEnCiel.BarSpacing) },
-		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.BarSpacing = clampInt(c.ArcEnCiel.BarSpacing+dir, 0, 3)
+			c.ArcEnCiel.Camera = cycleString(arcEnCielCameras, c.ArcEnCiel.Camera, dir)
 		},
 	},
 	{
@@ -221,32 +206,44 @@ var arcEnCielConfigFields = []visConfigField{
 		},
 	},
 	{
-		label: "Smooth Gradient",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.SmoothGradient) },
-		step: func(c *config.VisualizerConfig, _ *VisMode, _ int) {
-			c.ArcEnCiel.SmoothGradient = !c.ArcEnCiel.SmoothGradient
-		},
-	},
-	{
-		label: "Reverse",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.Reverse) },
-		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.Reverse = !c.ArcEnCiel.Reverse },
-	},
-	{
-		label: "Peak Hold",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.PeakHold) },
-		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.PeakHold = !c.ArcEnCiel.PeakHold },
-	},
-	{
-		label: "Peak Char",
-		value: func(c config.VisualizerConfig, _ VisMode) string { return c.ArcEnCiel.PeakChar },
+		label: "Density",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%d", c.ArcEnCiel.Density) },
 		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
-			c.ArcEnCiel.PeakChar = cycleString(arcEnCielPeakChars, c.ArcEnCiel.PeakChar, dir)
+			c.ArcEnCiel.Density = clampInt(c.ArcEnCiel.Density+dir, 4, 10)
 		},
 	},
-	visConfigFields[8],  // Monstercat (shared FFT)
+	{
+		label: "Height",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.ArcEnCiel.Height) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.Height = round2(clampFloat(c.ArcEnCiel.Height+float64(dir)*0.2, 0.4, 2.0))
+		},
+	},
+	{
+		label: "Speed",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.ArcEnCiel.Speed) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.Speed = round2(clampFloat(c.ArcEnCiel.Speed+float64(dir)*0.2, 0.2, 3.0))
+		},
+	},
+	{
+		label: "Beat Pulse",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return fmt.Sprintf("%.1fx", c.ArcEnCiel.BeatPulse) },
+		step: func(c *config.VisualizerConfig, _ *VisMode, dir int) {
+			c.ArcEnCiel.BeatPulse = round2(clampFloat(c.ArcEnCiel.BeatPulse+float64(dir)*0.2, 0.0, 2.0))
+		},
+	},
+	{
+		label: "Street Grid",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.Grid) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.Grid = !c.ArcEnCiel.Grid },
+	},
+	{
+		label: "Stars",
+		value: func(c config.VisualizerConfig, _ VisMode) string { return boolOnOff(c.ArcEnCiel.Stars) },
+		step:  func(c *config.VisualizerConfig, _ *VisMode, _ int) { c.ArcEnCiel.Stars = !c.ArcEnCiel.Stars },
+	},
 	visConfigFields[9],  // Sensitivity (shared FFT)
-	visConfigFields[10], // Gravity (shared FFT)
 	visConfigFields[11], // Noise Reduction (shared FFT)
 }
 

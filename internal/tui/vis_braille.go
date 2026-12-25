@@ -167,6 +167,58 @@ func (c *brailleCanvas) clear(px, py int) {
 	}
 }
 
+// clearQuad clears every subpixel inside a 2D convex quad via scanline edge intersections.
+func (c *brailleCanvas) clearQuad(x0, y0, x1, y1, x2, y2, x3, y3 float64) {
+	ys := [4]float64{y0, y1, y2, y3}
+	xs := [4]float64{x0, x1, x2, x3}
+	minYF, maxYF := ys[0], ys[0]
+	for i := 1; i < 4; i++ {
+		if ys[i] < minYF {
+			minYF = ys[i]
+		}
+		if ys[i] > maxYF {
+			maxYF = ys[i]
+		}
+	}
+	minY := max(0, int(math.Floor(minYF)))
+	maxY := min(c.ph-1, int(math.Ceil(maxYF)))
+	if minY > maxY {
+		return
+	}
+	for y := minY; y <= maxY; y++ {
+		py := float64(y) + 0.5
+		found := false
+		var minX, maxX float64
+		for i := 0; i < 4; i++ {
+			j := (i + 1) % 4
+			yi, yj := ys[i], ys[j]
+			if (yi <= py && yj > py) || (yj <= py && yi > py) {
+				t := (py - yi) / (yj - yi)
+				ix := xs[i] + t*(xs[j]-xs[i])
+				if !found {
+					minX, maxX = ix, ix
+					found = true
+				} else {
+					if ix < minX {
+						minX = ix
+					}
+					if ix > maxX {
+						maxX = ix
+					}
+				}
+			}
+		}
+		if !found {
+			continue
+		}
+		startX := max(0, int(math.Ceil(minX-0.5)))
+		endX := min(c.pw-1, int(math.Floor(maxX-0.5)))
+		for x := startX; x <= endX; x++ {
+			c.clear(x, y)
+		}
+	}
+}
+
 func (c *brailleCanvas) line(x0, y0, x1, y1 int, layer uint8) {
 	c.lineWith(x0, y0, x1, y1, layer, false)
 }

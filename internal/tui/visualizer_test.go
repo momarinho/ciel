@@ -180,6 +180,26 @@ func TestBrailleCanvasClearAndForce(t *testing.T) {
 	}
 }
 
+func TestBrailleCanvasClearQuad(t *testing.T) {
+	c := newBrailleCanvas(10, 10)
+	for y := 0; y < c.ph; y++ {
+		for x := 0; x < c.pw; x++ {
+			c.set(x, y, 2)
+		}
+	}
+	c.clearQuad(4, 4, 14, 4, 14, 20, 4, 20)
+	// Interior subpixel is cleared.
+	inIdx := (12/4)*c.w + (8 / 2)
+	if c.bits[inIdx] != 0 {
+		t.Fatalf("expected interior cell of cleared quad to be empty, got bits=%d", c.bits[inIdx])
+	}
+	// Exterior subpixel remains lit.
+	outIdx := (2/4)*c.w + (2 / 2)
+	if c.bits[outIdx] == 0 {
+		t.Fatalf("expected exterior cell of cleared quad to remain lit")
+	}
+}
+
 func TestDriversHighExtremeConfigsAndSizes(t *testing.T) {
 	v := NewVisualizer(VisDriversHigh)
 	cfg := config.DefaultVisualizer()
@@ -229,23 +249,25 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 	th := ThemeByName("ciel-dark")
 	const w, h = 60, 8
 
-	// Arc-en-Ciel (flagship customizable prism bars)
+	// Arc-en-Ciel (3D Wireframe City flyover)
 	v := NewVisualizer(VisArcEnCiel)
-	for _, style := range []string{"shade", "cava", "led", "dot"} {
-		for _, orient := range []string{"bottom", "top", "center", "stereo-mirror"} {
-			cfg := config.DefaultVisualizer()
-			cfg.ArcEnCiel.BarWidth = 2
-			cfg.ArcEnCiel.BarSpacing = 1
-			cfg.ArcEnCiel.BarStyle = style
-			cfg.ArcEnCiel.Orientation = orient
-			cfg.ArcEnCiel.Mirror = true // legacy mirror=true must not hijack explicit orientation="bottom"
-			cfg.ArcEnCiel.Reverse = (style == "led")
-			cfg.ArcEnCiel.SmoothGradient = (orient != "top")
-			cfg.ArcEnCiel.PeakChar = "━"
-			cfg.ArcEnCiel.Palette = "prism"
-			v.SetCavaConfig(cfg)
-			if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
-				t.Fatalf("arc-en-ciel style=%s orient=%s: got %d lines, want %d", style, orient, len(lines), h)
+	for _, style := range []string{"glass", "wireframe", "neon"} {
+		for _, cam := range []string{"canyon", "cruise", "orbit"} {
+			for _, pal := range []string{"theme", "prism", "cyber", "emerald", "amber", "mono"} {
+				cfg := config.DefaultVisualizer()
+				cfg.ArcEnCiel.Style = style
+				cfg.ArcEnCiel.Camera = cam
+				cfg.ArcEnCiel.Palette = pal
+				cfg.ArcEnCiel.Density = 6
+				cfg.ArcEnCiel.Height = 1.2
+				cfg.ArcEnCiel.Speed = 1.4
+				cfg.ArcEnCiel.BeatPulse = 1.2
+				cfg.ArcEnCiel.Grid = true
+				cfg.ArcEnCiel.Stars = true
+				v.SetCavaConfig(cfg)
+				if lines := strings.Split(v.Render(frame, w, h, th), "\n"); len(lines) != h {
+					t.Fatalf("arc-en-ciel style=%s cam=%s pal=%s: got %d lines, want %d", style, cam, pal, len(lines), h)
+				}
 			}
 		}
 	}
@@ -358,12 +380,21 @@ func TestAudioReactivityIdleVsActive(t *testing.T) {
 		t.Fatalf("expected subtle idle drift and much faster active phase: idle=%v active=%v", vIdle.phase, vActive.phase)
 	}
 
-	// Arc-en-Ciel renders empty space in silence and visible bars with audio.
-	vBar := NewVisualizer(VisArcEnCiel)
+	// Cava renders empty space in silence and visible bars with audio.
+	vBar := NewVisualizer(VisCava)
 	idleBar := vBar.Render(silent, 40, 6, ThemeByName("ciel-dark"))
 	activeBar := vBar.Render(active, 40, 6, ThemeByName("ciel-dark"))
 	if strings.TrimSpace(idleBar) != "" || strings.TrimSpace(activeBar) == "" {
-		t.Fatalf("expected Arc-en-Ciel bars to stay blank in silence and light up on audio")
+		t.Fatalf("expected Cava bars to stay blank in silence and light up on audio")
+	}
+
+	// Arc-en-Ciel 3D city responds visibly differently to active audio vs silence.
+	cityIdle := NewVisualizer(VisArcEnCiel)
+	cityActive := NewVisualizer(VisArcEnCiel)
+	outIdle := cityIdle.Render(silent, 60, 12, ThemeByName("ciel-dark"))
+	outActive := cityActive.Render(active, 60, 12, ThemeByName("ciel-dark"))
+	if outIdle == outActive {
+		t.Fatalf("expected Arc-en-Ciel 3D city to react to active audio")
 	}
 
 	// Hyperspace moves significantly faster with bass/RMS than in silence.

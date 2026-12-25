@@ -713,7 +713,7 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 		mode VisMode
 		want string
 	}{
-		{VisArcEnCiel, "Smooth Gradient"},
+		{VisArcEnCiel, "Camera"},
 		{VisBebop, "Source"},
 		{VisCava, "Monstercat"},
 		{VisHyperspace, "Core Glow"},

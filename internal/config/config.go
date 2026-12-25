@@ -186,16 +186,15 @@ func (r *RooftopConfig) Normalize() {
 }
 
 type ArcEnCielConfig struct {
-	BarWidth       int    `toml:"bar_width"`       // 1..4
-	BarSpacing     int    `toml:"bar_spacing"`     // 0..3
-	BarStyle       string `toml:"bar_style"`       // shade | cava | led | dot
-	Orientation    string `toml:"orientation"`     // bottom | top | center | stereo-mirror
-	Reverse        bool   `toml:"reverse"`         // invert bass/treble direction
-	SmoothGradient bool   `toml:"smooth_gradient"` // smooth RGB gradient across height
-	PeakHold       bool   `toml:"peak_hold"`
-	PeakChar       string `toml:"peak_char"` // peak cap glyph
-	Mirror         bool   `toml:"mirror"`
-	Palette        string `toml:"palette"` // theme | prism | ocean | sunset | mono
+	Style     string  `toml:"style"`      // glass | wireframe | neon
+	Camera    string  `toml:"camera"`     // canyon | cruise | orbit
+	Density   int     `toml:"density"`    // 4..10
+	Speed     float64 `toml:"speed"`      // 0.2..3.0
+	Height    float64 `toml:"height"`     // 0.4..2.0
+	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
+	Grid      bool    `toml:"grid"`       // street ground grid
+	Stars     bool    `toml:"stars"`      // starry night sky
+	Palette   string  `toml:"palette"`    // theme | prism | cyber | emerald | amber | mono
 }
 
 type BebopConfig struct {
@@ -313,45 +312,48 @@ type CloudLLMConfig struct {
 
 func DefaultArcEnCiel() ArcEnCielConfig {
 	return ArcEnCielConfig{
-		BarWidth:       2,
-		BarSpacing:     1,
-		BarStyle:       "cava",
-		Orientation:    "bottom",
-		Reverse:        false,
-		SmoothGradient: true,
-		PeakHold:       true,
-		PeakChar:       "▔",
-		Mirror:         false,
-		Palette:        "theme",
+		Style:     "glass",
+		Camera:    "canyon",
+		Density:   6,
+		Speed:     1.0,
+		Height:    1.0,
+		BeatPulse: 1.0,
+		Grid:      true,
+		Stars:     true,
+		Palette:   "theme",
 	}
 }
 
 func (a *ArcEnCielConfig) Normalize() {
-	if a.BarWidth < 1 || a.BarWidth > 4 {
-		a.BarWidth = 2
-	}
-	if a.BarSpacing < 0 || a.BarSpacing > 3 {
-		a.BarSpacing = 1
-	}
-	switch strings.ToLower(strings.TrimSpace(a.BarStyle)) {
-	case "shade", "cava", "led", "dot":
-		a.BarStyle = strings.ToLower(strings.TrimSpace(a.BarStyle))
-	case "half":
-		a.BarStyle = "shade"
+	switch strings.ToLower(strings.TrimSpace(a.Style)) {
+	case "glass", "wireframe", "neon":
+		a.Style = strings.ToLower(strings.TrimSpace(a.Style))
 	default:
-		a.BarStyle = "cava"
+		a.Style = "glass"
 	}
-	switch strings.ToLower(strings.TrimSpace(a.Orientation)) {
-	case "bottom", "top", "center", "stereo-mirror":
-		a.Orientation = strings.ToLower(strings.TrimSpace(a.Orientation))
+	switch strings.ToLower(strings.TrimSpace(a.Camera)) {
+	case "canyon", "cruise", "orbit":
+		a.Camera = strings.ToLower(strings.TrimSpace(a.Camera))
 	default:
-		a.Orientation = "bottom"
+		a.Camera = "canyon"
 	}
-	if strings.TrimSpace(a.PeakChar) == "" {
-		a.PeakChar = "▔"
+	if a.Density < 4 || a.Density > 10 {
+		a.Density = 6
+	}
+	if a.Speed < 0.2 || a.Speed > 3.0 {
+		a.Speed = 1.0
+	}
+	if a.Height < 0.4 || a.Height > 2.0 {
+		a.Height = 1.0
+	}
+	if a.BeatPulse < 0 {
+		a.BeatPulse = 1.0
+	}
+	if a.BeatPulse > 2.0 {
+		a.BeatPulse = 2.0
 	}
 	switch strings.ToLower(strings.TrimSpace(a.Palette)) {
-	case "theme", "prism", "ocean", "sunset", "mono":
+	case "theme", "prism", "cyber", "emerald", "amber", "mono":
 		a.Palette = strings.ToLower(strings.TrimSpace(a.Palette))
 	default:
 		a.Palette = "theme"
