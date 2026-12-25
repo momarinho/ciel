@@ -92,6 +92,20 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc", "?", "f1", "q", "enter":
 			a.overlay = OverlayNone
+		case "up", "k":
+			if a.helpScroll > 0 {
+				a.helpScroll--
+			}
+		case "down", "j":
+			a.helpScroll++
+		case "pgup":
+			a.helpScroll = max(0, a.helpScroll-5)
+		case "pgdown":
+			a.helpScroll += 5
+		case "home", "g":
+			a.helpScroll = 0
+		case "end", "G":
+			a.helpScroll = 999
 		}
 		return a, nil
 	case OverlayEQ:
@@ -221,6 +235,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.shutdown()
 		return a, tea.Quit
 	case "?", "f1":
+		a.helpScroll = 0
 		a.overlay = OverlayHelp
 	case "/":
 		a.queueFiltering = true

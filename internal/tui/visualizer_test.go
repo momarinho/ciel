@@ -250,7 +250,7 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 
 	// The Moon
 	v = NewVisualizer(VisMoon)
-	for _, cs := range []string{"code", "ascii", "shade", "braille"} {
+	for _, cs := range []string{"hd", "braille", "ascii", "code", "shade"} {
 		for _, pal := range []string{"edgerunners", "theme", "cyan", "mono"} {
 			cfg := config.DefaultVisualizer()
 			cfg.Moon.Charset = cs
@@ -268,7 +268,7 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 
 	// GTO Rooftop
 	v = NewVisualizer(VisRooftop)
-	for _, cs := range []string{"code", "ascii", "shade", "braille"} {
+	for _, cs := range []string{"hd", "braille", "ascii", "code", "shade"} {
 		for _, pal := range []string{"ink", "amber", "cyan", "theme"} {
 			cfg := config.DefaultVisualizer()
 			cfg.Rooftop.Charset = cs

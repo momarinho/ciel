@@ -665,7 +665,7 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 		t.Fatalf("expected live radio footer to omit seek/skip, got:\n%s", out)
 	}
 
-	// '?' opens full shortcuts help overlay; Esc closes it.
+	// '?' opens full shortcuts help overlay; down/up scroll works; Esc closes it.
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
 	if app.overlay != OverlayHelp {
 		t.Fatalf("expected OverlayHelp on '?'")
@@ -673,6 +673,20 @@ func TestDynamicControlsHelpAndQueueFilter(t *testing.T) {
 	if out := app.View(); !strings.Contains(out, "KEYBOARD SHORTCUTS") {
 		t.Fatalf("expected help overlay contents, got:\n%s", out)
 	}
+	app.height = 20 // force scrollable help viewport
+	app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	if app.helpScroll != 1 {
+		t.Fatalf("expected helpScroll=1 after KeyDown, got %d", app.helpScroll)
+	}
+	outScrolled := app.View()
+	if !strings.Contains(outScrolled, "scroll") {
+		t.Fatalf("expected scroll indicator in small help view, got:\n%s", outScrolled)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyUp})
+	if app.helpScroll != 0 {
+		t.Fatalf("expected helpScroll=0 after KeyUp, got %d", app.helpScroll)
+	}
+	app.height = 30
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	if app.overlay != OverlayNone {
 		t.Fatalf("expected Esc to close OverlayHelp")

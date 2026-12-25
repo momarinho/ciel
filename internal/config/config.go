@@ -142,7 +142,7 @@ type VisualizerConfig struct {
 }
 
 type RooftopConfig struct {
-	Charset   string  `toml:"charset"`    // code | ascii | shade | braille
+	Charset   string  `toml:"charset"`    // hd | braille | ascii | code | shade
 	Palette   string  `toml:"palette"`    // ink | amber | cyan | theme
 	Clouds    bool    `toml:"clouds"`     // show dramatic billowing sky clouds
 	Figure    bool    `toml:"figure"`     // show seated rooftop silhouette
@@ -152,7 +152,7 @@ type RooftopConfig struct {
 
 func DefaultRooftop() RooftopConfig {
 	return RooftopConfig{
-		Charset:   "ascii",
+		Charset:   "braille",
 		Palette:   "ink",
 		Clouds:    true,
 		Figure:    true,
@@ -163,10 +163,10 @@ func DefaultRooftop() RooftopConfig {
 
 func (r *RooftopConfig) Normalize() {
 	switch strings.ToLower(strings.TrimSpace(r.Charset)) {
-	case "code", "ascii", "shade", "braille":
+	case "braille", "hd", "ascii", "code", "shade":
 		r.Charset = strings.ToLower(strings.TrimSpace(r.Charset))
 	default:
-		r.Charset = "ascii"
+		r.Charset = "braille"
 	}
 	switch strings.ToLower(strings.TrimSpace(r.Palette)) {
 	case "ink", "amber", "cyan", "theme":
@@ -186,7 +186,7 @@ func (r *RooftopConfig) Normalize() {
 }
 
 type MoonConfig struct {
-	Charset   string  `toml:"charset"`    // code | ascii | shade | braille
+	Charset   string  `toml:"charset"`    // hd | braille | ascii | code | shade
 	Palette   string  `toml:"palette"`    // edgerunners | theme | cyan | mono
 	Figures   bool    `toml:"figures"`    // show both seated silhouettes
 	Stars     bool    `toml:"stars"`      // show twinkling stars in deep space
@@ -197,7 +197,7 @@ type MoonConfig struct {
 
 func DefaultMoon() MoonConfig {
 	return MoonConfig{
-		Charset:   "code",
+		Charset:   "braille",
 		Palette:   "edgerunners",
 		Figures:   true,
 		Stars:     true,
@@ -209,10 +209,10 @@ func DefaultMoon() MoonConfig {
 
 func (m *MoonConfig) Normalize() {
 	switch strings.ToLower(strings.TrimSpace(m.Charset)) {
-	case "code", "ascii", "shade", "braille":
+	case "braille", "hd", "ascii", "code", "shade":
 		m.Charset = strings.ToLower(strings.TrimSpace(m.Charset))
 	default:
-		m.Charset = "code"
+		m.Charset = "braille"
 	}
 	switch strings.ToLower(strings.TrimSpace(m.Palette)) {
 	case "edgerunners", "theme", "cyan", "mono":

@@ -116,7 +116,7 @@ make release VERSION=0.2.0
 | `--add <url>` | `""` | Import a YouTube playlist/video, RSS podcast, `.m3u`/`.m3u8`/`.pls` file/URL, or direct audio stream URL on startup |
 | `--monitor` | `false` | Start in PipeWire/PulseAudio system audio monitor mode |
 | `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
-| `--vis <mode>` | `""` (uses `config.toml`) | Initial visualizer (`arc-en-ciel`, `bebop`, `cava`, `hyperspace`, `drivers-high`, `scope`, `moon`, `rooftop`) |
+| `--vis <mode>` | `""` (uses `config.toml`) | Initial visualizer (`arc-en-ciel`, `bebop`, `cava`, `hyperspace`, `drivers-high`, `scope`, `moon`, `rooftop`; `moon`/`rooftop` support `hd` half-block `▀`, `braille` 2×4, `ascii`, `code`, `shade` in `c`) |
 | `--theme <name>` | `""` | Override theme from `config.toml` |
 | `--version` | `false` | Print version, commit and build date |
 
@@ -138,7 +138,7 @@ make release VERSION=0.2.0
 | `v` / `V` / `c` | Cycle visualizer / Toggle fullscreen visualizer / Per-mode live `[visualizer]` config |
 | `g` / `Tab` | Open Radio Browser (`/` filter, `Enter` load/play) / Cycle source tabs (`All` · `Local` · `YouTube` · `Podcasts` · `Radio` · `Favorites` · `Recent` · `Music`) |
 | `,` / `y` | Settings overlay / Sync all configured self-hosted servers |
-| `J` / `K` | Move selected track down / up inside a saved playlist |
+| `K` / `J` / `H` / `G` | Move track up / down / to #1 (top) / to end inside a saved playlist (`Esc` returns to library) |
 | `M` | Toggle PipeWire/PulseAudio system monitor |
 | `o` | Toggle Compact / Cockpit layout |
 | `t` / `T` | Live-preview Theme Picker / Cycle theme |
@@ -175,7 +175,7 @@ Control a running Ciel instance over Unix socket IPC (`$XDG_RUNTIME_DIR/ciel.soc
 - **Visualizer Config (`c`):** `↑`/`↓` select field, `←`/`→` (or `h`/`l`/`Space`) live-adjust style/orientation/width/spacing/Monstercat/gravity/sensitivity, `Enter` save, `Esc` revert.
 - **Radio Browser (`g`):** `↑`/`↓` navigate categories/stations/tracks, `/` search (categories) or live filter (stations/tracks), `Enter` load playlist or play live stream, `o` peek playlist tracks, `s` save to library (or save a playlist station's tracks to Saved Playlists, accessible with `p`), `Esc` go back/close.
 - **Equalizer (`e`):** `←`/`→` select band, `↑`/`↓` adjust `±1 dB`, `p`/`Tab` cycle presets, `Space` toggle on/off, `r` reset flat, `Enter` save to `config.toml`, `Esc` revert.
-- **Playlists (`p`):** `Enter` open, `a` add selected/playing track, `A` add the whole active queue, `s` save the active queue as a new playlist, `r` rename, `n` new playlist, `i` import local `.m3u`/`.m3u8`/`.pls`, `w` export active list to `.m3u`, `d`/`x` delete (press `y` to confirm), `Esc` close. Inside a saved playlist, `J`/`K` reorder tracks and `x` removes them.
+- **Playlists (`p`):** `Enter` open, `a` add selected/playing track, `A` add the whole active queue, `s` save the active queue as a new playlist, `r` rename, `n` new playlist, `i` import local `.m3u`/`.m3u8`/`.pls`, `w` export active list to `.m3u`, `d`/`x` delete (press `y` to confirm), `Esc` close. Inside a saved playlist, `K`/`J` move up/down, `H` moves to #1 (top), `G` moves to end, `x` removes, and `Esc` returns to the library.
 - **Settings (`,`):** `↑`/`↓` select field, `←`/`→` adjust or toggle, `Enter` edit/commit text fields, `s` save and validate providers, `Esc` cancel. Provider credentials remain environment references and are never stored in plaintext.
 
 ## Configuration

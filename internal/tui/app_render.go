@@ -512,7 +512,7 @@ func (a *App) renderFooter(w int) string {
 	case OverlayRadio:
 		hints = "↑↓ nav · / filter · Enter load/play · o peek · s save · Esc back"
 	case OverlayHelp:
-		hints = "?/Esc/Enter close"
+		hints = "↑↓ scroll · ?/Esc/Enter close"
 	case OverlayEQ:
 		hints = "←→ band · ↑↓ ±1dB · p preset · ␣ on/off · r flat · Enter save · Esc revert"
 	case OverlayPlaylists:

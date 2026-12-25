@@ -73,6 +73,9 @@ type App struct {
 	settingsEditing bool
 	settingsInput   string
 
+	// Help overlay scroll state
+	helpScroll int
+
 	// Add URL modal state
 	urlInput string
 	loading  bool

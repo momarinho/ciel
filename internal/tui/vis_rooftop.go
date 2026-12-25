@@ -2,7 +2,6 @@ package tui
 
 import (
 	"math"
-	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/momarinho/ciel/internal/audio"
@@ -27,13 +26,13 @@ func buildRooftopRGB(name string, t Theme) rooftopPalette {
 	switch name {
 	case "amber":
 		return rooftopPalette{
-			ink: rgb{28, 16, 8}, shadow: rgb{86, 48, 22}, mid: rgb{186, 114, 48},
-			paper: rgb{248, 204, 126}, hi: rgb{255, 246, 214}, fan: rgb{251, 191, 36},
+			ink: rgb{16, 10, 6}, shadow: rgb{78, 44, 18}, mid: rgb{176, 108, 44},
+			paper: rgb{246, 204, 126}, hi: rgb{255, 246, 214}, fan: rgb{251, 191, 36},
 		}
 	case "cyan":
 		return rooftopPalette{
-			ink: rgb{12, 22, 34}, shadow: rgb{38, 68, 96}, mid: rgb{78, 158, 204},
-			paper: rgb{182, 228, 248}, hi: rgb{240, 249, 255}, fan: rgb{56, 189, 248},
+			ink: rgb{6, 12, 20}, shadow: rgb{30, 56, 82}, mid: rgb{74, 154, 200},
+			paper: rgb{186, 230, 250}, hi: rgb{240, 250, 255}, fan: rgb{56, 189, 248},
 		}
 	case "theme":
 		muted := col(t.Muted, rgb{92, 100, 115})
@@ -41,126 +40,26 @@ func buildRooftopRGB(name string, t Theme) rooftopPalette {
 		accent := col(t.Accent, rgb{56, 189, 248})
 		peak := col(t.Peak, rgb{255, 255, 255})
 		return rooftopPalette{
-			ink: moonMix(muted, rgb{0, 0, 0}, 0.72), shadow: muted, mid: accent,
+			ink: moonMix(muted, rgb{0, 0, 0}, 0.85), shadow: muted, mid: accent,
 			paper: fg, hi: peak, fan: accent,
 		}
 	default: // "ink" — high-contrast black-and-white manga rooftop look
 		return rooftopPalette{
-			ink: rgb{36, 36, 40}, shadow: rgb{96, 96, 104}, mid: rgb{168, 168, 176},
-			paper: rgb{230, 230, 234}, hi: rgb{255, 255, 255}, fan: rgb{240, 240, 246},
+			ink: rgb{10, 10, 12}, shadow: rgb{66, 66, 74}, mid: rgb{164, 164, 172},
+			paper: rgb{234, 234, 238}, hi: rgb{255, 255, 255}, fan: rgb{208, 208, 216},
 		}
 	}
 }
 
-func distToSeg(px, py, ax, ay, bx, by float64) float64 {
-	dx, dy := bx-ax, by-ay
-	denom := dx*dx + dy*dy
-	if denom <= 1e-9 {
-		return math.Hypot(px-ax, py-ay)
+func rooftopCanvasDims(charset string, w, h int) (pw, ph int, pxAspect float64) {
+	switch charset {
+	case "braille":
+		return w * 2, h * 4, 1.0
+	case "hd":
+		return w, h * 2, 1.0
+	default:
+		return w, h, 2.0
 	}
-	t := clampUnit(((px-ax)*dx + (py-ay)*dy) / denom)
-	return math.Hypot(px-(ax+t*dx), py-(ay+t*dy))
-}
-
-// rooftopFigureCode classifies each cell around the seated rooftop silhouette:
-// 0 = miss, 1 = sunlit bright (shirt/face/pants/can), 2 = mid shadow fold,
-// 3 = crisp black ink outline / deep cast shadow (rendered empty or stark ink).
-func rooftopFigureCode(dx, ny float64) (int, float64) {
-	// Shift slightly right so the figure leans cleanly on the door without covering the AC fans.
-	dx -= 0.08
-	if dx < -0.02 || dx > 0.90 || ny < 0.34 || ny > 0.99 {
-		return 0, 0
-	}
-
-	// Head tilted calmly upward toward the sky.
-	hdx := dx - 0.38
-	hdy := (ny - 0.43) * 1.05
-	hd := math.Hypot(hdx, hdy)
-	if hd <= 0.068 {
-		if hd > 0.056 {
-			return 3, 0.0 // bold ink contour around head
-		}
-		if ny < 0.435 {
-			return 1, 0.96 // sunlit hair/forehead looking up
-		}
-		if hdx > 0.014 {
-			return 3, 0.0 // jaw & neck shadow block
-		}
-		return 1, 0.80
-	}
-
-	// Neck & open short-sleeve shirt torso leaning against the steel door.
-	if ny >= 0.485 && ny <= 0.72 {
-		cx := 0.37 + (ny-0.485)*0.05
-		hw := 0.115 + (ny-0.485)*0.11
-		adx := math.Abs(dx - cx)
-		if adx <= hw+0.018 {
-			if adx > hw || ny < 0.50 {
-				return 3, 0.0 // bold ink outline separating white shirt from white door
-			}
-			// Dark shadow down the right side of torso & open collar stripe.
-			if dx-cx > hw*0.36 {
-				return 3, 0.0
-			}
-			if math.Abs(dx-cx) < 0.026 && ny < 0.65 {
-				return 3, 0.0 // open shirt shadow / inner dark tee
-			}
-			if dx-cx > hw*0.18 {
-				return 2, 0.52
-			}
-			return 1, 0.94
-		}
-	}
-
-	// Left raised knee / thigh + shin reaching toward lower-left sandal.
-	dLThigh := distToSeg(dx, ny, 0.27, 0.68, 0.13, 0.60)
-	dLShin := distToSeg(dx, ny, 0.13, 0.60, 0.05, 0.92)
-	dLFoot := distToSeg(dx, ny, 0.05, 0.92, -0.01, 0.94)
-	dLeft := math.Min(dLThigh, math.Min(dLShin, dLFoot))
-	if dLeft <= 0.062 {
-		if dLeft > 0.044 {
-			return 3, 0.0
-		}
-		if dLShin <= 0.044 && dx < 0.095 {
-			return 2, 0.50
-		}
-		return 1, 0.92
-	}
-
-	// Right raised bent knee leaning sharply right + heavy ink shadow underneath.
-	dRThigh := distToSeg(dx, ny, 0.43, 0.70, 0.52, 0.56)
-	dRShin := distToSeg(dx, ny, 0.52, 0.56, 0.57, 0.92)
-	dRight := math.Min(dRThigh, dRShin)
-	if dRight <= 0.068 {
-		if dRight > 0.048 {
-			return 3, 0.0
-		}
-		if dx > 0.53 {
-			return 3, 0.0 // deep manga shadow side of right leg
-		}
-		return 1, 0.88
-	}
-
-	// Relaxed arm draped over left knee holding a bright drink can.
-	dArm := distToSeg(dx, ny, 0.29, 0.54, 0.16, 0.61)
-	if dArm <= 0.036 {
-		if dArm > 0.024 {
-			return 3, 0.0
-		}
-		return 1, 0.93
-	}
-	if dx >= 0.115 && dx <= 0.162 && ny >= 0.625 && ny <= 0.755 {
-		if dx < 0.124 || dx > 0.153 || ny < 0.635 || ny > 0.745 {
-			return 3, 0.0
-		}
-		return 1, 0.98 // crisp sunlit can
-	}
-
-	// Stark black cast shadow sweeping rightward across the door and floor.
-	if dx >= 0.53 && dx <= 0.80 && ny >= 0.60 && ny <= 0.96 && (dx-0.53) < (ny-0.58)*0.68 {
-		return 3, 0.0
-	}
-	return 0, 0
 }
 
 func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
@@ -168,265 +67,327 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	cfg.Normalize()
 
 	pal := buildRooftopRGB(cfg.Palette, t)
-	ramp := selectInkRamp(cfg.Charset)
-	mt := moonTone{styles: make(map[uint32]lipgloss.Style, 64)}
+	pw, ph, pxAspect := rooftopCanvasDims(cfg.Charset, w, h)
+	cv := newPixelCanvas(pw, ph)
+	// Pitch-black night/ink sky background.
+	cv.fill(pal.ink, 0.0, false)
 
-	unitY := float64(max(1, h-1))
-	cellAspect := 2.0
-	drift := v.phase * 0.25 * cfg.Speed
+	// Project normalized scene coords (u,v) in [0,1]^2 keeping faithful ~1.42:1 ratio.
+	// In very wide compact strips, zoom slightly anchored around the character/AC/railing.
+	worldW := float64(pw) * pxAspect
+	worldH := float64(ph)
+	sceneAspect := 1.42
+	viewH := worldH
+	viewW := viewH * sceneAspect
+	if viewW > worldW {
+		viewW = worldW
+		viewH = viewW / sceneAspect
+	}
+	vShift := 0.0
+	if worldW/max(1.0, worldH) > 2.35 {
+		vShift = -0.06
+	}
+	originX := (worldW - viewW) * 0.5
+	originY := (worldH-viewH)*0.5 + viewH*vShift
+
+	sx := func(u float64) float64 { return (originX + u*viewW) / pxAspect }
+	sy := func(vv float64) float64 { return originY + vv*viewH }
+	sr := func(r float64) float64 { return r * viewH }
+	inkW := max(0.55, viewH*0.0080)
+	if viewH < 44 {
+		inkW = max(0.38, viewH*0.0062)
+	}
+
+	poly := func(pts [][2]float64) [][2]float64 {
+		out := make([][2]float64, len(pts))
+		for i, p := range pts {
+			out[i] = [2]float64{sx(p[0]), sy(p[1])}
+		}
+		return out
+	}
+
+	drift := math.Sin(v.phase*0.18*cfg.Speed) * 0.014
 	beat := (f.Bass*0.7 + f.RMS*0.3) * cfg.BeatPulse
-	fanAngle := v.phase * (1.2 + beat*2.8) * cfg.Speed
+	fanAngle := v.phase * (1.5 + beat*3.0) * cfg.Speed
 
-	nCells := w * h
-	lumBuf := make([]float64, nCells)
-	rgbBuf := make([]rgb, nCells)
-	charBuf := make([]rune, nCells)
-	protect := make([]bool, nCells)
-
-	setCell := func(idx int, lum float64, c rgb, ch rune, lock bool) {
-		lumBuf[idx] = lum
-		rgbBuf[idx] = c
-		charBuf[idx] = ch
-		protect[idx] = lock
-	}
-
-	// Smooth glyph for bright flat architectural walls (keeps manga ink look crisp).
-	wallChar := sampleRamp(ramp, 0.82)
-	if cfg.Charset == "shade" {
-		wallChar = '▓'
-	} else if cfg.Charset == "braille" {
-		wallChar = '⠿'
-	} else if cfg.Charset == "ascii" {
-		wallChar = '%'
-	}
-	midWallChar := sampleRamp(ramp, 0.52)
-	if cfg.Charset == "ascii" {
-		midWallChar = ':'
-	}
-
-	for row := 0; row < h; row++ {
-		ny := float64(row) / unitY
-		for col := 0; col < w; col++ {
-			idx := row*w + col
-			dx := (float64(col) - float64(w-1)*0.5) / (unitY * cellAspect)
-			charBuf[idx] = ' '
-
-			// 1. Seated manga figure leaning against the rooftop door.
-			if cfg.Figure {
-				code, flum := rooftopFigureCode(dx, ny)
-				if code == 3 {
-					// Stark black ink contour / cast shadow: leave empty so foreground pops!
-					setCell(idx, 0.0, pal.ink, ' ', true)
-					continue
-				} else if code == 1 {
-					c := pal.hi
-					if flum < 0.85 {
-						c = pal.paper
-					}
-					ch := sampleRamp(ramp, flum)
-					if cfg.Charset == "ascii" && flum >= 0.90 {
-						ch = '@'
-					}
-					setCell(idx, flum, c, ch, true)
-					continue
-				} else if code == 2 {
-					setCell(idx, flum, pal.shadow, sampleRamp(ramp, 0.42), true)
-					continue
-				}
-			}
-
-			floorLine := 0.88 - math.Max(0, -dx)*0.03
-
-			// 2. Right building wall, steel door frame & stark overhanging awning.
-			if dx >= 0.14 && ny <= floorLine {
-				// Angled black overhanging roof slab casting deep shadow above door.
-				awnBot := 0.25 + (dx-0.14)*0.14
-				awnTop := 0.02 + (dx-0.14)*0.08
-				if dx >= 0.16 && dx <= 0.78 && ny >= awnTop && ny <= awnBot {
-					// Bright sunlit concrete rim on top/left edges of awning slab.
-					if math.Abs(ny-awnTop) < 0.028 || math.Abs(dx-0.16) < 0.018 {
-						setCell(idx, 0.92, pal.hi, wallChar, true)
-						continue
-					}
-					// Deep black shadow underneath awning (clean negative space).
-					setCell(idx, 0.0, pal.ink, ' ', true)
-					continue
-				}
-				// Narrow side perspective wall separating AC unit from door face.
-				if dx < 0.24 {
-					if math.Abs(dx-0.14) < 0.012 {
-						setCell(idx, 0.0, pal.ink, ' ', true)
-						continue
-					}
-					setCell(idx, 0.50, pal.mid, midWallChar, false)
-					continue
-				}
-				// Recessed steel door panel.
-				if dx >= 0.29 && dx <= 0.63 && ny >= 0.24 && ny <= floorLine {
-					// Small dark door window near top.
-					if dx >= 0.35 && dx <= 0.56 && ny >= 0.29 && ny <= 0.45 {
-						if math.Abs(dx-0.35) < 0.014 || math.Abs(dx-0.56) < 0.014 ||
-							math.Abs(ny-0.29) < 0.022 || math.Abs(ny-0.45) < 0.022 {
-							setCell(idx, 0.85, pal.hi, wallChar, true)
-							continue
-						}
-						setCell(idx, 0.0, pal.ink, ' ', true)
-						continue
-					}
-					// Simple lever handle on left side of door.
-					if dx >= 0.31 && dx <= 0.36 && math.Abs(ny-0.555) < 0.022 {
-						setCell(idx, 0.0, pal.ink, 'o', true)
-						continue
-					}
-					// Bold dark ink door frame lines.
-					if math.Abs(dx-0.29) < 0.013 || math.Abs(dx-0.63) < 0.013 || math.Abs(ny-0.24) < 0.024 {
-						setCell(idx, 0.0, pal.ink, ' ', true)
-						continue
-					}
-					setCell(idx, 0.80, pal.paper, wallChar, false)
-					continue
-				}
-				setCell(idx, 0.82, pal.paper, wallChar, false)
-				continue
-			}
-
-			// 3. Double AC compressor unit in center with two crisp spinning fans.
-			if dx >= -0.16 && dx <= 0.10 && ny >= 0.41 && ny <= floorLine {
-				if math.Abs(dx+0.16) < 0.013 || math.Abs(dx-0.10) < 0.013 || math.Abs(ny-0.41) < 0.026 {
-					setCell(idx, 0.0, pal.ink, ' ', true)
-					continue
-				}
-				fanCenters := [2]float64{0.55, 0.77}
-				inFan := false
-				for fi, fcy := range fanCenters {
-					fdx := dx - (-0.03)
-					fdy := (ny - fcy) * 0.96
-					r := math.Hypot(fdx, fdy)
-					if r <= 0.088 {
-						inFan = true
-						ang := math.Atan2(fdy, fdx) + fanAngle*float64(1+fi%2)
-						blade := math.Abs(math.Sin(ang * 1.5)) // 3 crisp spinning blades
-						outerRing := math.Abs(r-0.084) < 0.012
-						innerRing := math.Abs(r-0.048) < 0.008
-						if outerRing {
-							setCell(idx, 0.78, pal.hi, '#', true)
-						} else if r < 0.018 {
-							setCell(idx, 0.90, pal.hi, '@', true)
-						} else if blade > 0.70 {
-							setCell(idx, 0.82, pal.fan, '*', true)
-						} else if innerRing {
-							setCell(idx, 0.45, pal.shadow, '+', true)
-						} else {
-							// Dark recess inside fan housing so blades read sharply.
-							setCell(idx, 0.0, pal.ink, ' ', true)
-						}
-						break
-					}
-				}
-				if !inFan {
-					setCell(idx, 0.76, pal.paper, wallChar, true)
-				}
-				continue
-			}
-			// Keep a crisp ink gap between clouds and the top of the AC unit.
-			if dx >= -0.17 && dx <= 0.11 && ny >= 0.385 && ny < 0.41 {
-				continue
-			}
-
-			// 4. Rooftop concrete floor with subtle cast shadow & perspective gradient.
-			if ny >= floorLine {
-				// Ink shadow strip along base of AC unit and left wall.
-				if ny < floorLine+0.026 && dx >= -0.88 && dx <= 0.14 {
-					setCell(idx, 0.0, pal.ink, ' ', true)
-					continue
-				}
-				grad := clampUnit(0.84 - (ny-floorLine)*1.6 + bayerOffset(row, col, 0.03))
-				c := moonMix(pal.mid, pal.paper, grad)
-				setCell(idx, grad, c, sampleRamp(ramp, grad), false)
-				continue
-			}
-
-			// 5. Left building block + curved fisheye railing.
-			if dx <= -0.58 && ny >= 0.40 && ny <= floorLine {
-				// Dark framed window on left building.
-				if dx >= -0.78 && dx <= -0.64 && ny >= 0.48 && ny <= 0.62 {
-					if math.Abs(dx+0.78) < 0.014 || math.Abs(dx+0.64) < 0.014 ||
-						math.Abs(ny-0.48) < 0.024 || math.Abs(ny-0.62) < 0.024 {
-						setCell(idx, 0.90, pal.hi, wallChar, true)
-						continue
-					}
-					setCell(idx, 0.0, pal.ink, ' ', true)
-					continue
-				}
-				if math.Abs(dx+0.58) < 0.012 || math.Abs(ny-0.40) < 0.024 {
-					setCell(idx, 0.0, pal.ink, ' ', true)
-					continue
-				}
-				setCell(idx, 0.80, pal.paper, wallChar, false)
-				continue
-			}
-			// Perspective curved railing sloping toward center AC unit.
-			railT := clampUnit((dx + 0.58) / 0.42)
-			railTop := 0.54 + railT*0.14 + railT*(1.0-railT)*0.08
-			if dx > -0.58 && dx < -0.16 && ny >= railTop && ny <= floorLine {
-				isTopRail := math.Abs(ny-railTop) < 0.028
-				isMidRail := math.Abs(ny-(railTop+0.12)) < 0.020
-				isPost := math.Mod(math.Abs((dx+0.58)*16.0), 1.0) < 0.22
-				if isTopRail || isMidRail {
-					setCell(idx, 0.86, pal.hi, '=', true)
-					continue
-				}
-				if isPost {
-					setCell(idx, 0.78, pal.paper, '|', true)
-					continue
-				}
-				// Open sky/space between railing bars!
-				continue
-			}
-
-			// 6. High-contrast billowing white manga clouds on pitch-black sky!
-			if cfg.Clouds && ny < 0.62 {
-				wx := moonFBM(dx*2.4+drift*0.35, ny*3.2)
-				cloud := moonFBM(dx*2.9+wx*1.3-drift*0.20, ny*3.4-0.55)
-				thresh := 0.50 - beat*0.09
-				if cloud > thresh && dx < 0.16 {
-					tCloud := clampUnit((cloud - thresh) * 3.0)
-					lum := clampUnit(0.58 + tCloud*0.42 + beat*0.10)
-					c := moonMix(pal.mid, pal.hi, clampUnit(tCloud*1.25))
-					d := clampUnit(lum + bayerOffset(row, col, 0.02))
-					setCell(idx, lum, c, sampleRamp(ramp, d), false)
-					continue
-				}
-			}
+	// 1. Billowing high-contrast white manga cumulus clouds.
+	if cfg.Clouds {
+		pulse := 1.0 + beat*0.06
+		// Large central billowing cloud cluster.
+		centerPuffs := [][3]float64{
+			{0.34 + drift, 0.14, 0.095},
+			{0.44 + drift*0.8, 0.16, 0.105},
+			{0.51 + drift*0.6, 0.22, 0.085},
+			{0.39 + drift, 0.25, 0.095},
+			{0.29 + drift, 0.22, 0.070},
+			{0.22 + drift, 0.08, 0.068},
+			{0.43 + drift*0.9, 0.30, 0.078},
+			{0.16 + drift*0.7, 0.16, 0.065},
+			{0.35 + drift, 0.06, 0.055},
+		}
+		for _, p := range centerPuffs {
+			cv.fillCircle(sx(p[0]), sy(p[1]), sr(p[2]*pulse), pal.hi, 0.96, true)
+		}
+		// Dramatic left cloud silhouette & cutouts.
+		leftPuffs := [][3]float64{
+			{-0.04 + drift*0.5, 0.10, 0.11},
+			{0.07 + drift*0.5, 0.06, 0.085},
+			{0.02 + drift*0.5, 0.22, 0.095},
+			{-0.09 + drift*0.5, 0.26, 0.105},
+			{0.14 + drift*0.6, 0.29, 0.075},
+		}
+		for _, p := range leftPuffs {
+			cv.fillCircle(sx(p[0]), sy(p[1]), sr(p[2]*pulse), pal.hi, 0.95, true)
+		}
+		// Stark black ink cutouts carving dynamic manga cloud edges.
+		cv.fillPoly(poly([][2]float64{
+			{0.06, 0.12}, {0.17, 0.06}, {0.12, 0.24}, {0.03, 0.20},
+		}), pal.ink, 0.0, false)
+		cv.fillCircle(sx(0.24+drift), sy(0.32), sr(0.062), pal.ink, 0.0, false)
+		cv.fillCircle(sx(0.29+drift), sy(0.37), sr(0.048), pal.ink, 0.0, false)
+		// Lower bright cloud bank right behind the railing and AC unit.
+		lowPuffs := [][3]float64{
+			{0.25 + drift*0.4, 0.50, 0.065},
+			{0.33 + drift*0.4, 0.47, 0.085},
+			{0.40 + drift*0.4, 0.52, 0.078},
+			{0.30 + drift*0.4, 0.57, 0.072},
+		}
+		for _, p := range lowPuffs {
+			cv.fillCircle(sx(p[0]), sy(p[1]), sr(p[2]*pulse), pal.paper, 0.90, true)
 		}
 	}
 
-	// Crisp directional strokes on unprotected contour transitions.
-	if cfg.Charset == "ascii" || cfg.Charset == "code" {
-		edgeChars := make([]rune, nCells)
-		copy(edgeChars, charBuf)
-		applySobelEdges(lumBuf, edgeChars, w, h, 0.52)
-		for i := 0; i < nCells; i++ {
-			if !protect[i] {
-				charBuf[i] = edgeChars[i]
-			}
+	// 2. Left neighboring building with tall rooftop tower and dark framed window.
+	leftTower := poly([][2]float64{
+		{0.095, 0.31}, {0.185, 0.345}, {0.185, 0.55}, {0.095, 0.55},
+	})
+	cv.fillPoly(leftTower, pal.paper, 0.88, true)
+	cv.strokePoly(leftTower, inkW*0.95, pal.ink, 0.0, false)
+
+	leftWall := poly([][2]float64{
+		{-0.85, 0.28}, {0.04, 0.44}, {0.205, 0.53}, {0.205, 0.86}, {-0.85, 0.86},
+	})
+	cv.fillPoly(leftWall, pal.hi, 0.94, true)
+	cv.strokePoly(leftWall, inkW, pal.ink, 0.0, false)
+
+	// Dark angled window on left building with crisp mullion.
+	win := poly([][2]float64{
+		{0.005, 0.48}, {0.115, 0.505}, {0.115, 0.625}, {0.005, 0.61},
+	})
+	cv.fillPoly(win, pal.ink, 0.0, false)
+	cv.strokePoly(win, inkW*0.8, pal.ink, 0.0, false)
+	cv.strokeSeg(sx(0.06), sy(0.493), sx(0.06), sy(0.618), inkW*0.75, pal.paper, 0.85, true)
+
+	// 3. Rooftop floor (bright sunlit concrete).
+	floorPoly := poly([][2]float64{
+		{-0.85, 0.64}, {0.22, 0.72}, {0.425, 0.855}, {1.85, 0.855}, {1.85, 1.35}, {-0.85, 1.35},
+	})
+	cv.fillPoly(floorPoly, pal.hi, 0.96, true)
+
+	// 4. Curved fisheye rooftop railing sweeping down to the AC unit.
+	railPts := make([][2]float64, 0, 12)
+	railBot := make([][2]float64, 0, 12)
+	for i := 0; i <= 10; i++ {
+		u := -0.10 + float64(i)*0.0525
+		tt := clampUnit((u + 0.10) / 0.525)
+		topV := 0.54 + tt*0.20 + tt*tt*0.09
+		botV := topV + 0.14 - tt*0.03
+		railPts = append(railPts, [2]float64{u, topV})
+		railBot = append(railBot, [2]float64{u, botV})
+	}
+	for i := 0; i < len(railPts)-1; i++ {
+		a, b := railPts[i], railPts[i+1]
+		c, d := railBot[i], railBot[i+1]
+		cv.strokeSeg(sx(a[0]), sy(a[1]), sx(b[0]), sy(b[1]), inkW*1.15, pal.ink, 0.0, false)
+		cv.strokeSeg(sx(c[0]), sy(c[1]), sx(d[0]), sy(d[1]), inkW*1.0, pal.ink, 0.0, false)
+	}
+	// Vertical railing bars.
+	for i := 0; i <= 18; i++ {
+		tt := float64(i) / 18.0
+		u := -0.10 + tt*0.525
+		topV := 0.54 + tt*0.20 + tt*tt*0.09
+		botV := topV + 0.14 - tt*0.03
+		cv.strokeSeg(sx(u), sy(topV), sx(u), sy(botV), inkW*0.65, pal.ink, 0.0, false)
+	}
+	// Dark baseboard shadow under railing.
+	cv.strokeSeg(sx(-0.10), sy(0.71), sx(0.425), sy(0.87), inkW*1.3, pal.ink, 0.0, false)
+
+	// 5. Central double AC compressor unit with two large circular spinning fans.
+	acPoly := poly([][2]float64{
+		{0.42, 0.48}, {0.575, 0.44}, {0.585, 0.875}, {0.42, 0.87},
+	})
+	cv.fillPoly(acPoly, pal.paper, 0.90, true)
+	cv.strokePoly(acPoly, inkW*1.1, pal.ink, 0.0, false)
+
+	// Two stacked circular fan grilles.
+	fanCenters := [2][2]float64{{0.495, 0.585}, {0.497, 0.755}}
+	fanR := sr(0.072)
+	for fi, fc := range fanCenters {
+		fx, fy := sx(fc[0]), sy(fc[1])
+		// Subtle grey recess inside fan cavity.
+		cv.fillCircle(fx, fy, fanR, pal.mid, 0.58, true)
+		// Rotating 3 fan blades in dark ink.
+		for bi := 0; bi < 3; bi++ {
+			ang := fanAngle*float64(1+fi%2) + float64(bi)*(2.0*math.Pi/3.0)
+			bx := fx + math.Cos(ang)*fanR*0.86
+			by := fy + math.Sin(ang)*fanR*0.86
+			cv.fillCapsule(fx, fy, bx, by, fanR*0.20, pal.ink, 0.0, false)
 		}
+		cv.fillCircle(fx, fy, fanR*0.16, pal.hi, 0.92, true)
+		// Protective vertical louver bars across the grille.
+		for gi := -2; gi <= 2; gi++ {
+			off := float64(gi) * fanR * 0.34
+			span := math.Sqrt(max(0, fanR*fanR-off*off))
+			cv.strokeSeg(fx+off, fy-span, fx+off, fy+span, inkW*0.42, pal.ink, 0.0, false)
+		}
+		cv.strokeCircle(fx, fy, fanR, inkW*0.95, pal.ink, 0.0, false)
 	}
 
-	var out strings.Builder
-	for row := 0; row < h; row++ {
-		if row > 0 {
-			out.WriteByte('\n')
-		}
-		for col := 0; col < w; col++ {
-			idx := row*w + col
-			ch := charBuf[idx]
-			if ch == ' ' {
-				out.WriteByte(' ')
-				continue
-			}
-			out.WriteString(mt.get(rgbBuf[idx]).Render(string(ch)))
-		}
+	// 6. Right stairwell wall, steel door, dark window & dramatic black awning.
+	rightWall := poly([][2]float64{
+		{0.575, -0.15}, {1.85, -0.15}, {1.85, 0.87}, {0.585, 0.87},
+	})
+	cv.fillPoly(rightWall, pal.hi, 0.96, true)
+	cv.strokeSeg(sx(0.575), sy(-0.08), sx(0.585), sy(0.87), inkW*1.1, pal.ink, 0.0, false)
+
+	// Diagonal floor/wall corner line on far right.
+	cv.strokeSeg(sx(0.87), sy(0.83), sx(1.65), sy(0.58), inkW*1.0, pal.ink, 0.0, false)
+
+	// Recessed steel door panel.
+	doorPoly := poly([][2]float64{
+		{0.665, 0.18}, {0.855, 0.15}, {0.925, 0.85}, {0.695, 0.87},
+	})
+	cv.fillPoly(doorPoly, pal.paper, 0.92, true)
+	cv.strokePoly(doorPoly, inkW*0.95, pal.ink, 0.0, false)
+
+	// Stark black overhanging awning casting shadow across top of door.
+	awningPoly := poly([][2]float64{
+		{0.585, 0.08}, {0.755, -0.01}, {0.915, 0.11}, {0.745, 0.255},
+	})
+	cv.fillPoly(awningPoly, pal.ink, 0.0, false)
+	cv.strokeSeg(sx(0.575), sy(0.065), sx(0.755), sy(-0.01), inkW*1.3, pal.hi, 0.96, true)
+
+	// Small dark upper door window peeking under the awning.
+	doorWin := poly([][2]float64{
+		{0.715, 0.225}, {0.828, 0.20}, {0.835, 0.345}, {0.728, 0.375},
+	})
+	cv.fillPoly(doorWin, pal.ink, 0.0, false)
+	cv.strokePoly(doorWin, inkW*0.7, pal.paper, 0.90, true)
+
+	// Lever door handle on left side.
+	cv.fillCircle(sx(0.695), sy(0.49), sr(0.008), pal.ink, 0.0, false)
+	cv.strokeSeg(sx(0.695), sy(0.515), sx(0.742), sy(0.505), inkW*0.85, pal.ink, 0.0, false)
+
+	// 7. Foreground seated manga silhouette (Onizuka leaning casually on the door).
+	if cfg.Figure {
+		// Small shift keeps both circular AC fans cleanly unobstructed.
+		const fu = 0.045
+		// Dramatic black cast shadow spilling behind right knee & across door/floor.
+		cv.fillPoly(poly([][2]float64{
+			{0.835 + fu, 0.56}, {0.935 + fu, 0.85}, {0.995 + fu, 0.91}, {0.82 + fu, 0.985}, {0.76 + fu, 0.82},
+		}), pal.ink, 0.0, false)
+		// Ground contact shadow underneath left leg.
+		cv.fillPoly(poly([][2]float64{
+			{0.48 + fu, 0.945}, {0.76 + fu, 0.92}, {0.86 + fu, 0.98}, {0.42 + fu, 0.995},
+		}), pal.ink, 0.0, false)
+
+		// Left bent leg (thigh from hip to raised knee, shin down to sandal).
+		lThigh := poly([][2]float64{
+			{0.555 + fu, 0.63}, {0.615 + fu, 0.62}, {0.735 + fu, 0.77}, {0.685 + fu, 0.83},
+		})
+		cv.fillPoly(lThigh, pal.hi, 0.97, true)
+		cv.strokePoly(lThigh, inkW*0.9, pal.ink, 0.0, false)
+		// Shadow fold beneath left thigh.
+		cv.fillPoly(poly([][2]float64{
+			{0.57 + fu, 0.69}, {0.69 + fu, 0.82}, {0.675 + fu, 0.87}, {0.55 + fu, 0.75},
+		}), pal.ink, 0.0, false)
+
+		lShin := poly([][2]float64{
+			{0.545 + fu, 0.64}, {0.615 + fu, 0.66}, {0.525 + fu, 0.925}, {0.47 + fu, 0.905},
+		})
+		cv.fillPoly(lShin, pal.hi, 0.97, true)
+		cv.strokePoly(lShin, inkW*0.9, pal.ink, 0.0, false)
+		// Deep manga ink along outer edge of left shin.
+		cv.strokeSeg(sx(0.548+fu), sy(0.65), sx(0.472+fu), sy(0.905), inkW*1.3, pal.ink, 0.0, false)
+
+		// Left sandal pointing left.
+		lFoot := poly([][2]float64{
+			{0.395 + fu, 0.945}, {0.475 + fu, 0.90}, {0.525 + fu, 0.935}, {0.45 + fu, 0.985},
+		})
+		cv.fillPoly(lFoot, pal.paper, 0.90, true)
+		cv.strokePoly(lFoot, inkW*0.85, pal.ink, 0.0, false)
+
+		// Open white short-sleeve shirt torso leaning against door.
+		torso := poly([][2]float64{
+			{0.73 + fu, 0.56}, {0.825 + fu, 0.58}, {0.815 + fu, 0.80}, {0.69 + fu, 0.79}, {0.68 + fu, 0.65},
+		})
+		cv.fillPoly(torso, pal.hi, 0.98, true)
+		cv.strokePoly(torso, inkW*0.9, pal.ink, 0.0, false)
+		// Open shirt lapels & dark inner shadow stripe.
+		cv.fillPoly(poly([][2]float64{
+			{0.74 + fu, 0.61}, {0.775 + fu, 0.615}, {0.755 + fu, 0.765}, {0.725 + fu, 0.76},
+		}), pal.ink, 0.0, false)
+		// Left short sleeve.
+		sleeve := poly([][2]float64{
+			{0.68 + fu, 0.585}, {0.745 + fu, 0.57}, {0.72 + fu, 0.665}, {0.655 + fu, 0.64},
+		})
+		cv.fillPoly(sleeve, pal.hi, 0.97, true)
+		cv.strokePoly(sleeve, inkW*0.85, pal.ink, 0.0, false)
+
+		// Left forearm resting on left knee holding a white drink can.
+		cv.fillCapsule(sx(0.675+fu), sy(0.62), sx(0.565+fu), sy(0.62), sr(0.024)+inkW*0.8, pal.ink, 0.0, false)
+		cv.fillCapsule(sx(0.675+fu), sy(0.62), sx(0.565+fu), sy(0.62), sr(0.020), pal.hi, 0.97, true)
+		canPoly := poly([][2]float64{
+			{0.525 + fu, 0.66}, {0.565 + fu, 0.67}, {0.548 + fu, 0.765}, {0.508 + fu, 0.755},
+		})
+		cv.fillPoly(canPoly, pal.hi, 0.99, true)
+		cv.strokePoly(canPoly, inkW*0.8, pal.ink, 0.0, false)
+
+		// High bent right leg in bold foreground silhouette.
+		rThigh := poly([][2]float64{
+			{0.765 + fu, 0.80}, {0.825 + fu, 0.57}, {0.88 + fu, 0.59}, {0.835 + fu, 0.86},
+		})
+		cv.fillPoly(rThigh, pal.hi, 0.97, true)
+		cv.strokePoly(rThigh, inkW*0.9, pal.ink, 0.0, false)
+
+		rShin := poly([][2]float64{
+			{0.81 + fu, 0.57}, {0.868 + fu, 0.56}, {0.84 + fu, 0.93}, {0.755 + fu, 0.92},
+		})
+		cv.fillPoly(rShin, pal.hi, 0.97, true)
+		cv.strokePoly(rShin, inkW*0.9, pal.ink, 0.0, false)
+		// Bold shadow along right edge of right knee.
+		cv.strokeSeg(sx(0.868+fu), sy(0.565), sx(0.84+fu), sy(0.925), inkW*1.5, pal.ink, 0.0, false)
+
+		// Right sandal at lower right.
+		rFoot := poly([][2]float64{
+			{0.745 + fu, 0.925}, {0.835 + fu, 0.925}, {0.85 + fu, 0.99}, {0.755 + fu, 0.99},
+		})
+		cv.fillPoly(rFoot, pal.paper, 0.90, true)
+		cv.strokePoly(rFoot, inkW*0.85, pal.ink, 0.0, false)
+
+		// Right arm draped loosely over right knee.
+		cv.fillCapsule(sx(0.815+fu), sy(0.535), sx(0.865+fu), sy(0.505), sr(0.018)+inkW*0.7, pal.ink, 0.0, false)
+		cv.fillCapsule(sx(0.815+fu), sy(0.535), sx(0.865+fu), sy(0.505), sr(0.015), pal.hi, 0.97, true)
+
+		// Head tilted upward toward the clouds with stark ink jaw shadow.
+		cv.fillCircle(sx(0.79+fu), sy(0.515), sr(0.045)+inkW*0.8, pal.ink, 0.0, false)
+		cv.fillCircle(sx(0.79+fu), sy(0.515), sr(0.042), pal.hi, 0.98, true)
+		// Jaw & neck deep shadow block.
+		cv.fillPoly(poly([][2]float64{
+			{0.775 + fu, 0.535}, {0.832 + fu, 0.52}, {0.835 + fu, 0.59}, {0.768 + fu, 0.595},
+		}), pal.ink, 0.0, false)
+		// Minimal upward nose/brow line.
+		cv.strokeSeg(sx(0.765+fu), sy(0.495), sx(0.785+fu), sy(0.49), inkW*0.6, pal.ink, 0.0, false)
 	}
-	return out.String()
+
+	switch cfg.Charset {
+	case "hd":
+		return cv.renderHalfBlock()
+	case "braille":
+		return cv.renderBraille(0.14)
+	default:
+		ramp := selectInkRamp(cfg.Charset)
+		useSobel := cfg.Charset == "ascii" || cfg.Charset == "code"
+		return cv.renderASCII(ramp, useSobel, 0.50, 0.0, nil, nil)
+	}
 }

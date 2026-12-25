@@ -102,37 +102,68 @@ func (a *App) renderAddURL(w, h int) string {
 	return strings.Join(lines, "\n")
 }
 
-func (a *App) renderHelp(w, h int) string {
+func (a *App) helpLines() []string {
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
-	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
 
-	rows := []string{
-		accent.Render("KEYBOARD SHORTCUTS") + muted.Render("  (press ?, Esc, or Enter to close)"),
-		"",
+	return []string{
 		accent.Render("Playback"),
-		fg.Render("  Enter play   Space pause/resume   n/> next   N/< prev   ←/→ seek"),
-		fg.Render("  s/z shuffle  r repeat   -/+ vol   m mute   e EQ   [/] spd   S sleep"),
+		fg.Render("  Enter play   Space pause/resume   n/> next   N/< prev"),
+		fg.Render("  ←/→ seek     [/] speed   -/+ vol   m mute   e EQ"),
+		fg.Render("  s/z shuffle  r repeat   S sleep   q quit"),
 		"",
-		accent.Render("Playlists & Radio"),
-		fg.Render("  Tab/S-Tab tabs   p playlists   f fav   / filter   A next   x remove   K/J/H/G reorder"),
+		accent.Render("Playlists & Queue"),
+		fg.Render("  Tab/S-Tab tabs   p playlists   f favorite   / filter"),
+		fg.Render("  A play next   x remove   Esc clear filter / back to lib"),
+		fg.Render("  K/J move up/down   H move to #1 (top)   G move to end"),
+		"",
+		accent.Render("Radio, Import & Sync"),
 		fg.Render("  g radio browser (/ filter, Enter load/play, o peek, s save)"),
-		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)   R scan local dirs"),
-		fg.Render("  y sync servers   , settings"),
+		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)"),
+		fg.Render("  R scan local dirs   y sync servers   , settings"),
 		"",
 		accent.Render("Visuals, Themes & AI"),
-		fg.Render("  v cycle vis   V fullscreen   c vis config   t/T theme   M monitor"),
-		fg.Render("  o compact/cockpit   Ctrl+F RAG   l lyrics   a AI   i ingest   d stats"),
+		fg.Render("  v cycle vis   V fullscreen   c vis config   M monitor"),
+		fg.Render("  t theme picker   T cycle theme   o compact/cockpit"),
+		fg.Render("  Ctrl+F RAG   l lyrics   a AI copilot   i ingest   d stats"),
+	}
+}
+
+func (a *App) renderHelp(w, h int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	rows := a.helpLines()
+	viewH := max(1, h-1)
+	maxScroll := max(0, len(rows)-viewH)
+	if a.helpScroll > maxScroll {
+		a.helpScroll = maxScroll
+	}
+	if a.helpScroll < 0 {
+		a.helpScroll = 0
 	}
 
+	var headerRight string
+	if maxScroll > 0 {
+		first := a.helpScroll + 1
+		last := min(len(rows), a.helpScroll+viewH)
+		headerRight = muted.Render(fmt.Sprintf("↑↓ scroll · %d-%d/%d", first, last, len(rows)))
+	} else {
+		headerRight = muted.Render("?/Esc/Enter close")
+	}
+	header := joinLR(accent.Render("KEYBOARD SHORTCUTS"), headerRight, w)
+
 	lines := make([]string, 0, h)
-	for i := 0; i < len(rows) && i < h; i++ {
-		lines = append(lines, truncate(rows[i], w))
+	lines = append(lines, header)
+	for i := 0; i < viewH; i++ {
+		idx := a.helpScroll + i
+		if idx < len(rows) {
+			lines = append(lines, truncate(rows[idx], w))
+		} else {
+			lines = append(lines, "")
+		}
 	}
-	for len(lines) < h {
-		lines = append(lines, "")
-	}
-	return strings.Join(lines[:h], "\n")
+	return strings.Join(lines[:min(h, len(lines))], "\n")
 }
 
 func (a *App) modalPalette() modals.Palette {
