@@ -114,9 +114,12 @@ type SidecarHealthMsg struct {
 type tickMsg time.Time
 
 type libraryLoadedMsg struct {
-	items  []db.MediaItem
-	notice string
-	err    error
+	items         []db.MediaItem
+	playlistID    string
+	playlistName  string
+	playlistItems []db.MediaItem
+	notice        string
+	err           error
 }
 
 type streamResolvedMsg struct {

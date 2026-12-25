@@ -146,3 +146,45 @@ func TestParseFFProbeReplayGainTags(t *testing.T) {
 		t.Fatalf("expected album gain 1.5, got %+v", meta.albumGainDB)
 	}
 }
+
+func TestParseYTDLPImportPlaylistVsSingleVideo(t *testing.T) {
+	const plJSON = `{
+		"id": "PLxyz123",
+		"title": "City Pop Mix",
+		"uploader": "Curator",
+		"webpage_url": "https://www.youtube.com/playlist?list=PLxyz123",
+		"entries": [
+			{"id": "v1", "title": "Track One", "uploader": "Artist A", "duration": 210},
+			{"id": "v2", "title": "[Deleted video]"}
+		]
+	}`
+	res, err := parseYTDLPImport([]byte(plJSON), "https://www.youtube.com/playlist?list=PLxyz123")
+	if err != nil {
+		t.Fatalf("parseYTDLPImport playlist: %v", err)
+	}
+	wantID := DeterministicID("pl", "yt:PLxyz123")
+	if res.PlaylistID != wantID || res.PlaylistTitle != "City Pop Mix" {
+		t.Fatalf("unexpected playlist meta: id=%q title=%q wantID=%q", res.PlaylistID, res.PlaylistTitle, wantID)
+	}
+	if len(res.Items) != 1 || res.Items[0].Album != "City Pop Mix" {
+		t.Fatalf("expected 1 item with Album set to playlist title, got %+v", res.Items)
+	}
+
+	const singleJSON = `{
+		"id": "solo999",
+		"title": "Standalone Talk",
+		"channel": "Speaker",
+		"duration": 1800,
+		"webpage_url": "https://www.youtube.com/watch?v=solo999"
+	}`
+	single, err := parseYTDLPImport([]byte(singleJSON), "https://www.youtube.com/watch?v=solo999")
+	if err != nil {
+		t.Fatalf("parseYTDLPImport single: %v", err)
+	}
+	if single.PlaylistID != "" || single.PlaylistTitle != "" {
+		t.Fatalf("expected empty playlist metadata for single video, got %+v", single)
+	}
+	if len(single.Items) != 1 || single.Items[0].ID != "yt_solo999" {
+		t.Fatalf("unexpected single video result: %+v", single.Items)
+	}
+}

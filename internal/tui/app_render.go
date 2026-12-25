@@ -324,7 +324,7 @@ func (a *App) visibleItemIndices() []int {
 			out = append(out, i)
 			continue
 		}
-		hay := strings.ToLower(it.Title + " " + it.Artist + " " + it.SourceType)
+		hay := strings.ToLower(it.Title + " " + it.Artist + " " + it.Album + " " + it.SourceType)
 		if strings.Contains(hay, q) {
 			out = append(out, i)
 		}

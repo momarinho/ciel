@@ -157,11 +157,22 @@ func main() {
 	}
 	if u := strings.TrimSpace(*addFlag); u != "" {
 		var imported []db.MediaItem
+		savedPlaylist := false
 		lower := strings.ToLower(u)
 		if provider.IsLocalPlaylistFile(u) {
 			imported, err = provider.ImportPlaylistFile(u)
 		} else if strings.Contains(lower, "youtu") {
-			imported, err = ytProv.FetchURL(ctx, u)
+			var res provider.YouTubeImportResult
+			res, err = ytProv.FetchURLWithMeta(ctx, u)
+			if err == nil && res.PlaylistID != "" && len(res.Items) > 0 {
+				if _, pErr := provider.SaveImportedPlaylist(ctx, store, res.PlaylistID, res.PlaylistTitle, res.Items); pErr != nil {
+					err = pErr
+				} else {
+					savedPlaylist = true
+				}
+			} else {
+				imported = res.Items
+			}
 		} else if provider.IsRadioURL(u) {
 			imported, err = radioProv.ImportURL(ctx, u)
 		} else {
@@ -175,7 +186,7 @@ func main() {
 		}
 		if err != nil {
 			log.Printf("import %s: %v", u, err)
-		} else {
+		} else if !savedPlaylist {
 			for _, it := range imported {
 				_ = store.UpsertMediaItem(ctx, it)
 			}

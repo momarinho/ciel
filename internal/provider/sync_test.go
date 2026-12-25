@@ -124,3 +124,60 @@ func TestCanonicalizeStoredRemoteURIs(t *testing.T) {
 		t.Fatalf("unexpected canonical URIs: %+v", got)
 	}
 }
+
+func TestSaveImportedPlaylistIdempotentAndDisambiguatesName(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	yt1 := []db.MediaItem{
+		{ID: "yt_1", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=1", MediaKind: "music", Title: "One", Album: "Rock"},
+		{ID: "yt_2", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=2", MediaKind: "music", Title: "Two", Album: "Rock"},
+	}
+	plID := DeterministicID("pl", "yt:PL1")
+	name, err := SaveImportedPlaylist(ctx, store, plID, "Rock", yt1)
+	if err != nil || name != "Rock" {
+		t.Fatalf("first SaveImportedPlaylist: name=%q err=%v", name, err)
+	}
+	if _, err := store.ToggleFavorite(ctx, "yt_1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Re-importing the same playlist updates idempotently and preserves IsFavorite.
+	yt1Updated := []db.MediaItem{
+		{ID: "yt_1", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=1", MediaKind: "music", Title: "One Updated", Album: "Rock"},
+		{ID: "yt_3", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=3", MediaKind: "music", Title: "Three", Album: "Rock"},
+	}
+	name, err = SaveImportedPlaylist(ctx, store, plID, "Rock", yt1Updated)
+	if err != nil || name != "Rock" {
+		t.Fatalf("re-import SaveImportedPlaylist: name=%q err=%v", name, err)
+	}
+	pls, err := store.ListPlaylists(ctx)
+	if err != nil || len(pls) != 1 || pls[0].ItemCount != 2 {
+		t.Fatalf("expected 1 playlist with 2 items, got %+v err=%v", pls, err)
+	}
+	plItems, err := store.ListPlaylistItems(ctx, plID)
+	if err != nil || len(plItems) != 2 || !plItems[0].IsFavorite || plItems[0].Title != "One Updated" {
+		t.Fatalf("expected favorite preserved on re-import, got %+v err=%v", plItems, err)
+	}
+
+	// A different playlist with the same title is disambiguated cleanly.
+	pl2ID := DeterministicID("pl", "yt:PL2")
+	name2, err := SaveImportedPlaylist(ctx, store, pl2ID, "Rock", []db.MediaItem{
+		{ID: "yt_4", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=4", MediaKind: "music", Title: "Four", Album: "Rock"},
+	})
+	if err != nil || name2 != "Rock (YouTube)" {
+		t.Fatalf("expected disambiguated name 'Rock (YouTube)', got %q err=%v", name2, err)
+	}
+
+	pl3ID := DeterministicID("pl", "yt:PL3")
+	name3, err := SaveImportedPlaylist(ctx, store, pl3ID, "Rock", []db.MediaItem{
+		{ID: "yt_5", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=5", MediaKind: "music", Title: "Five", Album: "Rock"},
+	})
+	if err != nil || name3 != "Rock (2)" {
+		t.Fatalf("expected disambiguated name 'Rock (2)', got %q err=%v", name3, err)
+	}
+}

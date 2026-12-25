@@ -67,16 +67,31 @@ func (y *YouTubeProvider) runYTDLP(ctx context.Context, extraArgs ...string) ([]
 	return nil, formatYTDLPErr(err)
 }
 
+// YouTubeImportResult contains imported items and optional playlist metadata
+// when the source URL points to a YouTube playlist.
+type YouTubeImportResult struct {
+	PlaylistID    string
+	PlaylistTitle string
+	Items         []db.MediaItem
+}
+
 // FetchURL imports a YouTube playlist or single video URL into MediaItems using --flat-playlist.
 func (y *YouTubeProvider) FetchURL(ctx context.Context, rawURL string) ([]db.MediaItem, error) {
+	res, err := y.FetchURLWithMeta(ctx, rawURL)
+	return res.Items, err
+}
+
+// FetchURLWithMeta imports a YouTube playlist or single video URL along with
+// playlist metadata when available.
+func (y *YouTubeProvider) FetchURLWithMeta(ctx context.Context, rawURL string) (YouTubeImportResult, error) {
 	fetchCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
 	out, err := y.runYTDLP(fetchCtx, "--flat-playlist", "--dump-single-json", rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("yt-dlp fetch playlist: %w", err)
+		return YouTubeImportResult{}, fmt.Errorf("yt-dlp fetch playlist: %w", err)
 	}
-	return parseYTDLPJSON(out)
+	return parseYTDLPImport(out, rawURL)
 }
 
 // ResolveStream returns a direct playable audio URL for ffmpeg, cached for 2 hours with 1 retry.
@@ -160,9 +175,14 @@ type ytdlpEntry struct {
 }
 
 func parseYTDLPJSON(data []byte) ([]db.MediaItem, error) {
+	res, err := parseYTDLPImport(data, "")
+	return res.Items, err
+}
+
+func parseYTDLPImport(data []byte, rawURL string) (YouTubeImportResult, error) {
 	var payload ytdlpPayload
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return nil, fmt.Errorf("parse yt-dlp json: %w", err)
+		return YouTubeImportResult{}, fmt.Errorf("parse yt-dlp json: %w", err)
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -175,18 +195,23 @@ func parseYTDLPJSON(data []byte) ([]db.MediaItem, error) {
 		}
 		artist := firstNonEmpty(payload.Channel, payload.Uploader)
 		dur := int(payload.Duration + 0.5)
-		return []db.MediaItem{{
-			ID:          "yt_" + payload.ID,
-			SourceType:  "youtube",
-			SourceURI:   uri,
-			MediaKind:   inferMediaKind(dur, payload.Title),
-			Title:       payload.Title,
-			Artist:      artist,
-			DurationSec: dur,
-			TagsJSON:    "[]",
-			CreatedAt:   now,
-		}}, nil
+		return YouTubeImportResult{
+			Items: []db.MediaItem{{
+				ID:          "yt_" + payload.ID,
+				SourceType:  "youtube",
+				SourceURI:   uri,
+				MediaKind:   inferMediaKind(dur, payload.Title),
+				Title:       payload.Title,
+				Artist:      artist,
+				DurationSec: dur,
+				TagsJSON:    "[]",
+				CreatedAt:   now,
+			}},
+		}, nil
 	}
+
+	plTitle := firstNonEmpty(payload.Title, "YouTube Playlist")
+	plID := DeterministicID("pl", "yt:"+firstNonEmpty(payload.ID, payload.WebpageURL, rawURL))
 
 	items := make([]db.MediaItem, 0, len(payload.Entries))
 	for _, e := range payload.Entries {
@@ -206,12 +231,17 @@ func parseYTDLPJSON(data []byte) ([]db.MediaItem, error) {
 			MediaKind:   inferMediaKind(dur, e.Title),
 			Title:       e.Title,
 			Artist:      artist,
+			Album:       plTitle,
 			DurationSec: dur,
 			TagsJSON:    "[]",
 			CreatedAt:   now,
 		})
 	}
-	return items, nil
+	return YouTubeImportResult{
+		PlaylistID:    plID,
+		PlaylistTitle: plTitle,
+		Items:         items,
+	}, nil
 }
 
 func firstNonEmpty(vals ...string) string {

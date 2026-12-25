@@ -1527,3 +1527,37 @@ func TestMainFlowScanLibraryPlayFilterAndSaveQueue(t *testing.T) {
 		t.Fatalf("expected saved Queue playlist, got %+v err=%v", pls, err)
 	}
 }
+
+func TestLibraryLoadedOpensImportedPlaylistAndFiltersByAlbum(t *testing.T) {
+	allItems := []db.MediaItem{
+		{ID: "yt_1", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=1", MediaKind: "music", Title: "Alpha", Artist: "A", Album: "Anime OPs"},
+		{ID: "yt_2", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=2", MediaKind: "music", Title: "Beta", Artist: "B", Album: "City Pop"},
+	}
+	plItems := []db.MediaItem{allItems[0]}
+
+	app := NewApp(Options{Config: config.Default(), Player: newMockPlayer()})
+	app.Update(libraryLoadedMsg{
+		items:         allItems,
+		playlistID:    "pl_yt_ops",
+		playlistName:  "Anime OPs",
+		playlistItems: plItems,
+		notice:        "playlist saved: Anime OPs (1)",
+	})
+	if app.customPlaylistID != "pl_yt_ops" || app.customPlaylistName != "Anime OPs" {
+		t.Fatalf("expected imported playlist opened, got id=%q name=%q", app.customPlaylistID, app.customPlaylistName)
+	}
+	if len(app.items) != 1 || app.items[0].ID != "yt_1" {
+		t.Fatalf("expected only playlist items active, got %+v", app.items)
+	}
+
+	// Esc returns cleanly to the library view where '/' filters by Album (playlist name).
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.customPlaylistName != "" || len(app.items) != 2 {
+		t.Fatalf("expected Esc to return to library (2 items), got name=%q len=%d", app.customPlaylistName, len(app.items))
+	}
+	app.queueFilter = "city pop"
+	vis := app.visibleItemIndices()
+	if len(vis) != 1 || app.items[vis[0]].ID != "yt_2" {
+		t.Fatalf("expected '/' filter to match Album 'City Pop', got %v", vis)
+	}
+}

@@ -58,7 +58,30 @@ func (a *App) importURLCmd(rawURL string) tea.Cmd {
 			if a.opts.Resolver == nil || a.opts.Resolver.YouTube == nil {
 				return libraryLoadedMsg{err: fmt.Errorf("youtube provider unavailable")}
 			}
-			fetched, err = a.opts.Resolver.YouTube.FetchURL(ctx, rawURL)
+			ytRes, yErr := a.opts.Resolver.YouTube.FetchURLWithMeta(ctx, rawURL)
+			if yErr != nil {
+				return libraryLoadedMsg{err: yErr}
+			}
+			if ytRes.PlaylistID != "" && len(ytRes.Items) > 0 && a.opts.Store != nil {
+				savedName, pErr := provider.SaveImportedPlaylist(ctx, a.opts.Store, ytRes.PlaylistID, ytRes.PlaylistTitle, ytRes.Items)
+				if pErr != nil {
+					return libraryLoadedMsg{err: pErr}
+				}
+				items, lErr := a.opts.Store.ListMediaItems(ctx)
+				plItems, plErr := a.opts.Store.ListPlaylistItems(ctx, ytRes.PlaylistID)
+				if plErr != nil {
+					plItems = ytRes.Items
+				}
+				return libraryLoadedMsg{
+					items:         items,
+					playlistID:    ytRes.PlaylistID,
+					playlistName:  savedName,
+					playlistItems: plItems,
+					notice:        fmt.Sprintf("playlist saved: %s (%d) · p playlists", truncate(savedName, 24), len(plItems)),
+					err:           lErr,
+				}
+			}
+			fetched = ytRes.Items
 		} else if a.opts.Radio != nil && provider.IsRadioURL(rawURL) {
 			fetched, err = a.opts.Radio.ImportURL(ctx, rawURL)
 		} else {

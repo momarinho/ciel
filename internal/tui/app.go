@@ -245,7 +245,20 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		a.library = msg.items
-		if a.customPlaylistName == "" {
+		if msg.playlistID != "" && len(msg.playlistItems) > 0 {
+			a.customPlaylistID = msg.playlistID
+			a.customPlaylistName = msg.playlistName
+			a.queueFilter = ""
+			a.queueFiltering = false
+			a.unshuffledItems = nil
+			a.items = append([]db.MediaItem(nil), msg.playlistItems...)
+			a.syncPlayingIdx()
+			if a.shuffle && len(a.items) > 1 {
+				a.applyShuffleOrder(a.playingIdx)
+			}
+			a.cursor = 0
+			a.scroll = 0
+		} else if a.customPlaylistName == "" {
 			a.applySourceTab()
 		}
 		if msg.notice != "" {
