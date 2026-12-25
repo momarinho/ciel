@@ -1,10 +1,13 @@
 package tui
 
 import (
+	"fmt"
+	"image"
 	"math"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/momarinho/ciel/internal/audio"
+	"github.com/momarinho/ciel/internal/config"
 )
 
 type rooftopPalette struct {
@@ -51,17 +54,38 @@ func buildRooftopRGB(name string, t Theme) rooftopPalette {
 	}
 }
 
-// resolveSceneCharset picks 2x4 braille automatically when charset is "auto",
-// giving 8x effective resolution inside compact strips without shrinking terminal font.
+// resolveSceneCharset picks ultra-sharp micro-ASCII via Kitty Graphics on
+// Ghostty/Kitty/WezTerm when charset is "auto", and falls back to 2x4 braille elsewhere.
 func resolveSceneCharset(charset string, _ int) string {
-	if charset == "auto" {
+	switch charset {
+	case "auto":
+		if supportsKittyGraphics() {
+			return "kitty"
+		}
 		return "braille"
+	case "kitty":
+		if supportsKittyGraphics() {
+			return "kitty"
+		}
+		return "braille"
+	default:
+		return charset
 	}
-	return charset
+}
+
+func kittyMicroDims(w, h int) (pw, ph int, pxAspect float64) {
+	// Each micro-ASCII cell is 4x6 pixels; cell aspect is 4/6 so circles stay perfectly round.
+	targetW := clampInt(w*8, 480, 960)
+	targetH := max(48, targetW*2*h/max(1, w))
+	pw = max(40, targetW/4)
+	ph = max(12, targetH/6)
+	return pw, ph, 4.0 / 6.0
 }
 
 func rooftopCanvasDims(charset string, w, h int) (pw, ph int, pxAspect float64) {
 	switch resolveSceneCharset(charset, h) {
+	case "kitty":
+		return kittyMicroDims(w, h)
 	case "braille":
 		return w * 2, h * 4, 1.0
 	case "hd":
@@ -72,20 +96,142 @@ func rooftopCanvasDims(charset string, w, h int) (pw, ph int, pxAspect float64) 
 	}
 }
 
+func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalette, cfg config.RooftopConfig, pxAspect, beat, drift, fanAngle float64) {
+	b := src.Bounds()
+	srcW := float64(b.Dx())
+	srcH := float64(b.Dy())
+	if srcW <= 0 || srcH <= 0 {
+		return
+	}
+	imgAspect := srcW / srcH
+
+	worldW := float64(cv.w) * pxAspect
+	worldH := float64(cv.h)
+	canvasAspect := worldW / max(1.0, worldH)
+	compactT := clampUnit((canvasAspect - 2.1) / 1.3)
+
+	// Fit image preserving exact aspect ratio; apply gentle subject-centered zoom in wide compact strips.
+	zoom := 1.0 + compactT*0.16
+	drawH := worldH * zoom
+	drawW := drawH * imgAspect
+	if compactT < 0.01 && drawW > worldW {
+		drawW = worldW
+		drawH = drawW / imgAspect
+	}
+	originX := (worldW - drawW) * 0.5
+	originY := (worldH-drawH)*0.5*(1.0-compactT) + (-drawH*0.09)*compactT
+
+	pix := src.Pix
+	stride := src.Stride
+	iw, ih := b.Dx(), b.Dy()
+
+	// Subtle AC fan centers calibrated to the cropped 550x404 manga rooftop frame.
+	acFans := [2][2]float64{{0.468, 0.595}, {0.470, 0.775}}
+	fanR := 0.072
+
+	for py := 0; py < cv.h; py++ {
+		v := (float64(py) + 0.5 - originY) / drawH
+		if v < 0 || v >= 1 {
+			continue
+		}
+		sy := clampInt(int(v*float64(ih)), 0, ih-1)
+		for px := 0; px < cv.w; px++ {
+			u := ((float64(px)+0.5)*pxAspect - originX) / drawW
+			if u < 0 || u >= 1 {
+				continue
+			}
+
+			// Optional subtle cloud drift inside the upper-left open sky region.
+			su := u
+			if cfg.Clouds && u > 0.04 && u < 0.54 && v > 0.02 && v < 0.44 {
+				wave := drift * 0.65 * math.Sin(v*11.0+1.2)
+				su = clampUnit(u + wave)
+			}
+			sx := clampInt(int(su*float64(iw)), 0, iw-1)
+			off := sy*stride + sx*4
+			r, g, bl := float64(pix[off]), float64(pix[off+1]), float64(pix[off+2])
+			lum := (0.299*r + 0.587*g + 0.114*bl) / 255.0
+
+			// High-contrast manga ink curve with subtle bass pulse.
+			lum = clampUnit((lum - 0.18) / 0.72)
+			if beat > 0.05 && lum > 0.4 {
+				lum = clampUnit(lum + beat*0.08)
+			}
+
+			// Overlay subtle rotating dark blades inside both circular AC grilles.
+			for fi, fc := range acFans {
+				fdx := (u - fc[0]) * imgAspect
+				fdy := v - fc[1]
+				dist := math.Hypot(fdx, fdy)
+				if dist < fanR*0.92 && dist > fanR*0.16 && lum > 0.25 {
+					ang := math.Atan2(fdy, fdx) + fanAngle*float64(1+fi%2)
+					if math.Abs(math.Sin(ang*1.5)) > 0.86 {
+						lum *= 0.22
+					}
+				}
+			}
+
+			if lum < 0.14 {
+				continue
+			}
+			var col rgb
+			switch {
+			case lum > 0.78:
+				col = moonMix(pal.paper, pal.hi, (lum-0.78)/0.22)
+			case lum > 0.45:
+				col = moonMix(pal.mid, pal.paper, (lum-0.45)/0.33)
+			default:
+				col = moonMix(pal.shadow, pal.mid, (lum-0.14)/0.31)
+			}
+			cv.set(px, py, col, lum, true)
+		}
+	}
+}
+
 func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	cfg := v.Cava.Rooftop
 	cfg.Normalize()
 	effCharset := resolveSceneCharset(cfg.Charset, h)
 
 	pal := buildRooftopRGB(cfg.Palette, t)
-	// Always draw on square pixels; ascii/code/shade downsample 2x vertically for anti-aliasing.
-	pw, ph, pxAspect := w, h*2, 1.0
-	if effCharset == "braille" {
+	var pw, ph int
+	pxAspect := 1.0
+	switch effCharset {
+	case "kitty":
+		pw, ph, pxAspect = kittyMicroDims(w, h)
+	case "braille":
 		pw, ph = w*2, h*4
+	default:
+		// Always draw on square pixels; ascii/code/shade downsample 2x vertically for anti-aliasing.
+		pw, ph = w, h*2
 	}
 	cv := newPixelCanvas(pw, ph)
 	// Pitch-black night/ink sky background.
 	cv.fill(pal.ink, 0.0, false)
+
+	drift := math.Sin(v.phase*0.18*cfg.Speed) * 0.014
+	beat := (f.Bass*0.7 + f.RMS*0.3) * cfg.BeatPulse
+	fanAngle := v.phase * (1.5 + beat*3.0) * cfg.Speed
+
+	// If user configured a local reference image (e.g. ~/.config/ciel/art/gto-rooftop.png),
+	// render it directly at exact aspect ratio with animated clouds & AC fans.
+	if artImg := loadCachedArtImage(cfg.ImagePath); artImg != nil {
+		renderRooftopFromImage(cv, artImg, pal, cfg, pxAspect, beat, drift, fanAngle)
+		switch effCharset {
+		case "kitty":
+			img := renderCanvasToMicroASCIIImage(cv, asciiRampInk, true, 0.42, 0.02, pal.ink, nil)
+			key := fmt.Sprintf("rooftop-img|%dx%d|%s|%s", w, h, cfg.Palette, cfg.ImagePath)
+			return renderKittyCached(v, img, w, h, key)
+		case "hd":
+			return cv.renderHalfBlock()
+		case "braille":
+			return cv.renderBraille(0.14)
+		default:
+			ramp := selectInkRamp(effCharset)
+			useSobel := effCharset == "ascii" || effCharset == "code"
+			return cv.downsample2Y().renderASCII(ramp, useSobel, 0.42, 0.0, nil, nil)
+		}
+	}
 
 	// Responsive camera framing: full composition in fullscreen, closer panoramic crop in compact strips.
 	worldW := float64(pw) * pxAspect
@@ -122,10 +268,6 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 		}
 		return out
 	}
-
-	drift := math.Sin(v.phase*0.18*cfg.Speed) * 0.014
-	beat := (f.Bass*0.7 + f.RMS*0.3) * cfg.BeatPulse
-	fanAngle := v.phase * (1.5 + beat*3.0) * cfg.Speed
 
 	// 1. Billowing high-contrast white manga cumulus clouds.
 	if cfg.Clouds {
@@ -412,6 +554,10 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 	}
 
 	switch effCharset {
+	case "kitty":
+		img := renderCanvasToMicroASCIIImage(cv, asciiRampInk, true, 0.42, 0.02, pal.ink, nil)
+		key := fmt.Sprintf("rooftop-proc|%dx%d|%s", w, h, cfg.Palette)
+		return renderKittyCached(v, img, w, h, key)
 	case "hd":
 		return cv.renderHalfBlock()
 	case "braille":

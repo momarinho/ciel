@@ -116,7 +116,7 @@ make release VERSION=0.2.0
 | `--add <url>` | `""` | Import a YouTube playlist/video, RSS podcast, `.m3u`/`.m3u8`/`.pls` file/URL, or direct audio stream URL on startup |
 | `--monitor` | `false` | Start in PipeWire/PulseAudio system audio monitor mode |
 | `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
-| `--vis <mode>` | `""` (uses `config.toml`) | Initial visualizer (`arc-en-ciel`, `bebop`, `cava`, `hyperspace`, `drivers-high`, `scope`, `moon`, `rooftop`; `moon`/`rooftop` default to `auto` responsive `braille` 2×4, plus `hd`, `ascii`, `code`, `shade` in `c`) |
+| `--vis <mode>` | `""` (uses `config.toml`) | Initial visualizer (`arc-en-ciel`, `bebop`, `cava`, `hyperspace`, `drivers-high`, `scope`, `moon`, `rooftop`; `moon`/`rooftop` default to `auto` — ultra-sharp micro-ASCII via Kitty Graphics on Ghostty/Kitty/WezTerm or `braille` 2×4 elsewhere, plus optional local `image_path` in `config.toml`) |
 | `--theme <name>` | `""` | Override theme from `config.toml` |
 | `--version` | `false` | Print version, commit and build date |
 

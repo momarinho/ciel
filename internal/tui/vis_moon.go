@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/charmbracelet/lipgloss"
@@ -238,8 +239,10 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 
 	var starMask []bool
 	var glyphOverride []rune
-	if effCharset == "ascii" || effCharset == "code" || effCharset == "shade" {
+	if effCharset == "kitty" || effCharset == "ascii" || effCharset == "code" || effCharset == "shade" {
 		starMask = make([]bool, pw*ph)
+	}
+	if effCharset == "ascii" || effCharset == "code" || effCharset == "shade" {
 		glyphOverride = make([]rune, pw*ph)
 	}
 
@@ -363,7 +366,9 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 			if cfg.Stars {
 				frac := moonHash(px*3+17, py*5+31)
 				starGate := 0.990
-				if effCharset == "hd" {
+				if effCharset == "kitty" {
+					starGate = 0.996
+				} else if effCharset == "hd" {
 					starGate = 0.993
 				} else if effCharset == "braille" {
 					starGate = 0.996
@@ -389,6 +394,10 @@ func (v *Visualizer) renderMoon(f audio.Frame, w, h int, t Theme) string {
 	}
 
 	switch effCharset {
+	case "kitty":
+		img := renderCanvasToMicroASCIIImage(cv, asciiRampInk, true, 0.45, 0.04, rgb{8, 10, 16}, starMask)
+		key := fmt.Sprintf("moon|%dx%d|%s", w, h, cfg.Palette)
+		return renderKittyCached(v, img, w, h, key)
 	case "hd":
 		return cv.renderHalfBlock()
 	case "braille":

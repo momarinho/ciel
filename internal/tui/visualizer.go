@@ -103,6 +103,12 @@ type Visualizer struct {
 	// Cached gradient styles for 60 FPS bar rendering.
 	gradKey    string
 	gradStyles []lipgloss.Style
+
+	// Cached Kitty graphics Unicode-placeholder rendering.
+	kittyFrame string
+	kittyKey   string
+	kittyTick  int
+	kittySlot  uint32
 }
 
 func NewVisualizer(mode VisMode) *Visualizer {

@@ -142,8 +142,9 @@ type VisualizerConfig struct {
 }
 
 type RooftopConfig struct {
-	Charset   string  `toml:"charset"`    // auto | braille | hd | ascii | code | shade
+	Charset   string  `toml:"charset"`    // auto | kitty | braille | hd | ascii | code | shade
 	Palette   string  `toml:"palette"`    // ink | amber | cyan | theme
+	ImagePath string  `toml:"image_path"` // optional local PNG/JPG frame (never bundled in repo)
 	Clouds    bool    `toml:"clouds"`     // show dramatic billowing sky clouds
 	Figure    bool    `toml:"figure"`     // show seated rooftop silhouette
 	BeatPulse float64 `toml:"beat_pulse"` // 0.0..2.0
@@ -163,7 +164,7 @@ func DefaultRooftop() RooftopConfig {
 
 func (r *RooftopConfig) Normalize() {
 	switch strings.ToLower(strings.TrimSpace(r.Charset)) {
-	case "auto", "braille", "hd", "ascii", "code", "shade":
+	case "auto", "kitty", "braille", "hd", "ascii", "code", "shade":
 		r.Charset = strings.ToLower(strings.TrimSpace(r.Charset))
 	default:
 		r.Charset = "auto"
@@ -186,8 +187,9 @@ func (r *RooftopConfig) Normalize() {
 }
 
 type MoonConfig struct {
-	Charset   string  `toml:"charset"`    // auto | braille | hd | ascii | code | shade
+	Charset   string  `toml:"charset"`    // auto | kitty | braille | hd | ascii | code | shade
 	Palette   string  `toml:"palette"`    // edgerunners | theme | cyan | mono
+	ImagePath string  `toml:"image_path"` // optional local PNG/JPG frame (never bundled in repo)
 	Figures   bool    `toml:"figures"`    // show both seated silhouettes
 	Stars     bool    `toml:"stars"`      // show twinkling stars in deep space
 	EarthSize float64 `toml:"earth_size"` // 0.6..1.4
@@ -209,7 +211,7 @@ func DefaultMoon() MoonConfig {
 
 func (m *MoonConfig) Normalize() {
 	switch strings.ToLower(strings.TrimSpace(m.Charset)) {
-	case "auto", "braille", "hd", "ascii", "code", "shade":
+	case "auto", "kitty", "braille", "hd", "ascii", "code", "shade":
 		m.Charset = strings.ToLower(strings.TrimSpace(m.Charset))
 	default:
 		m.Charset = "auto"
