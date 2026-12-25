@@ -147,7 +147,35 @@ func (c *brailleCanvas) set(px, py int, layer uint8) {
 	}
 }
 
+func (c *brailleCanvas) setForce(px, py int, layer uint8) {
+	if px < 0 || px >= c.pw || py < 0 || py >= c.ph {
+		return
+	}
+	idx := (py/4)*c.w + (px / 2)
+	c.bits[idx] |= brailleBits[py%4][px%2]
+	c.layers[idx] = layer
+}
+
+func (c *brailleCanvas) clear(px, py int) {
+	if px < 0 || px >= c.pw || py < 0 || py >= c.ph {
+		return
+	}
+	idx := (py/4)*c.w + (px / 2)
+	c.bits[idx] &^= brailleBits[py%4][px%2]
+	if c.bits[idx] == 0 {
+		c.layers[idx] = 0
+	}
+}
+
 func (c *brailleCanvas) line(x0, y0, x1, y1 int, layer uint8) {
+	c.lineWith(x0, y0, x1, y1, layer, false)
+}
+
+func (c *brailleCanvas) lineForce(x0, y0, x1, y1 int, layer uint8) {
+	c.lineWith(x0, y0, x1, y1, layer, true)
+}
+
+func (c *brailleCanvas) lineWith(x0, y0, x1, y1 int, layer uint8, force bool) {
 	dx := absInt(x1 - x0)
 	dy := -absInt(y1 - y0)
 	sx, sy := -1, -1
@@ -159,7 +187,11 @@ func (c *brailleCanvas) line(x0, y0, x1, y1 int, layer uint8) {
 	}
 	err := dx + dy
 	for {
-		c.set(x0, y0, layer)
+		if force {
+			c.setForce(x0, y0, layer)
+		} else {
+			c.set(x0, y0, layer)
+		}
 		if x0 == x1 && y0 == y1 {
 			break
 		}

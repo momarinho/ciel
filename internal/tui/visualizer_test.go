@@ -152,6 +152,67 @@ func TestDriversHighCustomizationsRenderExactHeight(t *testing.T) {
 	}
 }
 
+func TestBrailleCanvasClearAndForce(t *testing.T) {
+	c := newBrailleCanvas(4, 4)
+	c.set(2, 4, 3)
+	idx := (4/4)*c.w + (2 / 2)
+	if c.bits[idx] == 0 || c.layers[idx] != 3 {
+		t.Fatalf("expected bit set and layer=3, got bits=%d layer=%d", c.bits[idx], c.layers[idx])
+	}
+
+	// Clearing the only set subpixel in a cell resets its layer to 0.
+	c.clear(2, 4)
+	if c.bits[idx] != 0 || c.layers[idx] != 0 {
+		t.Fatalf("expected cleared cell to reset bits and layer, got bits=%d layer=%d", c.bits[idx], c.layers[idx])
+	}
+
+	// setForce overrides an existing higher layer in the same cell.
+	c.set(2, 4, 3)
+	c.setForce(3, 5, 1)
+	if c.bits[idx] == 0 || c.layers[idx] != 1 {
+		t.Fatalf("expected setForce to set layer=1, got bits=%d layer=%d", c.bits[idx], c.layers[idx])
+	}
+
+	// Clearing one subpixel keeps the cell's remaining bit and layer intact.
+	c.clear(2, 4)
+	if c.bits[idx] == 0 || c.layers[idx] != 1 {
+		t.Fatalf("expected remaining subpixel to stay with layer=1, got bits=%d layer=%d", c.bits[idx], c.layers[idx])
+	}
+}
+
+func TestDriversHighExtremeConfigsAndSizes(t *testing.T) {
+	v := NewVisualizer(VisDriversHigh)
+	cfg := config.DefaultVisualizer()
+	cfg.DriversHigh.SunStyle = "ring"
+	cfg.DriversHigh.Skyline = "mountains"
+	cfg.DriversHigh.Palette = "theme"
+	cfg.DriversHigh.Stars = true
+	cfg.DriversHigh.Horizon = 0.3
+	cfg.DriversHigh.Speed = 1.0
+	cfg.DriversHigh.GridDensity = 12
+	cfg.DriversHigh.RoadLanes = 8
+	cfg.DriversHigh.BeatPulse = 1.0
+	v.SetCavaConfig(cfg)
+
+	frame := audio.Frame{
+		Bars: make([]float64, 32),
+		Bass: 0.72,
+		Mid:  0.48,
+		High: 0.52,
+		RMS:  0.60,
+	}
+	for i := range frame.Bars {
+		frame.Bars[i] = float64(i%7+1) / 7.0
+	}
+
+	for _, dims := range [][2]int{{80, 8}, {116, 14}, {160, 44}} {
+		out := v.Render(frame, dims[0], dims[1], Themes[0])
+		if lines := strings.Split(out, "\n"); len(lines) != dims[1] {
+			t.Fatalf("dims=%dx%d: expected %d lines, got %d", dims[0], dims[1], dims[1], len(lines))
+		}
+	}
+}
+
 func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 	frame := audio.Frame{
 		Bars:  []float64{0.3, 0.6, 0.8, 0.5, 0.4, 0.7, 0.2, 0.9},
