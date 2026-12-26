@@ -178,3 +178,58 @@ func TestReplacePlaylistIsIdempotent(t *testing.T) {
 		}
 	}
 }
+
+func TestListYouTubePlaylistsAndGroupedIDs(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	items := []MediaItem{
+		{ID: "yt_1", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=1", MediaKind: "music", Title: "YT One"},
+		{ID: "yt_2", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=2", MediaKind: "music", Title: "YT Two"},
+		{ID: "yt_loose", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=3", MediaKind: "music", Title: "YT Loose"},
+		{ID: "loc_1", SourceType: "local", SourceURI: "/tmp/a.mp3", MediaKind: "music", Title: "Local One"},
+	}
+	for _, it := range items {
+		if err := store.UpsertMediaItem(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.CreatePlaylist(ctx, "pl_yt", "Favorites"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddToPlaylist(ctx, "pl_yt", "yt_1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddToPlaylist(ctx, "pl_yt", "yt_2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreatePlaylist(ctx, "pl_local", "Local Mix"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddToPlaylist(ctx, "pl_local", "loc_1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreatePlaylist(ctx, "pl_empty", "Empty"); err != nil {
+		t.Fatal(err)
+	}
+
+	pls, err := store.ListYouTubePlaylists(ctx)
+	if err != nil {
+		t.Fatalf("ListYouTubePlaylists: %v", err)
+	}
+	if len(pls) != 1 || pls[0].ID != "pl_yt" || pls[0].Name != "Favorites" || pls[0].ItemCount != 2 {
+		t.Fatalf("expected only pl_yt (2 items), got %+v", pls)
+	}
+
+	grouped, err := store.ListPlaylistMediaIDsBySource(ctx, "youtube")
+	if err != nil {
+		t.Fatalf("ListPlaylistMediaIDsBySource: %v", err)
+	}
+	if !grouped["yt_1"] || !grouped["yt_2"] || grouped["yt_loose"] || grouped["loc_1"] || len(grouped) != 2 {
+		t.Fatalf("unexpected grouped youtube IDs: %+v", grouped)
+	}
+}

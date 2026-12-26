@@ -118,6 +118,8 @@ type libraryLoadedMsg struct {
 	playlistID    string
 	playlistName  string
 	playlistItems []db.MediaItem
+	ytPlaylists   []db.Playlist
+	ytGroupedIDs  map[string]bool
 	notice        string
 	err           error
 }
@@ -173,9 +175,18 @@ type radioTracksMsg struct {
 }
 
 type playlistsLoadedMsg struct {
-	playlists []db.Playlist
-	notice    string
-	err       error
+	playlists    []db.Playlist
+	ytPlaylists  []db.Playlist
+	ytGroupedIDs map[string]bool
+	notice       string
+	err          error
+}
+
+type ytCollection struct {
+	ID    string
+	Name  string
+	Count int
+	Kind  string // "playlist" | "ungrouped" | "all"
 }
 
 type playlistItemsLoadedMsg struct {

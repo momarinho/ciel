@@ -41,6 +41,10 @@ type App struct {
 	library            []db.MediaItem
 	items              []db.MediaItem
 	unshuffledItems    []db.MediaItem
+	ytPlaylists        []db.Playlist
+	ytGroupedIDs       map[string]bool
+	ytCursor           int
+	ytScroll           int
 	sourceTab          int
 	customPlaylistID   string
 	customPlaylistName string
@@ -246,7 +250,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		a.library = msg.items
+		if msg.ytPlaylists != nil || msg.ytGroupedIDs != nil {
+			a.ytPlaylists = msg.ytPlaylists
+			a.ytGroupedIDs = msg.ytGroupedIDs
+		}
 		if msg.playlistID != "" && len(msg.playlistItems) > 0 {
+			if msg.playlistItems[0].SourceType == "youtube" {
+				a.sourceTab = sourceTabIndex("youtube")
+			}
 			a.customPlaylistID = msg.playlistID
 			a.customPlaylistName = msg.playlistName
 			a.queueFilter = ""
@@ -495,6 +506,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case playlistsLoadedMsg:
 		a.playlistsModal.SetPlaylists(msg.playlists, msg.err)
+		if msg.err == nil && (msg.ytPlaylists != nil || msg.ytGroupedIDs != nil) {
+			a.ytPlaylists = msg.ytPlaylists
+			a.ytGroupedIDs = msg.ytGroupedIDs
+		}
 		if msg.notice != "" {
 			a.statusNotice = msg.notice
 		}

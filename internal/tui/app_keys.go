@@ -197,37 +197,91 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	// Live queue filter typing mode ('/').
 	if a.queueFiltering {
+		isYT := a.isYouTubeIndexView()
 		switch msg.String() {
 		case "esc":
 			a.queueFiltering = false
 			a.queueFilter = ""
-			a.cursor = 0
-			a.scroll = 0
+			if isYT {
+				a.ytCursor = 0
+				a.ytScroll = 0
+			} else {
+				a.cursor = 0
+				a.scroll = 0
+			}
 		case "enter":
 			a.queueFiltering = false
 		case "backspace":
 			if len(a.queueFilter) > 0 {
 				r := []rune(a.queueFilter)
 				a.queueFilter = string(r[:len(r)-1])
-				a.cursor = 0
-				a.scroll = 0
+				if isYT {
+					a.ytCursor = 0
+					a.ytScroll = 0
+				} else {
+					a.cursor = 0
+					a.scroll = 0
+				}
 			}
 		case "up":
-			if a.cursor > 0 {
+			if isYT {
+				if a.ytCursor > 0 {
+					a.ytCursor--
+				}
+			} else if a.cursor > 0 {
 				a.cursor--
 			}
 		case "down":
-			if vis := a.visibleItemIndices(); a.cursor < len(vis)-1 {
+			if isYT {
+				if cols := a.visibleYouTubeCollections(); a.ytCursor < len(cols)-1 {
+					a.ytCursor++
+				}
+			} else if vis := a.visibleItemIndices(); a.cursor < len(vis)-1 {
 				a.cursor++
 			}
 		default:
 			if len(msg.Runes) > 0 {
 				a.queueFilter += string(msg.Runes)
-				a.cursor = 0
-				a.scroll = 0
+				if isYT {
+					a.ytCursor = 0
+					a.ytScroll = 0
+				} else {
+					a.cursor = 0
+					a.scroll = 0
+				}
 			}
 		}
 		return a, nil
+	}
+
+	if a.isYouTubeIndexView() {
+		cols := a.visibleYouTubeCollections()
+		switch msg.String() {
+		case "up", "k":
+			if a.ytCursor > 0 {
+				a.ytCursor--
+			}
+			return a, nil
+		case "down", "j":
+			if a.ytCursor < len(cols)-1 {
+				a.ytCursor++
+			}
+			return a, nil
+		case "enter":
+			if len(cols) > 0 && a.ytCursor >= 0 && a.ytCursor < len(cols) {
+				return a, a.openYouTubeCollection(cols[a.ytCursor])
+			}
+			return a, nil
+		case "esc":
+			if a.queueFilter != "" {
+				a.queueFilter = ""
+				a.ytCursor = 0
+				a.ytScroll = 0
+			}
+			return a, nil
+		case "f", "x", "delete", "A", "i":
+			return a, nil
+		}
 	}
 
 	visIndices := a.visibleItemIndices()
@@ -541,6 +595,41 @@ func (a *App) handleAddURLKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if a.fullscreen || a.overlay != OverlayNone {
+		return a, nil
+	}
+	if a.isYouTubeIndexView() {
+		cols := a.visibleYouTubeCollections()
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			if a.ytCursor > 0 {
+				a.ytCursor--
+			}
+			return a, nil
+		case tea.MouseButtonWheelDown:
+			if a.ytCursor < len(cols)-1 {
+				a.ytCursor++
+			}
+			return a, nil
+		case tea.MouseButtonLeft:
+			if msg.Action != tea.MouseActionPress {
+				return a, nil
+			}
+			h := max(16, a.height)
+			visH := a.visualizerHeight(h - 2)
+			listStartY := 7 + visH
+			if a.queueFiltering || a.queueFilter != "" {
+				listStartY++
+			}
+			if msg.Y >= listStartY && msg.Y < h-2 {
+				clicked := a.ytScroll + (msg.Y - listStartY)
+				if clicked >= 0 && clicked < len(cols) {
+					if clicked == a.ytCursor {
+						return a, a.openYouTubeCollection(cols[clicked])
+					}
+					a.ytCursor = clicked
+				}
+			}
+		}
 		return a, nil
 	}
 	vis := a.visibleItemIndices()

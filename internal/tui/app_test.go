@@ -1608,3 +1608,90 @@ func TestFullscreenHUDShowsTrackAndTogglesWithI(t *testing.T) {
 		t.Fatalf("expected HUD visible again after toggling 'i' twice")
 	}
 }
+
+func TestYouTubeTabBrowsesPlaylistsSeparately(t *testing.T) {
+	allItems := []db.MediaItem{
+		{ID: "yt_1", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=1", MediaKind: "music", Title: "Fav One", Artist: "A", Album: "Favorites"},
+		{ID: "yt_2", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=2", MediaKind: "music", Title: "Fav Two", Artist: "B", Album: "Favorites"},
+		{ID: "yt_loose", SourceType: "youtube", SourceURI: "https://www.youtube.com/watch?v=3", MediaKind: "music", Title: "Loose Track", Artist: "C"},
+	}
+	ytPls := []db.Playlist{
+		{ID: "pl_fav", Name: "Favorites", ItemCount: 2},
+	}
+	ytGrouped := map[string]bool{"yt_1": true, "yt_2": true}
+
+	app := NewApp(Options{Config: config.Default(), Player: newMockPlayer()})
+	app.width = 100
+	app.height = 24
+	app.Update(libraryLoadedMsg{
+		items:        allItems,
+		ytPlaylists:  ytPls,
+		ytGroupedIDs: ytGrouped,
+	})
+
+	// Switch to YouTube tab -> enters YouTube playlists index view.
+	app.sourceTab = sourceTabIndex("youtube")
+	app.applySourceTab()
+	if !app.isYouTubeIndexView() {
+		t.Fatalf("expected YouTube tab to show playlists index view")
+	}
+	cols := app.visibleYouTubeCollections()
+	if len(cols) != 3 {
+		t.Fatalf("expected 3 collections (Favorites, Other YouTube, All YouTube), got %+v", cols)
+	}
+	if cols[0].Name != "Favorites" || cols[0].Count != 2 {
+		t.Fatalf("unexpected first collection: %+v", cols[0])
+	}
+	if cols[1].Kind != "ungrouped" || cols[1].Count != 1 {
+		t.Fatalf("unexpected second collection: %+v", cols[1])
+	}
+	if cols[2].Kind != "all" || cols[2].Count != 3 {
+		t.Fatalf("unexpected third collection: %+v", cols[2])
+	}
+
+	view := app.View()
+	if !strings.Contains(view, "Favorites") || !strings.Contains(view, "Other YouTube") || !strings.Contains(view, "All YouTube") {
+		t.Fatalf("expected rendered YouTube index to contain all collections, got:\n%s", view)
+	}
+
+	// Pressing 'x' or 'delete' on the index view must NOT delete any track.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyDelete})
+	if len(app.library) != 3 {
+		t.Fatalf("expected library untouched (3 items), got %d", len(app.library))
+	}
+
+	// Enter opens Favorites (2 items) with customPlaylistID set.
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.customPlaylistID != "pl_fav" || app.customPlaylistName != "Favorites" || len(app.items) != 2 {
+		t.Fatalf("expected Favorites opened (2 items), got id=%q name=%q len=%d", app.customPlaylistID, app.customPlaylistName, len(app.items))
+	}
+
+	// Esc returns cleanly to the YouTube playlists index.
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if !app.isYouTubeIndexView() {
+		t.Fatalf("expected Esc to return to YouTube playlists index")
+	}
+
+	// Move down to Other YouTube (ungrouped) and press Enter -> opens 1 ungrouped item.
+	app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.customPlaylistName != "Other YouTube" || len(app.items) != 1 || app.items[0].ID != "yt_loose" {
+		t.Fatalf("expected Other YouTube opened (1 item yt_loose), got name=%q items=%+v", app.customPlaylistName, app.items)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if !app.isYouTubeIndexView() {
+		t.Fatalf("expected Esc from Other YouTube to return to index")
+	}
+
+	// Filtering with '/' inside the YouTube index filters by playlist name.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	for _, r := range "other" {
+		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	filtered := app.visibleYouTubeCollections()
+	if len(filtered) != 1 || filtered[0].Kind != "ungrouped" {
+		t.Fatalf("expected filter 'other' to keep only Other YouTube, got %+v", filtered)
+	}
+}

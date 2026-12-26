@@ -402,6 +402,9 @@ func (a *App) visibleItemIndices() []int {
 }
 
 func (a *App) renderQueue(w, h int) string {
+	if a.isYouTubeIndexView() {
+		return a.renderYouTubeIndex(w, h)
+	}
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
@@ -592,6 +595,8 @@ func (a *App) renderFooter(w int) string {
 	default:
 		if a.queueFiltering {
 			hints = "Type to filter · ↑↓ move · Enter keep · Esc clear"
+		} else if a.isYouTubeIndexView() {
+			hints = "↵ open playlist · / filter · u import · p playlists · Tab list · ? help · q quit"
 		} else {
 			isLive := a.playingItem != nil && provider.IsLiveRadioItem(*a.playingItem)
 			switch st.State {

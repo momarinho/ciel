@@ -335,6 +335,61 @@ func (s *Store) ListPlaylists(ctx context.Context) ([]Playlist, error) {
 	return out, rows.Err()
 }
 
+// ListYouTubePlaylists returns saved playlists that contain at least one YouTube track,
+// along with the total item count in each playlist.
+func (s *Store) ListYouTubePlaylists(ctx context.Context) ([]Playlist, error) {
+	const q = `
+	SELECT p.id, p.name, p.created_at, COUNT(pi.media_id)
+	FROM playlists p
+	JOIN playlist_items pi ON pi.playlist_id = p.id
+	JOIN media_items m ON m.id = pi.media_id
+	WHERE m.source_type = 'youtube'
+	GROUP BY p.id
+	ORDER BY p.name ASC;
+	`
+	rows, err := s.db.QueryContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Playlist
+	for rows.Next() {
+		var pl Playlist
+		if err := rows.Scan(&pl.ID, &pl.Name, &pl.CreatedAt, &pl.ItemCount); err != nil {
+			return nil, err
+		}
+		out = append(out, pl)
+	}
+	return out, rows.Err()
+}
+
+// ListPlaylistMediaIDsBySource returns the set of media IDs of the given source_type
+// that belong to at least one saved playlist.
+func (s *Store) ListPlaylistMediaIDsBySource(ctx context.Context, sourceType string) (map[string]bool, error) {
+	const q = `
+	SELECT DISTINCT pi.media_id
+	FROM playlist_items pi
+	JOIN media_items m ON m.id = pi.media_id
+	WHERE m.source_type = ?;
+	`
+	rows, err := s.db.QueryContext(ctx, q, sourceType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) AddToPlaylist(ctx context.Context, playlistID, mediaID string) error {
 	var maxPos int
 	_ = s.db.QueryRowContext(ctx,

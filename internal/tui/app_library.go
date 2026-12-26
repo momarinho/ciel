@@ -18,8 +18,16 @@ func (a *App) loadLibraryCmd(notice string) tea.Cmd {
 		if a.opts.Store == nil {
 			return libraryLoadedMsg{notice: notice}
 		}
-		items, err := a.opts.Store.ListMediaItems(context.Background())
-		return libraryLoadedMsg{items: items, notice: notice, err: err}
+		ctx := context.Background()
+		items, err := a.opts.Store.ListMediaItems(ctx)
+		ytPls, ytGrouped := a.fetchYouTubePlaylistMeta(ctx)
+		return libraryLoadedMsg{
+			items:        items,
+			ytPlaylists:  ytPls,
+			ytGroupedIDs: ytGrouped,
+			notice:       notice,
+			err:          err,
+		}
 	}
 }
 
@@ -37,10 +45,13 @@ func (a *App) scanLocalCmd() tea.Cmd {
 			_ = a.opts.Store.UpsertMediaItem(ctx, it)
 		}
 		items, err := a.opts.Store.ListMediaItems(ctx)
+		ytPls, ytGrouped := a.fetchYouTubePlaylistMeta(ctx)
 		return libraryLoadedMsg{
-			items:  items,
-			notice: fmt.Sprintf("scanned %d local track(s)", len(scanned)),
-			err:    err,
+			items:        items,
+			ytPlaylists:  ytPls,
+			ytGroupedIDs: ytGrouped,
+			notice:       fmt.Sprintf("scanned %d local track(s)", len(scanned)),
+			err:          err,
 		}
 	}
 }
@@ -72,11 +83,14 @@ func (a *App) importURLCmd(rawURL string) tea.Cmd {
 				if plErr != nil {
 					plItems = ytRes.Items
 				}
+				ytPls, ytGrouped := a.fetchYouTubePlaylistMeta(ctx)
 				return libraryLoadedMsg{
 					items:         items,
 					playlistID:    ytRes.PlaylistID,
 					playlistName:  savedName,
 					playlistItems: plItems,
+					ytPlaylists:   ytPls,
+					ytGroupedIDs:  ytGrouped,
 					notice:        fmt.Sprintf("playlist saved: %s (%d) · p playlists", truncate(savedName, 24), len(plItems)),
 					err:           lErr,
 				}
@@ -106,10 +120,13 @@ func (a *App) importURLCmd(rawURL string) tea.Cmd {
 				_ = a.opts.Store.UpsertMediaItem(ctx, it)
 			}
 			items, lErr := a.opts.Store.ListMediaItems(ctx)
+			ytPls, ytGrouped := a.fetchYouTubePlaylistMeta(ctx)
 			return libraryLoadedMsg{
-				items:  items,
-				notice: fmt.Sprintf("imported %d item(s)", len(fetched)),
-				err:    lErr,
+				items:        items,
+				ytPlaylists:  ytPls,
+				ytGroupedIDs: ytGrouped,
+				notice:       fmt.Sprintf("imported %d item(s)", len(fetched)),
+				err:          lErr,
 			}
 		}
 		return libraryLoadedMsg{items: fetched, notice: fmt.Sprintf("imported %d item(s)", len(fetched))}
@@ -345,6 +362,14 @@ func (a *App) applySourceTab() {
 		a.cursor = max(0, len(a.items)-1)
 	}
 	a.scroll = 0
+	if tab.sourceType == "youtube" {
+		if cols := a.youtubeCollections(); a.ytCursor >= len(cols) {
+			a.ytCursor = max(0, len(cols)-1)
+		}
+		if a.ytScroll > a.ytCursor {
+			a.ytScroll = a.ytCursor
+		}
+	}
 	a.syncPlayingIdx()
 }
 
@@ -441,8 +466,16 @@ func (a *App) fetchPlaylistsCmd(notice string) tea.Cmd {
 		if a.opts.Store == nil {
 			return playlistsLoadedMsg{notice: notice}
 		}
-		pls, err := a.opts.Store.ListPlaylists(context.Background())
-		return playlistsLoadedMsg{playlists: pls, notice: notice, err: err}
+		ctx := context.Background()
+		pls, err := a.opts.Store.ListPlaylists(ctx)
+		ytPls, ytGrouped := a.fetchYouTubePlaylistMeta(ctx)
+		return playlistsLoadedMsg{
+			playlists:    pls,
+			ytPlaylists:  ytPls,
+			ytGroupedIDs: ytGrouped,
+			notice:       notice,
+			err:          err,
+		}
 	}
 }
 
@@ -486,7 +519,14 @@ func (a *App) handlePlaylistsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
 			}
 			pls, err := a.opts.Store.ListPlaylists(ctx)
-			return playlistsLoadedMsg{playlists: pls, notice: "renamed playlist: " + name, err: err}
+			ytPls, ytGrouped := a.fetchYouTubePlaylistMeta(ctx)
+			return playlistsLoadedMsg{
+				playlists:    pls,
+				ytPlaylists:  ytPls,
+				ytGroupedIDs: ytGrouped,
+				notice:       "renamed playlist: " + name,
+				err:          err,
+			}
 		}
 	case modals.PlaylistActionSaveQueue:
 		name := strings.TrimSpace(a.playlistsModal.Input)
@@ -514,7 +554,14 @@ func (a *App) handlePlaylistsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return playlistsLoadedMsg{playlists: pls, err: err}
 			}
 			pls, err = a.opts.Store.ListPlaylists(ctx)
-			return playlistsLoadedMsg{playlists: pls, notice: fmt.Sprintf("saved queue: %s (%d)", name, len(items)), err: err}
+			ytPls, ytGrouped := a.fetchYouTubePlaylistMeta(ctx)
+			return playlistsLoadedMsg{
+				playlists:    pls,
+				ytPlaylists:  ytPls,
+				ytGroupedIDs: ytGrouped,
+				notice:       fmt.Sprintf("saved queue: %s (%d)", name, len(items)),
+				err:          err,
+			}
 		}
 	case modals.PlaylistActionDelete:
 		if pl, ok := a.playlistsModal.Selected(); ok && a.opts.Store != nil {
@@ -522,8 +569,16 @@ func (a *App) handlePlaylistsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if err := a.opts.Store.DeletePlaylist(context.Background(), pl.ID); err != nil {
 					return playlistsLoadedMsg{playlists: a.playlistsModal.Playlists, err: err}
 				}
-				pls, err := a.opts.Store.ListPlaylists(context.Background())
-				return playlistsLoadedMsg{playlists: pls, notice: "deleted playlist: " + pl.Name, err: err}
+				ctx := context.Background()
+				pls, err := a.opts.Store.ListPlaylists(ctx)
+				ytPls, ytGrouped := a.fetchYouTubePlaylistMeta(ctx)
+				return playlistsLoadedMsg{
+					playlists:    pls,
+					ytPlaylists:  ytPls,
+					ytGroupedIDs: ytGrouped,
+					notice:       "deleted playlist: " + pl.Name,
+					err:          err,
+				}
 			}
 		}
 	case modals.PlaylistActionAddCurrent:
