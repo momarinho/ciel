@@ -328,7 +328,7 @@ func TestAllOtherVisualizerCustomizationsRenderExactHeight(t *testing.T) {
 		}
 	}
 
-	// GTO Rooftop
+	// Rooftop
 	v = NewVisualizer(VisRooftop)
 	for _, cs := range []string{"auto", "braille"} {
 		for _, pal := range []string{"ink", "amber", "cyan", "theme"} {

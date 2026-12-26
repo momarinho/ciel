@@ -7,7 +7,7 @@ import (
 	"github.com/momarinho/ciel/internal/config"
 )
 
-// renderRooftopProcedural draws the GTO rooftop silhouette scene procedurally
+// renderRooftopProcedural draws the monochrome rooftop silhouette scene procedurally
 // when no local image_path is configured.
 func (v *Visualizer) renderRooftopProcedural(cfg config.RooftopConfig, pal rooftopPalette, effCharset string, w, h int, beat float64) string {
 	pw, ph := w*2, h*4

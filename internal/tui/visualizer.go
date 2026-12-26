@@ -37,7 +37,7 @@ func (m VisMode) String() string {
 	case VisPodcastScope:
 		return "Podcast Scope"
 	case VisRooftop:
-		return "GTO Rooftop"
+		return "Rooftop"
 	default:
 		return "Arc-en-Ciel"
 	}

@@ -36,11 +36,11 @@ func (v *Visualizer) renderBebop(f audio.Frame, w, h int, t Theme) string {
 			nx := float64(x) / float64(max(1, pw-1))
 			specMod := 1.0
 			if len(f.Bars) > 0 {
-				bIdx := int(nx * float64(len(f.Bars)-1))
+				tBar := nx
 				if wi == 1 {
-					bIdx = len(f.Bars) - 1 - bIdx
+					tBar = 1.0 - nx
 				}
-				specMod = 0.35 + f.Bars[bIdx]*1.15
+				specMod = 0.35 + sampleSmoothBar(f.Bars, tBar)*1.15
 			}
 			waveMod := 0.0
 			if len(f.Wave) > 1 {

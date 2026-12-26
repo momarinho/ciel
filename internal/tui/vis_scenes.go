@@ -79,8 +79,8 @@ func (v *Visualizer) renderHyperspace(f audio.Frame, w, h int, t Theme) string {
 	if cfg.CoreGlow {
 		r := 1.0 + (f.Bass*3.0+f.RMS*1.5)*cfg.BeatPulse
 		for dy := -int(r); dy <= int(r); dy++ {
-			for dx := -int(r * 1.4); dx <= int(r*1.4); dx++ {
-				dist := math.Sqrt(float64(dx*dx)/(1.4*1.4) + float64(dy*dy))
+			for dx := -int(r); dx <= int(r); dx++ {
+				dist := math.Hypot(float64(dx), float64(dy))
 				if dist <= r {
 					layer := uint8(2)
 					if dist <= r*0.45 {
@@ -106,6 +106,6 @@ func hyperspacePalette(name string, t Theme) []lipgloss.Color {
 	case "mono":
 		return []lipgloss.Color{"#3f3f46", "#71717a", "#d4d4d8", "#ffffff"}
 	default:
-		return []lipgloss.Color{t.Muted, t.Muted, t.Accent, t.Peak}
+		return []lipgloss.Color{t.Muted, t.Low, t.Accent, t.Peak}
 	}
 }

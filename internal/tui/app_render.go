@@ -40,7 +40,7 @@ func (a *App) View() string {
 	header := a.renderHeader(innerW)
 	footer := a.renderFooter(innerW)
 
-	// Visualizer height: clean unobstructed strip (taller for GTO Rooftop in compact mode).
+	// Visualizer height: clean unobstructed strip (taller for Rooftop in compact mode).
 	visH := a.visualizerHeight(innerH)
 	visBlock := a.vis.Render(a.frame, innerW, visH, a.theme)
 

@@ -19,7 +19,7 @@ A local-first terminal audio player and Applied AI knowledge workstation unifyin
 ```mermaid
 flowchart TB
   subgraph Go["Go Core (Zero-CGo)"]
-    TUI["Bubble Tea TUI (60 FPS)<br/>6 audio-reactive visualizers"]
+    TUI["Bubble Tea TUI (60 FPS)<br/>7 audio-reactive visualizers"]
     Audio["Audio Pipeline<br/>ffmpeg / yt-dlp / parec → FFT → EQ → Normalize → oto/v3"]
     Providers["Providers & Control<br/>Local · YouTube · RSS · Radio · Subsonic · MPRIS · IPC · Plugins"]
     TUI <--> Audio
@@ -42,9 +42,9 @@ flowchart TB
 ## Key Features
 
 - **Standalone Resilience:** The Go player stays at 60 FPS and 100% functional even if the Python sidecar or Ollama is offline.
-- **7 Fully Customizable Visualizers (`v` cycle, `V` fullscreen, `c` live config):** **`Arc-en-Ciel`** (3D wireframe city flyover in Braille with `glass`/`wireframe`/`neon` towers and `canyon`/`cruise`/`orbit` cameras), **`Bebop`** (smooth Braille waves modulated by live FFT), **`Cava`** (full stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, `Driver's High` (audio-reactive horizon EQ skyline), `Podcast Scope`, and **`GTO Rooftop`** (high-contrast manga rooftop with audio-reactive sky clouds, animated cigarette smoke, and optional local `image_path` — supporting `auto` and `braille`) — every mode is audio-reactive with subtle idle drift and dedicated live-preview settings in `c` and `config.toml`.
+- **7 Fully Customizable Visualizers (`v` cycle, `V` fullscreen, `i` HUD toggle, `c` live config):** **`Arc-en-Ciel`** (3D wireframe city flyover in Braille with `glass`/`wireframe`/`neon` towers and `canyon`/`cruise`/`orbit` cameras), **`Bebop`** (smooth Braille waves modulated by live FFT), **`Cava`** (full stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, **`Driver's High`** (retro circular sun, occluding mountains/EQ skyline, and perspective highway), `Podcast Scope`, and **`Rooftop`** (high-contrast monochrome rooftop scene with audio-reactive sky clouds, animated smoke, and optional local `image_path` — supporting `auto` and `braille`) — every mode is audio-reactive with subtle idle drift and dedicated live-preview settings in `c` and `config.toml`.
 - **10-Band Real-Time Equalizer (`e`), Normalization & Crossfade:** Pure-Go biquad EQ bank with 7 presets, optional ReplayGain-style normalization (`track`/`album`/`rms` with RMS fallback), gapless pre-buffering, and optional 0–5s equal-power crossfade.
-- **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p` — create, rename, save queue, bulk-add, reorder, import/export, delete with confirmation), Favorites (`f`), and `Recent` history tabs.
+- **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p` — create, rename, save queue, bulk-add, reorder, import/export, delete with confirmation; imported YouTube playlists are saved automatically as separate playlists), Favorites (`f`), and `Recent` history tabs.
 - **Built-in + External Themes (`t`, `T`):** 23 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
 - **Auto System-Audio Monitor (`auto_monitor = true`):** Opens right into live PC audio (`● PC AUDIO`) so the visualizer reacts to system output when idle or paused, switching seamlessly to track audio on play.
 - **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).

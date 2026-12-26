@@ -4,7 +4,7 @@ Set Shell "bash"
 Set FontSize 15
 Set Width 1200
 Set Height 680
-Set Framerate 24
+Set Framerate 20
 Set Padding 16
 Set Theme "TokyoNight"
 Set TypingSpeed 60ms
@@ -22,32 +22,36 @@ Show
 Enter
 Sleep 2s
 
-# Showcase Arc-en-Ciel (prism half-block bars) -> Screenshot.
+# Showcase compact player with 3D Wireframe City (Arc-en-Ciel) -> Screenshot.
 Screenshot docs/screenshot.png
-Sleep 1.5s
+Sleep 1.8s
 
-# Cycle through Bebop (Braille waves), Cava (stereo mirror), Hyperspace, Driver's High.
-Type "v"
-Sleep 2.5s
-Type "v"
-Sleep 2.5s
-Type "v"
-Sleep 2s
-Type "v"
-Sleep 2.5s
+# Fullscreen visualizer with minimalist now-playing HUD at bottom.
+Type "V"
+Sleep 2.2s
 
-# Open per-mode live visualizer config ('c') and preview, then revert.
+# Cycle through Bebop, Cava (stereo mirror), Hyperspace, and Driver's High.
+Type "v"
+Sleep 1.4s
+Type "v"
+Sleep 1.8s
+Type "v"
+Sleep 1.3s
+Type "v"
+Sleep 2.2s
+
+# Return to compact view and open live visualizer config ('c') and help ('?').
+Type "V"
+Sleep 0.8s
 Type "c"
-Sleep 2s
+Sleep 1.5s
 Escape
-Sleep 1s
-
-# Show keyboard shortcuts overlay ('?').
+Sleep 0.6s
 Type "?"
-Sleep 2s
+Sleep 1.5s
 Escape
-Sleep 1s
+Sleep 0.6s
 
 # Quit cleanly.
 Type "q"
-Sleep 500ms
+Sleep 400ms
