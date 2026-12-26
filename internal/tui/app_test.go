@@ -1561,3 +1561,50 @@ func TestLibraryLoadedOpensImportedPlaylistAndFiltersByAlbum(t *testing.T) {
 		t.Fatalf("expected '/' filter to match Album 'City Pop', got %v", vis)
 	}
 }
+
+func TestFullscreenHUDShowsTrackAndTogglesWithI(t *testing.T) {
+	mp := newMockPlayer()
+	mp.status.State = audio.StatePlaying
+	mp.status.PositionSec = 83
+	mp.status.Volume = 0.45
+
+	app := NewApp(Options{Config: config.Default(), Player: mp, StartFullscreen: true})
+	app.width = 100
+	app.height = 24
+	app.playingItem = &db.MediaItem{
+		ID:          "yt_dh",
+		SourceType:  "youtube",
+		Title:       "Driver's High",
+		Artist:      "L'Arc~en~Ciel",
+		DurationSec: 250,
+		IsFavorite:  true,
+	}
+
+	view := app.View()
+	lines := strings.Split(view, "\n")
+	if len(lines) != 24 {
+		t.Fatalf("expected 24 fullscreen lines with HUD, got %d", len(lines))
+	}
+	if !strings.Contains(view, "L'Arc~en~Ciel — Driver's High") || !strings.Contains(view, "♥") || !strings.Contains(view, "04:10") {
+		t.Fatalf("expected fullscreen HUD to show track, favorite, and duration, got:\n%s", lines[len(lines)-1])
+	}
+
+	// 'i' hides the HUD cleanly while keeping exact terminal height.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	if !app.fullscreenHideHUD {
+		t.Fatalf("expected fullscreenHideHUD=true after pressing 'i'")
+	}
+	viewHidden := app.View()
+	if len(strings.Split(viewHidden, "\n")) != 24 {
+		t.Fatalf("expected 24 fullscreen lines with HUD hidden")
+	}
+	if strings.Contains(viewHidden, "Driver's High") {
+		t.Fatalf("expected HUD hidden after pressing 'i'")
+	}
+
+	// Pressing 'i' again brings the HUD back.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	if app.fullscreenHideHUD || !strings.Contains(app.View(), "Driver's High") {
+		t.Fatalf("expected HUD visible again after toggling 'i' twice")
+	}
+}

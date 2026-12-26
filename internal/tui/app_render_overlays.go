@@ -123,7 +123,7 @@ func (a *App) helpLines() []string {
 		fg.Render("  R scan local dirs   y sync servers   , settings"),
 		"",
 		accent.Render("Visuals, Themes & AI"),
-		fg.Render("  v cycle vis   V fullscreen   c vis config   M monitor"),
+		fg.Render("  v cycle vis   V fullscreen (i HUD)   c vis config   M monitor"),
 		fg.Render("  t theme picker   T cycle theme   o compact/cockpit"),
 		fg.Render("  Ctrl+F RAG   l lyrics   a AI copilot   i ingest   d stats"),
 	}

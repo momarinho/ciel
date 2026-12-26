@@ -23,9 +23,12 @@ func (a *App) View() string {
 	w := max(48, a.width)
 	h := max(16, a.height)
 
-	// Fullscreen unobstructed visualizer mode.
+	// Fullscreen visualizer mode with optional minimalist bottom HUD line.
 	if a.fullscreen {
-		return a.vis.Render(a.frame, w, h, a.theme)
+		if a.fullscreenHideHUD || h <= 2 {
+			return a.vis.Render(a.frame, w, h, a.theme)
+		}
+		return a.vis.Render(a.frame, w, h-1, a.theme) + "\n" + a.renderFullscreenHUD(w)
 	}
 
 	innerW := w - 4 // Outer frame (2) + horizontal padding (2)
@@ -100,6 +103,72 @@ func (a *App) View() string {
 		Height(h - 2)
 
 	return frameStyle.Render(content)
+}
+
+func (a *App) renderFullscreenHUD(w int) string {
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	peak := lipgloss.NewStyle().Foreground(a.theme.Peak)
+
+	st := audio.Status{Speed: 1.0, Volume: 1.0}
+	if a.opts.Player != nil {
+		st = a.opts.Player.Status()
+	}
+
+	volStr := fmt.Sprintf("%d%%", int(st.Volume*100+0.5))
+	if a.muted {
+		volStr += " MUTE"
+	}
+
+	var right string
+	if a.playingItem != nil && st.State != audio.StateMonitor {
+		durStr := formatMMSS(a.playingItem.DurationSec)
+		if provider.IsLiveRadioItem(*a.playingItem) {
+			durStr = "LIVE"
+		}
+		rightParts := []string{
+			fmt.Sprintf("%s / %s", formatMMSS(int(st.PositionSec)), durStr),
+			volStr,
+		}
+		if a.shuffle {
+			rightParts = append(rightParts, "SHF")
+		}
+		if a.repeat != "off" {
+			rightParts = append(rightParts, "RPT:"+strings.ToUpper(a.repeat))
+		}
+		right = muted.Render(strings.Join(rightParts, " · ") + " ")
+	} else {
+		right = muted.Render(fmt.Sprintf("%s · %s ", a.vis.Mode, volStr))
+	}
+
+	avail := max(10, w-lipgloss.Width(right)-8)
+	var left string
+	switch {
+	case st.State == audio.StateMonitor:
+		left = " " + accent.Render("◉ PC AUDIO") + muted.Render(" · system output")
+	case a.playingItem != nil:
+		stateGlyph := muted.Render("■ ")
+		switch st.State {
+		case audio.StatePlaying:
+			stateGlyph = accent.Render("▶ ")
+		case audio.StatePaused:
+			stateGlyph = muted.Render("⏸ ")
+		}
+		favBadge := ""
+		if a.playingItem.IsFavorite {
+			favBadge = peak.Render("♥ ")
+		}
+		label := a.playingItem.Title
+		if a.playingItem.Artist != "" {
+			label = a.playingItem.Artist + " — " + a.playingItem.Title
+		}
+		left = " " + stateGlyph + favBadge + fg.Render(truncate(label, avail))
+	default:
+		left = " " + muted.Render("♪ No track loaded")
+	}
+
+	return joinLR(left, right, w)
 }
 
 func (a *App) renderHeader(w int) string {

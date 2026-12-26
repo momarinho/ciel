@@ -23,9 +23,10 @@ type App struct {
 	theme     Theme
 	prevTheme Theme
 
-	layout     LayoutMode
-	overlay    OverlayMode
-	fullscreen bool
+	layout            LayoutMode
+	overlay           OverlayMode
+	fullscreen        bool
+	fullscreenHideHUD bool
 
 	vis        *Visualizer
 	analyzer   *audio.Analyzer

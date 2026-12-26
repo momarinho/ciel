@@ -138,6 +138,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "V", "esc":
 			a.fullscreen = false
+		case "i":
+			a.fullscreenHideHUD = !a.fullscreenHideHUD
 		case "v":
 			a.vis.NextMode()
 		case "c":
