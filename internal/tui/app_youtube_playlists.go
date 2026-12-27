@@ -260,3 +260,102 @@ func (a *App) renderYouTubeIndex(w, h int) string {
 	}
 	return strings.Join(lines[:min(h, len(lines))], "\n")
 }
+
+func (a *App) handleYouTubeIndexFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		a.queueFiltering = false
+		a.queueFilter = ""
+		a.ytCursor = 0
+		a.ytScroll = 0
+	case "enter":
+		a.queueFiltering = false
+	case "backspace":
+		if len(a.queueFilter) > 0 {
+			r := []rune(a.queueFilter)
+			a.queueFilter = string(r[:len(r)-1])
+			a.ytCursor = 0
+			a.ytScroll = 0
+		}
+	case "up":
+		if a.ytCursor > 0 {
+			a.ytCursor--
+		}
+	case "down":
+		if cols := a.visibleYouTubeCollections(); a.ytCursor < len(cols)-1 {
+			a.ytCursor++
+		}
+	default:
+		if len(msg.Runes) > 0 {
+			a.queueFilter += string(msg.Runes)
+			a.ytCursor = 0
+			a.ytScroll = 0
+		}
+	}
+	return a, nil
+}
+
+func (a *App) handleYouTubeIndexKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	cols := a.visibleYouTubeCollections()
+	switch msg.String() {
+	case "up", "k":
+		if a.ytCursor > 0 {
+			a.ytCursor--
+		}
+		return a, nil, true
+	case "down", "j":
+		if a.ytCursor < len(cols)-1 {
+			a.ytCursor++
+		}
+		return a, nil, true
+	case "enter":
+		if len(cols) > 0 && a.ytCursor >= 0 && a.ytCursor < len(cols) {
+			return a, a.openYouTubeCollection(cols[a.ytCursor]), true
+		}
+		return a, nil, true
+	case "esc":
+		if a.queueFilter != "" {
+			a.queueFilter = ""
+			a.ytCursor = 0
+			a.ytScroll = 0
+		}
+		return a, nil, true
+	case "f", "x", "delete", "A", "i":
+		return a, nil, true
+	}
+	return a, nil, false
+}
+
+func (a *App) handleYouTubeIndexMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	cols := a.visibleYouTubeCollections()
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		if a.ytCursor > 0 {
+			a.ytCursor--
+		}
+	case tea.MouseButtonWheelDown:
+		if a.ytCursor < len(cols)-1 {
+			a.ytCursor++
+		}
+	case tea.MouseButtonLeft:
+		if msg.Action != tea.MouseActionPress {
+			return a, nil
+		}
+		h := max(16, a.height)
+		visH := a.visualizerHeight(h - 2)
+		listStartY := 7 + visH
+		if a.queueFiltering || a.queueFilter != "" {
+			listStartY++
+		}
+		if msg.Y >= listStartY && msg.Y < h-2 {
+			clicked := a.ytScroll + (msg.Y - listStartY)
+			if clicked >= 0 && clicked < len(cols) {
+				if clicked == a.ytCursor {
+					return a, a.openYouTubeCollection(cols[clicked])
+				}
+				a.ytCursor = clicked
+			}
+		}
+	}
+	return a, nil
+}
