@@ -1,20 +1,41 @@
 # Ciel
 
-A local-first terminal audio player and Applied AI knowledge workstation unifying local music, YouTube playlists/tech talks, RSS podcasts, online radio, and Navidrome/Subsonic servers in a single 60 FPS TUI — inspired by [cliamp](https://github.com/bjarneo/cliamp).
+[![CI](https://github.com/momarinho/ciel/actions/workflows/ci.yml/badge.svg)](https://github.com/momarinho/ciel/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)](go.mod)
+[![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)](sidecar/pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+A **zero-CGo 60 FPS terminal audio DSP engine** and **local-first Applied AI workstation** written in Go with an optional process-isolated Python sidecar. Unifies local libraries, YouTube playlists/tech talks, RSS podcasts, online radio, and Navidrome/Subsonic servers behind real-time FFT visualizers, hybrid RAG (`FTS5` BM25 + `sqlite-vec` → RRF), deterministic SQLite guardrails, and live observability.
 
 ![Ciel terminal audio player demo](docs/demo.gif)
 
 <sub>Recorded with <a href="docs/demo.tape">vhs</a> using synthetic audio &amp; an isolated config. Static preview: <a href="docs/screenshot.png">screenshot.png</a>.</sub>
 
+## Applied AI & Observability Showcase
+
+Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidecar isolated behind HTTP + SSE so search, transcription, and agentic tool-calling never stall the audio core:
+
+| **Cockpit Layout (`o`) — RAG Coverage & Sparkline** | **Hybrid RAG Search (`Ctrl+F`) — RRF Fusion** |
+| :---: | :---: |
+| ![Cockpit layout](docs/cockpit.png) | ![Hybrid RAG search](docs/rag-search.png) |
+
+| **Grounded AI Copilot (`a`) — `[MM:SS]` Citations & Guardrails** |
+| :---: |
+| ![AI Copilot with grounded citations](docs/copilot-telemetry.png) |
+
+<sub>Recorded with <a href="docs/ai-showcase.tape">docs/ai-showcase.tape</a> against an isolated synthetic corpus and local sidecar.</sub>
+
 ## Engineering Highlights
 
-- **Zero-CGo Audio Pipeline (`internal/audio/`):** Thread-safe ring buffer, 60 FPS stereo radix-2 FFT, 10-band biquad EQ, ReplayGain (`track`/`album` with RMS AGC fallback), gapless pre-buffering, and equal-power crossfade.
-- **Modular TUI (`internal/tui/`):** Built with Bubble Tea & Lipgloss; split into cohesive files (`app.go`, `app_playback.go`, `app_keys.go`, `app_library.go`, `app_render.go`, `app_visconfig.go`, `app_sidecar.go`, `app_ipc.go`, `settings.go`), each under 650 lines.
+- **Zero-CGo Audio Pipeline (`internal/audio/`):** Thread-safe ring buffer (`81.7 ns/op`, `0 allocs`), 60 FPS stereo radix-2 FFT (`52.8 µs/op`, `0.32%` of frame budget), 10-band biquad EQ (`0 allocs`, 234× real-time), ReplayGain (`track`/`album` with RMS AGC fallback), gapless pre-buffering, and equal-power crossfade.
+- **Modular TUI (`internal/tui/`):** Built with Bubble Tea & Lipgloss; every production Go file across `cmd/` and `internal/` stays under **650 lines** (`app.go`, `app_playback.go`, `app_queue_ops.go`, `app_keys.go`, `app_library.go`, `app_playlists.go`, `app_youtube_playlists.go`, `app_render.go`, `app_visconfig.go`, `app_sidecar.go`, `app_ipc.go`, `settings.go`).
 - **Graceful Offline Degradation:** Full playback, visualizers, radio, EQ, playlists, MPRIS, and IPC keep running at 60 FPS even when the Python AI sidecar or Ollama is offline.
-- **Credential Hygiene:** Subsonic tokens are resolved only at playback time; SQLite and exported `.m3u` files persist canonical `subsonic://` URIs or redacted URLs only.
-- **Quality & Release:** Go race detector, `go vet`, `gofmt`, `pytest` + `ruff`, comment-preserving TOML writer, and cross-compiled `linux/amd64` + `linux/arm64` releases.
+- **Credential Hygiene & Stream Recovery:** Subsonic tokens are resolved only in memory at playback time (SQLite and `.m3u` exports store canonical `subsonic://` URIs); YouTube stream URLs use TTL caching with automatic stall recovery and retry.
+- **Quality & Release:** Go race detector (90 tests), `go vet`, `gofmt`, `pytest` + `ruff` (18 unit tests & Applied AI evals), DSP micro-benchmarks, comment-preserving TOML writer, and cross-compiled `linux/amd64` + `linux/arm64` releases.
 
 ## Architecture
+
+> **Deep dive on design trade-offs:** see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (zero-CGo vs native bindings, sidecar isolation, RRF `k=60`, SQLite guardrails, and credential hygiene).
 
 ```mermaid
 flowchart TB
@@ -48,7 +69,7 @@ flowchart TB
 - **Built-in + External Themes (`t`, `T`):** 23 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
 - **Auto System-Audio Monitor (`auto_monitor = true`):** Opens right into live PC audio (`● PC AUDIO`) so the visualizer reacts to system output when idle or paused, switching seamlessly to track audio on play.
 - **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
-- **Source Tabs & Playlists (`Tab`, `p`, `f`):** `All`, `Local`, and `Music` always visible, while optional tabs (`YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`) appear automatically once populated (configurable via `default_tab`).
+- **Source Tabs & Playlists (`Tab`, `p`, `f`):** `All`, `Local`, and `Music` always visible, while optional tabs (`YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`) appear automatically once populated (configurable via `default_tab`). Inside `[YouTube]`, imported playlists are browsed separately (`Enter` to open, `Esc` to return, `/` to filter) alongside ungrouped tracks and `All YouTube`.
 - **Compact & Cockpit Layouts (`o`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
 - **Hybrid RAG Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
 - **Live Synced Lyrics & Transcripts (`l`):** Auto-follows playback position across timestamped chunks.
@@ -282,9 +303,23 @@ events = ["on_track_change", "on_play", "on_pause", "on_stop"]
 
 Supported events are `on_track_change`, `on_play` (start and resume), `on_pause`, and `on_stop` (explicit stop, monitor handoff, or shutdown). A working example is provided in [`examples/plugins/notify/`](examples/plugins/notify/): copy that directory to `~/.config/ciel/plugins/notify/` to show desktop notifications when `notify-send` is available.
 
-## Automated Evals
+## Engineering Proof: Benchmarks & Evals
 
-Measured deterministically on the fixture corpus (`sidecar/evals/`):
+### Zero-CGo Go DSP Micro-Benchmarks
+
+Measured via `go test -bench=. -benchmem -benchtime=1s ./internal/audio/...` on Linux `amd64` (`AMD Ryzen 5 8600G`):
+
+| Benchmark | Latency / Throughput | Memory / Op | 60 FPS Budget (`16.67 ms`) |
+| :--- | ---: | ---: | ---: |
+| `BenchmarkAnalyzeStereoFFT` (48 bars, Monstercat) | `52.8 µs/op` | `8,448 B` / `9 allocs` | **0.32%** |
+| `BenchmarkBiquadEQ10Band` (4 KB stereo s16le PCM) | `99.1 µs/op` (`41.3 MB/s`) | **`0 B` / `0 allocs`** | **0.59%** (~234× real-time) |
+| `BenchmarkRingBufferWriteRead` (4 KB cycle) | `81.7 ns/op` (`50.2 GB/s`) | **`0 B` / `0 allocs`** | < 0.01% |
+| `BenchmarkSampleTapWriteAndSnapshot` | `1.41 µs/op` (`1.46 GB/s`) | **`0 B` / `0 allocs`** | < 0.01% |
+
+### Automated Applied AI Evals & Test Matrix
+
+- **Go Core:** **90 tests** passing with `-race` (`go test -race ./...`), `go vet`, and `gofmt`.
+- **Python Sidecar:** **18 tests & evals** passing with `ruff` + `pytest` (`cd sidecar && uv run pytest -v -s evals/`):
 
 | Eval Suite | Metric | Result |
 | :--- | :--- | :--- |
@@ -293,12 +328,6 @@ Measured deterministically on the fixture corpus (`sidecar/evals/`):
 | **Retrieval (Hybrid RRF, k=60)** | Recall@5 / MRR / Top-1 TS | `1.000` / `0.958` / `0.917` |
 | **Deterministic Guardrails** | Adversarial Rejection / Valid Accept | `12/12 (100%)` / `3/3 (100%)` |
 | **Agent Tool-Calling & Repair** | Schema Valid / DB-Grounded / Tier Match | `10/10` / `10/10` / `10/10` |
-
-Reproduce evals with printed metrics:
-
-```bash
-cd sidecar && uv run pytest -v -s evals/
-```
 
 ## Development & Troubleshooting
 
