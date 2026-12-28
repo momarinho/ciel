@@ -28,7 +28,7 @@ Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidec
 ## Engineering Highlights
 
 - **Zero-CGo Audio Pipeline (`internal/audio/`):** Thread-safe ring buffer (`81.7 ns/op`, `0 allocs`), 60 FPS stereo radix-2 FFT (`52.8 µs/op`, `0.32%` of frame budget), 10-band biquad EQ (`0 allocs`, 234× real-time), ReplayGain (`track`/`album` with RMS AGC fallback), gapless pre-buffering, and equal-power crossfade.
-- **Modular TUI (`internal/tui/`):** Built with Bubble Tea & Lipgloss; every production Go file across `cmd/` and `internal/` stays under **650 lines** (`app.go`, `app_playback.go`, `app_queue_ops.go`, `app_keys.go`, `app_library.go`, `app_playlists.go`, `app_youtube_playlists.go`, `app_render.go`, `app_visconfig.go`, `app_sidecar.go`, `app_ipc.go`, `settings.go`).
+- **Modular TUI (`internal/tui/`):** Built with Bubble Tea & Lipgloss; borderless, responsive 2-column wide layout (aligned queue + live `Settings`/`EQ`/`Up Next` or `RAG`/`TELEMETRY` sidebar) with full-width `━●─` scrub bar, smooth title marquee, and every production Go file across `cmd/` and `internal/` under **650 lines**.
 - **Graceful Offline Degradation:** Full playback, visualizers, radio, EQ, playlists, MPRIS, and IPC keep running at 60 FPS even when the Python AI sidecar or Ollama is offline.
 - **Credential Hygiene & Stream Recovery:** Subsonic tokens are resolved only in memory at playback time (SQLite and `.m3u` exports store canonical `subsonic://` URIs); YouTube stream URLs use TTL caching with automatic stall recovery and retry.
 - **Quality & Release:** Go race detector (90 tests), `go vet`, `gofmt`, `pytest` + `ruff` (18 unit tests & Applied AI evals), DSP micro-benchmarks, comment-preserving TOML writer, and cross-compiled `linux/amd64` + `linux/arm64` releases.
@@ -156,7 +156,7 @@ make release VERSION=0.2.0
 | `s` (or `z`) / `r` | Toggle visible Fisher-Yates shuffle / Cycle repeat (`off` → `all` → `one`) |
 | `A` / `f` / `x` | Queue Play-Next / Toggle Favorite (`♥`) / Remove track |
 | `p` / `/` / `?` | Saved Playlists (rename, save queue, reorder, import/export) / Live queue filter / Shortcuts help |
-| `v` / `V` / `c` | Cycle visualizer / Toggle fullscreen visualizer / Per-mode live `[visualizer]` config |
+| `v` / `w` / `V` / `c` | Cycle visualizer / Live-preview visualizer picker / Toggle fullscreen visualizer / Per-mode live `[visualizer]` config |
 | `g` / `Tab` | Open Radio Browser (`/` filter, `Enter` load/play) / Cycle source tabs (`All` · `Local` · `YouTube` · `Podcasts` · `Radio` · `Favorites` · `Recent` · `Music`) |
 | `,` / `y` | Settings overlay / Sync all configured self-hosted servers |
 | `K` / `J` / `H` / `G` | Move track up / down / to #1 (top) / to end inside a saved playlist (`Esc` returns to library) |
