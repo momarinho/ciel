@@ -60,6 +60,8 @@ type App struct {
 	muted              bool
 	preMuteVol         float64
 	sleepEndAt         time.Time
+	confirmQuit        bool
+	confirmQuitUntil   time.Time
 	statusNotice       string
 	lastSaveAt         time.Time
 
@@ -260,6 +262,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.maybeSaveResumePos()
 		}
 		a.checkSleepTimer()
+		if a.confirmQuit && !a.confirmQuitUntil.IsZero() && time.Now().After(a.confirmQuitUntil) {
+			a.confirmQuit = false
+		}
 		return a, a.tickCmd()
 
 	case libraryLoadedMsg:

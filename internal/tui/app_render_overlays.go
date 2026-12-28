@@ -129,7 +129,7 @@ func (a *App) helpLines() []string {
 		row("- / +  m", "Volume -5% / +5% · toggle mute"),
 		row("e", "10-band equalizer (presets, ±1 dB per band)"),
 		row("s / z  r  S", "Shuffle queue · cycle repeat (off/all/one) · sleep timer"),
-		row("q / Ctrl+C", "Quit Ciel"),
+		row("q / Ctrl+C", "Quit Ciel (q asks confirmation · Ctrl+C quits immediately)"),
 		"",
 		accent.Render("Library, Playlists & YouTube Tab"),
 		row("Tab / S-Tab", "Switch source tabs (All · Local · YouTube · Podcasts · Radio · Fav · Recent)"),

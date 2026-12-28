@@ -24,6 +24,9 @@ func (a *App) View() string {
 
 	// Fullscreen visualizer mode with optional minimalist bottom HUD line.
 	if a.fullscreen {
+		if a.confirmQuit && h > 2 {
+			return a.vis.Render(a.frame, w, h-1, a.theme) + "\n" + a.renderQuitPrompt(w)
+		}
 		if a.fullscreenHideHUD || h <= 2 {
 			return a.vis.Render(a.frame, w, h, a.theme)
 		}
@@ -445,7 +448,21 @@ func (a *App) renderQueue(w, h int) string {
 	return strings.Join(lines[:min(h, len(lines))], "\n")
 }
 
+func (a *App) renderQuitPrompt(w int) string {
+	peak := lipgloss.NewStyle().Foreground(a.theme.Peak).Bold(true)
+	keyStyle := lipgloss.NewStyle().Foreground(a.theme.Fg).Bold(true)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	prompt := peak.Render("Quit Ciel?") + "  " +
+		footerHint("q/y/↵", "confirm", keyStyle, muted) +
+		muted.Render(" · ") +
+		footerHint("Esc/n", "cancel", keyStyle, muted)
+	return lipgloss.NewStyle().MaxWidth(w).Render(prompt)
+}
+
 func (a *App) renderFooter(w int) string {
+	if a.confirmQuit {
+		return a.renderQuitPrompt(w)
+	}
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
 	keyStyle := lipgloss.NewStyle().Foreground(a.theme.Fg).Bold(true)
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent)

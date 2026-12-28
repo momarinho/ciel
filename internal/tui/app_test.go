@@ -2022,3 +2022,67 @@ func TestSettingsOverlayTabsRevertAndPlayerPreferences(t *testing.T) {
 		t.Fatalf("expected cockpit layout to still render side panels when show_right_panel=false")
 	}
 }
+
+func TestQuitConfirmationAndCancel(t *testing.T) {
+	app := NewApp(Options{Config: config.Default(), Player: newMockPlayer()})
+	app.width = 100
+	app.height = 30
+
+	// First 'q' in normal mode prompts instead of quitting.
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	if !app.confirmQuit || cmd != nil {
+		t.Fatalf("expected first 'q' to ask confirmation, got confirmQuit=%v cmd=%v", app.confirmQuit, cmd)
+	}
+	if view := app.View(); !strings.Contains(view, "Quit Ciel?") {
+		t.Fatalf("expected footer quit confirmation prompt, got:\n%s", view)
+	}
+
+	// 'n' cancels confirmation.
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if app.confirmQuit || cmd != nil {
+		t.Fatalf("expected 'n' to cancel quit confirmation, got confirmQuit=%v cmd=%v", app.confirmQuit, cmd)
+	}
+
+	// 'Esc' also cancels confirmation.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.confirmQuit || cmd != nil {
+		t.Fatalf("expected Esc to cancel quit confirmation, got confirmQuit=%v cmd=%v", app.confirmQuit, cmd)
+	}
+
+	// Pressing 'q' twice confirms quit.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	if cmd == nil {
+		t.Fatalf("expected second 'q' to return tea.Quit")
+	}
+
+	// Pressing 'q' then 'y' confirms quit.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	if cmd == nil {
+		t.Fatalf("expected 'y' to confirm quit")
+	}
+
+	// Fullscreen with hidden HUD still shows prompt and Enter confirms quit.
+	app.fullscreen = true
+	app.fullscreenHideHUD = true
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	if !app.confirmQuit || cmd != nil {
+		t.Fatalf("expected fullscreen first 'q' to ask confirmation")
+	}
+	if view := app.View(); !strings.Contains(view, "Quit Ciel?") {
+		t.Fatalf("expected fullscreen quit prompt even when HUD is hidden")
+	}
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatalf("expected Enter to confirm quit in fullscreen")
+	}
+
+	// Ctrl+C quits immediately without confirmation.
+	app.confirmQuit = false
+	_, cmd = app.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	if cmd == nil {
+		t.Fatalf("expected Ctrl+C to quit immediately")
+	}
+}

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/momarinho/ciel/internal/config"
@@ -13,6 +14,19 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		a.shutdown()
 		return a, tea.Quit
+	}
+	if a.confirmQuit {
+		switch msg.String() {
+		case "q", "y", "Y", "enter":
+			a.confirmQuit = false
+			a.shutdown()
+			return a, tea.Quit
+		case "esc", "n", "N":
+			a.confirmQuit = false
+			return a, nil
+		default:
+			a.confirmQuit = false
+		}
 	}
 
 	switch a.overlay {
@@ -191,8 +205,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case " ":
 			a.togglePlayPause()
 		case "q":
-			a.shutdown()
-			return a, tea.Quit
+			a.confirmQuit = true
+			a.confirmQuitUntil = time.Now().Add(4 * time.Second)
+			return a, nil
 		}
 		return a, nil
 	}
@@ -245,8 +260,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.String() {
 	case "q":
-		a.shutdown()
-		return a, tea.Quit
+		a.confirmQuit = true
+		a.confirmQuitUntil = time.Now().Add(4 * time.Second)
+		return a, nil
 	case "?", "f1":
 		a.helpScroll = 0
 		a.overlay = OverlayHelp
