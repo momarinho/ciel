@@ -94,6 +94,13 @@ func customGradientStyles(height int, colors []string, t Theme) []lipgloss.Style
 }
 
 func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
+	if len(cv.Layers) > 0 {
+		return v.renderCustomLayered(cv, f, w, h, t)
+	}
+	return v.renderCustomSingle(cv, f, w, h, t)
+}
+
+func (v *Visualizer) renderCustomSingle(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
 	switch cv.Style {
 	case "braille", "wave":
 		return v.renderCustomWave(cv, f, w, h, t)
@@ -101,9 +108,120 @@ func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h
 		return v.renderCustomDots(cv, f, w, h, t)
 	case "ascii":
 		return v.renderCustomASCII(cv, f, w, h, t)
+	case "shader":
+		return v.renderCustomShader(cv, f, w, h, t)
+	case "stars":
+		return v.renderCustomStars(cv, f, w, h, t)
 	default:
 		return v.renderCustomBars(cv, f, w, h, t)
 	}
+}
+
+func (v *Visualizer) renderCustomStars(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
+	styles := customGradientStyles(h, cv.Colors, t)
+	grid := make([][]string, h)
+	for r := range grid {
+		grid[r] = make([]string, w)
+		for c := range grid[r] {
+			grid[r][c] = " "
+		}
+	}
+	glyphs := []string{".", "·", "*", "+"}
+	speedMul := 0.3 + f.RMS*cv.BeatBoost*1.4
+	for i, s := range v.stars {
+		if i >= w*h/6+24 {
+			break
+		}
+		z := s.z - math.Mod(v.phase*cv.Speed*0.08*speedMul+float64(i)*0.017, 1.0)
+		if z < 0.05 {
+			z += 1.0
+		}
+		sx := int((s.x/z*0.5 + 0.5) * float64(w-1))
+		sy := int((s.y/z*0.5 + 0.5) * float64(h-1))
+		if sx < 0 || sx >= w || sy < 0 || sy >= h {
+			continue
+		}
+		depth := clampUnit(1.0 - z)
+		g := glyphs[clampInt(int(depth*float64(len(glyphs)-1)+0.5), 0, len(glyphs)-1)]
+		cIdx := clampInt(int(depth*float64(h-1)+0.5), 0, h-1)
+		grid[sy][sx] = styles[cIdx].Render(g)
+	}
+	lines := make([]string, h)
+	for r := 0; r < h; r++ {
+		lines[r] = strings.Join(grid[r], "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// parseStyledCells decomposes one ANSI-styled line into per-column rendered tokens.
+func parseStyledCells(line string, width int) []string {
+	cells := make([]string, width)
+	for i := range cells {
+		cells[i] = " "
+	}
+	col := 0
+	var esc strings.Builder
+	inEsc := false
+	for _, r := range line {
+		if col >= width {
+			break
+		}
+		if r == '\x1b' {
+			inEsc = true
+			esc.Reset()
+			esc.WriteRune(r)
+			continue
+		}
+		if inEsc {
+			esc.WriteRune(r)
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+				inEsc = false
+				if r == 'm' && esc.String() == "\x1b[0m" {
+					esc.Reset()
+				}
+			}
+			continue
+		}
+		if r == ' ' {
+			cells[col] = " "
+		} else if esc.Len() > 0 {
+			cells[col] = esc.String() + string(r) + "\x1b[0m"
+		} else {
+			cells[col] = string(r)
+		}
+		col++
+	}
+	return cells
+}
+
+func (v *Visualizer) renderCustomLayered(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
+	base := make([][]string, h)
+	for r := 0; r < h; r++ {
+		base[r] = make([]string, w)
+		for c := 0; c < w; c++ {
+			base[r][c] = " "
+		}
+	}
+	for _, layerStyle := range cv.Layers {
+		lCfg := cv
+		lCfg.Layers = nil
+		lCfg.Style = layerStyle
+		rendered := v.renderCustomSingle(lCfg, f, w, h, t)
+		rows := strings.Split(rendered, "\n")
+		for r := 0; r < h && r < len(rows); r++ {
+			cells := parseStyledCells(rows[r], w)
+			for c := 0; c < w && c < len(cells); c++ {
+				if cells[c] != " " && cells[c] != "" {
+					base[r][c] = cells[c]
+				}
+			}
+		}
+	}
+	out := make([]string, h)
+	for r := 0; r < h; r++ {
+		out[r] = strings.Join(base[r], "")
+	}
+	return strings.Join(out, "\n")
 }
 
 func (v *Visualizer) renderCustomASCII(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {

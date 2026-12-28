@@ -1,6 +1,12 @@
 package config
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,9 +23,11 @@ type CustomVisConfig struct {
 	Slug        string   `toml:"slug"`
 	Author      string   `toml:"author"`
 	Description string   `toml:"description"`
-	Style       string   `toml:"style"`  // bars | mirror | wave | dots | blocks | braille
+	Style       string   `toml:"style"`  // bars | mirror | wave | dots | blocks | braille | ascii | shader | stars
 	Glyphs      string   `toml:"glyphs"` // custom glyph ramp (low -> high)
 	Colors      []string `toml:"colors"` // optional hex color gradient (low -> peak)
+	Shader      string   `toml:"shader,omitempty"`
+	Layers      []string `toml:"layers,omitempty"` // optional stacked layers, e.g. ["stars", "shader", "bars"]
 	Mirror      bool     `toml:"mirror"`
 	Invert      bool     `toml:"invert"`
 	PeakCap     bool     `toml:"peak_cap"`
@@ -44,10 +52,24 @@ func (c *CustomVisConfig) Normalize(filename string) {
 		c.Slug = strings.ToLower(strings.TrimSpace(c.Slug))
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Style)) {
-	case "bars", "mirror", "wave", "dots", "blocks", "braille", "ascii":
+	case "bars", "mirror", "wave", "dots", "blocks", "braille", "ascii", "shader", "stars":
 		c.Style = strings.ToLower(strings.TrimSpace(c.Style))
 	default:
 		c.Style = "bars"
+	}
+	if len(c.Layers) > 0 {
+		var clean []string
+		for _, l := range c.Layers {
+			s := strings.ToLower(strings.TrimSpace(l))
+			switch s {
+			case "bars", "mirror", "wave", "dots", "blocks", "braille", "ascii", "shader", "stars":
+				clean = append(clean, s)
+			}
+		}
+		if len(clean) > 4 {
+			clean = clean[:4]
+		}
+		c.Layers = clean
 	}
 	if c.BarWidth < 1 || c.BarWidth > 8 {
 		c.BarWidth = 2
@@ -214,4 +236,54 @@ func SaveCustomVisualizer(dir string, cv CustomVisConfig) (string, error) {
 		return "", err
 	}
 	return target, nil
+}
+
+const shareCodePrefix = "cielvis1:"
+
+// EncodeShareCode serializes a CustomVisConfig into a compact, copy-pasteable share string.
+func EncodeShareCode(cv CustomVisConfig) (string, error) {
+	cv.FilePath = ""
+	cv.ModTime = time.Time{}
+	data, err := json.Marshal(cv)
+	if err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	if _, err := gw.Write(data); err != nil {
+		_ = gw.Close()
+		return "", err
+	}
+	if err := gw.Close(); err != nil {
+		return "", err
+	}
+	return shareCodePrefix + base64.RawURLEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+// DecodeShareCode parses a cielvis1:... share string back into a validated CustomVisConfig.
+func DecodeShareCode(code string) (CustomVisConfig, error) {
+	code = strings.TrimSpace(code)
+	if !strings.HasPrefix(code, shareCodePrefix) {
+		return CustomVisConfig{}, fmt.Errorf("invalid share code (expected %s prefix)", shareCodePrefix)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(code, shareCodePrefix))
+	if err != nil {
+		return CustomVisConfig{}, fmt.Errorf("decode share code: %w", err)
+	}
+	gr, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return CustomVisConfig{}, fmt.Errorf("decompress share code: %w", err)
+	}
+	defer gr.Close()
+	data, err := io.ReadAll(io.LimitReader(gr, 32*1024))
+	if err != nil {
+		return CustomVisConfig{}, fmt.Errorf("read share code: %w", err)
+	}
+	var cv CustomVisConfig
+	if err := json.Unmarshal(data, &cv); err != nil {
+		return CustomVisConfig{}, fmt.Errorf("parse share code: %w", err)
+	}
+	cv.Slug = SanitizeVisSlug(cv.Name)
+	cv.Normalize(cv.Slug + ".toml")
+	return cv, nil
 }

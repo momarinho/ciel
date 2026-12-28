@@ -54,4 +54,26 @@ func TestVisualizerStudioExampleAndLoad(t *testing.T) {
 	if err != nil || len(presets) != 3 {
 		t.Fatalf("expected 3 presets after save, got %d err=%v", len(presets), err)
 	}
+
+	// Test EncodeShareCode / DecodeShareCode round-trip with layers and shader.
+	orig := CustomVisConfig{
+		Name:   "Neon Tunnel",
+		Author: "mateus",
+		Style:  "shader",
+		Shader: "sin(dist(x,y)*8 - t*4) * (0.4 + bass)",
+		Layers: []string{"stars", "shader", "bars"},
+		Colors: []string{"#05d9e8", "#ff2a6d"},
+		Glyphs: " .:-=+*#%@",
+	}
+	code, err := EncodeShareCode(orig)
+	if err != nil {
+		t.Fatalf("EncodeShareCode: %v", err)
+	}
+	decoded, err := DecodeShareCode(code)
+	if err != nil {
+		t.Fatalf("DecodeShareCode: %v", err)
+	}
+	if decoded.Name != "Neon Tunnel" || decoded.Shader != orig.Shader || len(decoded.Layers) != 3 {
+		t.Fatalf("unexpected decoded share code: %+v", decoded)
+	}
 }

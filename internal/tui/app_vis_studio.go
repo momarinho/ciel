@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"math/rand/v2"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -41,7 +42,20 @@ var studioColorPresets = []studioColorPreset{
 	{label: "Mono", colors: []string{"#475569", "#94a3b8", "#e2e8f0", "#ffffff"}},
 }
 
-var studioStyles = []string{"ascii", "bars", "mirror", "wave", "dots", "blocks", "braille"}
+var studioStyles = []string{"shader", "ascii", "bars", "mirror", "wave", "dots", "blocks", "braille", "stars"}
+
+var studioLayerCombos = []struct {
+	label  string
+	layers []string
+}{
+	{label: "None (single)", layers: nil},
+	{label: "stars + wave", layers: []string{"stars", "wave"}},
+	{label: "stars + mirror", layers: []string{"stars", "mirror"}},
+	{label: "stars + shader", layers: []string{"stars", "shader"}},
+	{label: "shader + bars", layers: []string{"shader", "bars"}},
+	{label: "shader + wave", layers: []string{"shader", "wave"}},
+	{label: "wave + dots", layers: []string{"wave", "dots"}},
+}
 
 type studioFieldKind int
 
@@ -182,7 +196,7 @@ func (a *App) studioFields() []studioField {
 				a.studioCfg.Style = next
 				// Auto-pair a fitting default glyph ramp when switching style.
 				switch next {
-				case "ascii":
+				case "ascii", "shader":
 					a.studioCfg.Glyphs = " .:-=+*#%@"
 				case "blocks":
 					a.studioCfg.Glyphs = " ░▒▓█"
@@ -191,6 +205,67 @@ func (a *App) studioFields() []studioField {
 				case "bars", "mirror":
 					a.studioCfg.Glyphs = " ▁▂▃▄▅▆▇█"
 				}
+			},
+		},
+		{
+			label: "Shader", kind: stChoice,
+			value: func(a *App) string {
+				if strings.TrimSpace(a.studioCfg.Shader) == "" {
+					return studioShaderPresets[0].label
+				}
+				for _, sp := range studioShaderPresets {
+					if sp.expr == a.studioCfg.Shader {
+						return sp.label
+					}
+				}
+				return a.studioCfg.Shader
+			},
+			adjust: func(a *App, dir int) {
+				idx := 0
+				for i, sp := range studioShaderPresets {
+					if sp.expr == a.studioCfg.Shader {
+						idx = i
+						break
+					}
+				}
+				a.studioCfg.Shader = studioShaderPresets[(idx+dir+len(studioShaderPresets))%len(studioShaderPresets)].expr
+			},
+			text: func(a *App) string { return a.studioCfg.Shader },
+			set:  func(a *App, v string) { a.studioCfg.Shader = strings.TrimSpace(v) },
+		},
+		{
+			label: "Layers", kind: stChoice,
+			value: func(a *App) string {
+				if len(a.studioCfg.Layers) == 0 {
+					return "None (single)"
+				}
+				return strings.Join(a.studioCfg.Layers, " + ")
+			},
+			adjust: func(a *App, dir int) {
+				cur := strings.Join(a.studioCfg.Layers, "+")
+				idx := 0
+				for i, lc := range studioLayerCombos {
+					if strings.Join(lc.layers, "+") == cur {
+						idx = i
+						break
+					}
+				}
+				next := studioLayerCombos[(idx+dir+len(studioLayerCombos))%len(studioLayerCombos)]
+				if next.layers == nil {
+					a.studioCfg.Layers = nil
+				} else {
+					a.studioCfg.Layers = append([]string(nil), next.layers...)
+				}
+			},
+			text: func(a *App) string { return strings.Join(a.studioCfg.Layers, ", ") },
+			set: func(a *App, v string) {
+				var out []string
+				for _, p := range strings.Split(v, ",") {
+					if s := strings.TrimSpace(p); s != "" {
+						out = append(out, s)
+					}
+				}
+				a.studioCfg.Layers = out
 			},
 		},
 		{
@@ -332,15 +407,40 @@ func (a *App) saveStudioVisualizer() {
 	a.statusNotice = "saved " + filepath.Base(path)
 }
 
+func copyTextToClipboard(text string) bool {
+	for _, cmdArgs := range [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}} {
+		if path, err := exec.LookPath(cmdArgs[0]); err == nil {
+			cmd := exec.Command(path, cmdArgs[1:]...)
+			cmd.Stdin = strings.NewReader(text)
+			if cmd.Run() == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (a *App) handleVisStudioKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	fields := a.studioFields()
 	if a.studioEditing {
 		switch msg.String() {
 		case "esc":
+			if a.studioCursor < 0 {
+				a.studioCursor = 0
+			}
 			a.studioEditing = false
 			a.studioInput = ""
 		case "enter":
-			if a.studioCursor >= 0 && a.studioCursor < len(fields) && fields[a.studioCursor].set != nil {
+			if a.studioCursor == -1 {
+				// Importing a cielvis1:... share code.
+				if cv, err := config.DecodeShareCode(a.studioInput); err != nil {
+					a.statusNotice = err.Error()
+				} else {
+					a.studioCfg = cv
+					a.statusNotice = "imported: " + cv.Name
+				}
+				a.studioCursor = 0
+			} else if a.studioCursor >= 0 && a.studioCursor < len(fields) && fields[a.studioCursor].set != nil {
 				fields[a.studioCursor].set(a, a.studioInput)
 			}
 			a.studioEditing = false
@@ -366,6 +466,19 @@ func (a *App) handleVisStudioKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.saveStudioVisualizer()
 	case "r":
 		a.randomizeStudio()
+	case "c":
+		if code, err := config.EncodeShareCode(a.studioCfg); err != nil {
+			a.statusNotice = "share error: " + err.Error()
+		} else if copyTextToClipboard(code) {
+			a.statusNotice = "share code copied (cielvis1:...)"
+		} else {
+			a.statusNotice = truncate(code, 38)
+		}
+	case "i":
+		a.studioEditing = true
+		a.studioCursor = -1
+		a.studioInput = ""
+		a.statusNotice = "paste cielvis1:... and press Enter"
 	case "up", "k":
 		if a.studioCursor > 0 {
 			a.studioCursor--
@@ -406,8 +519,11 @@ func (a *App) renderVisStudio(w, h int) string {
 	if a.studioCursor >= len(fields) {
 		a.studioCursor = max(0, len(fields)-1)
 	}
-	right := fmt.Sprintf("%d/%d", a.studioCursor+1, len(fields))
+	right := fmt.Sprintf("%d/%d", max(1, a.studioCursor+1), len(fields))
 	header := sectionHeader("Visualizer Studio · "+a.studioCfg.Name, right, w, accent, muted, line)
+	if a.studioEditing && a.studioCursor == -1 {
+		return header + "\n" + accent.Render("Import Share Code (cielvis1:...): ") + fg.Render(truncate(a.studioInput, max(8, w-38))+"█")
+	}
 
 	leftW := w
 	rightW := 0
@@ -468,7 +584,7 @@ func (a *App) renderVisStudio(w, h int) string {
 		muted.Render("FILE   ") + muted.Render(truncate(target, max(6, rightW-7))),
 		"",
 		muted.Render("r random · s save · Esc revert"),
-		muted.Render("Enter edits custom glyphs/hex"),
+		muted.Render("c copy share · i import code"),
 	}
 	return header + "\n" + joinColumns(strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"), leftW, rightW, avail)
 }

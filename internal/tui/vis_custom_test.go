@@ -83,3 +83,36 @@ func TestVisStudioOpenRandomizeSaveAndRenderASCII(t *testing.T) {
 		t.Fatalf("expected non-empty ASCII render from saved studio preset")
 	}
 }
+
+func TestShaderCompileAndLayeredRender(t *testing.T) {
+	expr, err := CompileShader("sin(dist(x,y)*8 - t*4) * (0.4 + bass) + bar/2")
+	if err != nil {
+		t.Fatalf("CompileShader valid expr failed: %v", err)
+	}
+	val := expr.eval(&ShaderEnv{X: 0.2, Y: -0.3, T: 1.0, Bass: 0.5, Bar: 0.8})
+	if val == 0 {
+		t.Fatalf("expected non-zero shader eval")
+	}
+	if _, err := CompileShader("sin(1 + "); err == nil {
+		t.Fatalf("expected syntax error for unclosed paren")
+	}
+
+	// Render a 3-layer stack: stars + shader + bars.
+	v := NewVisualizer(VisCava)
+	frame := audio.Frame{Bars: []float64{0.3, 0.7, 0.9, 0.4, 0.6, 0.2}, Wave: []float64{0.1, 0.5, -0.4, 0.2}, Bass: 0.7, RMS: 0.5}
+	cfg := config.CustomVisConfig{
+		Name:      "Triple Stack",
+		Style:     "shader",
+		Shader:    "bar - abs(y)",
+		Layers:    []string{"stars", "shader", "bars"},
+		Colors:    []string{"#05d9e8", "#ff2a6d"},
+		BarWidth:  2,
+		Gap:       1,
+		Speed:     1.0,
+		BeatBoost: 0.8,
+	}
+	out := v.renderCustom(cfg, frame, 48, 8, Themes[2])
+	if strings.TrimSpace(out) == "" || len(strings.Split(out, "\n")) != 8 {
+		t.Fatalf("unexpected layered render output")
+	}
+}
