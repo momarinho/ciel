@@ -322,7 +322,7 @@ func (a *App) handleYouTubeIndexKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			a.ytScroll = 0
 		}
 		return a, nil, true
-	case "f", "x", "delete", "A", "i":
+	case "f", "x", "delete", "A", "i", "0":
 		return a, nil, true
 	}
 	return a, nil, false

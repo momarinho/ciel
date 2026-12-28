@@ -1800,3 +1800,83 @@ func TestHelpOverlayDocumentsNewViewsAndLegend(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeAnyTrackWithEnterAndRestartWithZero(t *testing.T) {
+	items := []db.MediaItem{
+		{
+			ID:              "loc_mix",
+			SourceType:      "local",
+			SourceURI:       "/tmp/mix.mp3",
+			MediaKind:       "music",
+			Title:           "Long Mix",
+			Artist:          "DJ Test",
+			DurationSec:     200,
+			LastPositionSec: 65,
+		},
+	}
+
+	app := NewApp(Options{Config: config.Default(), Player: newMockPlayer()})
+	app.width = 100
+	app.height = 24
+	app.library = items
+	app.items = append([]db.MediaItem(nil), items...)
+
+	if !canResumeItem(app.items[0]) {
+		t.Fatalf("expected music track with saved position 65/200 to be resumable")
+	}
+	if !strings.Contains(app.View(), "◑") {
+		t.Fatalf("expected View to show ◑ for resumable track")
+	}
+
+	extractResolved := func(cmd tea.Cmd) (streamResolvedMsg, bool) {
+		msg := cmd()
+		if res, ok := msg.(streamResolvedMsg); ok {
+			return res, true
+		}
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			for _, sub := range batch {
+				if sub == nil {
+					continue
+				}
+				if res, ok := sub().(streamResolvedMsg); ok {
+					return res, true
+				}
+			}
+		}
+		return streamResolvedMsg{}, false
+	}
+
+	// Pressing Enter resumes automatically at 01:05.
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatalf("expected playback command on Enter")
+	}
+	res, ok := extractResolved(cmd)
+	if !ok {
+		t.Fatalf("expected streamResolvedMsg from Enter command")
+	}
+	if res.startSec != 65 {
+		t.Fatalf("expected resume startSec=65, got %d", res.startSec)
+	}
+	app.Update(res)
+	if !strings.Contains(app.statusNotice, "resumed at 01:05") {
+		t.Fatalf("expected statusNotice 'resumed at 01:05', got %q", app.statusNotice)
+	}
+
+	// Pressing '0' restarts from 00:00 and clears LastPositionSec.
+	_, cmd0 := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'0'}})
+	if cmd0 == nil {
+		t.Fatalf("expected restart command on '0'")
+	}
+	res0, ok := extractResolved(cmd0)
+	if !ok {
+		t.Fatalf("expected streamResolvedMsg from '0' command")
+	}
+	if res0.startSec != 0 {
+		t.Fatalf("expected restart startSec=0, got %d", res0.startSec)
+	}
+	if app.items[0].LastPositionSec != 0 || app.library[0].LastPositionSec != 0 {
+		t.Fatalf("expected LastPositionSec cleared on restart, got items=%d lib=%d",
+			app.items[0].LastPositionSec, app.library[0].LastPositionSec)
+	}
+}

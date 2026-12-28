@@ -324,9 +324,18 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.opts.Events != nil {
 			cmds = append(cmds, waitForEvent(a.opts.Events))
 		}
-		if a.playingIdx >= 0 && a.playingIdx < len(a.items) && a.opts.Store != nil {
-			_ = a.opts.Store.UpdateLastPosition(context.Background(), a.items[a.playingIdx].ID, 0)
+		if a.playingIdx >= 0 && a.playingIdx < len(a.items) {
+			id := a.items[a.playingIdx].ID
+			if a.opts.Store != nil {
+				_ = a.opts.Store.UpdateLastPosition(context.Background(), id, 0)
+			}
 			a.items[a.playingIdx].LastPositionSec = 0
+			for i := range a.library {
+				if a.library[i].ID == id {
+					a.library[i].LastPositionSec = 0
+					break
+				}
+			}
 		}
 		if cmd := a.playNextTrack(); cmd != nil {
 			cmds = append(cmds, cmd)

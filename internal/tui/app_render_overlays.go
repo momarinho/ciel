@@ -114,7 +114,8 @@ func (a *App) helpLines() []string {
 
 	return []string{
 		accent.Render("Playback & Audio"),
-		row("Enter", "Play selected track (or open selected YouTube playlist)"),
+		row("Enter", "Play selected track (auto-resumes ◑ saved position; opens YT playlist)"),
+		row("0", "Restart selected track from 00:00 (clears ◑ resume point)"),
 		row("Space", "Pause / resume playback"),
 		row("n / >  N / <", "Next / previous track"),
 		row("← / →", "Seek -10s / +10s (or click the ━●─ seek bar)"),
@@ -160,7 +161,7 @@ func (a *App) helpLines() []string {
 		"",
 		accent.Render("Track & Queue Icons Legend"),
 		row("▶", "Currently playing track"),
-		row("◑", "Partially played (resume position saved)"),
+		row("◑", "Partially played (Enter resumes, 0 restarts from 00:00)"),
 		row("✓", "Played"),
 		row("♥\uFE0E", "Favorite track"),
 		row("[RAG]", "Indexed for Hybrid RAG Search & AI Copilot"),

@@ -390,7 +390,7 @@ func (a *App) renderQueue(w, h int) string {
 
 		// Compact episode/track status markers
 		epMark := ""
-		if it.LastPositionSec > 0 {
+		if canResumeItem(it) {
 			epMark = "◑ "
 		} else if it.PlayCount > 0 {
 			epMark = "✓ "

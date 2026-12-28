@@ -15,12 +15,21 @@ import (
 	"github.com/momarinho/ciel/internal/sidecar"
 )
 
+func canResumeItem(it db.MediaItem) bool {
+	if provider.IsLiveRadioItem(it) || it.LastPositionSec <= 5 {
+		return false
+	}
+	if it.DurationSec > 0 && it.LastPositionSec >= it.DurationSec-10 {
+		return false
+	}
+	return true
+}
+
 func (a *App) resolveAndPlayCmd(item db.MediaItem, forcedStartSec int) tea.Cmd {
 	startSec := 0
 	if forcedStartSec >= 0 {
 		startSec = forcedStartSec
-	} else if item.MediaKind == "spoken" && item.LastPositionSec > 5 &&
-		(item.DurationSec == 0 || item.LastPositionSec < item.DurationSec-10) {
+	} else if canResumeItem(item) {
 		startSec = item.LastPositionSec
 	}
 
@@ -113,10 +122,19 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 	a.items[idx].PlayCount++
 	a.items[idx].LastPlayedAt.String = time.Now().UTC().Format(time.RFC3339)
 	a.items[idx].LastPlayedAt.Valid = true
+	if forcedStartSec == 0 {
+		a.items[idx].LastPositionSec = 0
+		if a.opts.Store != nil {
+			_ = a.opts.Store.UpdateLastPosition(context.Background(), a.items[idx].ID, 0)
+		}
+	}
 	for i := range a.library {
 		if a.library[i].ID == a.items[idx].ID {
 			a.library[i].PlayCount = a.items[idx].PlayCount
 			a.library[i].LastPlayedAt = a.items[idx].LastPlayedAt
+			if forcedStartSec == 0 {
+				a.library[i].LastPositionSec = 0
+			}
 			break
 		}
 	}

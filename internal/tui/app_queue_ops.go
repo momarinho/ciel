@@ -256,8 +256,15 @@ func (a *App) saveCurrentResumePos() {
 		return
 	}
 	pos := int(st.PositionSec)
-	_ = a.opts.Store.UpdateLastPosition(context.Background(), a.items[a.playingIdx].ID, pos)
+	id := a.items[a.playingIdx].ID
+	_ = a.opts.Store.UpdateLastPosition(context.Background(), id, pos)
 	a.items[a.playingIdx].LastPositionSec = pos
+	for i := range a.library {
+		if a.library[i].ID == id {
+			a.library[i].LastPositionSec = pos
+			break
+		}
+	}
 	a.lastSaveAt = time.Now()
 }
 

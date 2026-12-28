@@ -156,6 +156,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.seekRelative(-10)
 		case "right":
 			a.seekRelative(10)
+		case "0":
+			a.seekAbsolute(0)
 		case "-", "_":
 			a.adjustVolume(-0.05)
 		case "+", "=":
@@ -261,6 +263,10 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if len(visIndices) > 0 && a.cursor < len(visIndices) {
 			return a, a.startTrackAt(visIndices[a.cursor])
+		}
+	case "0":
+		if len(visIndices) > 0 && a.cursor < len(visIndices) {
+			return a, a.startTrackAtWithSeek(visIndices[a.cursor], 0)
 		}
 	case " ":
 		a.togglePlayPause()
