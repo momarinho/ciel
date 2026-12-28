@@ -154,16 +154,12 @@ func rooftopViewport(canvasW, canvasH, imgW, imgH int, fullscreen bool) (drawW, 
 	}
 
 	// Non-fullscreen focal zoom centered on Onizuka, smoke & AC unit.
+	// Fill 100% of the canvas width (no side pillarboxes).
 	const (
-		focusU  = 0.68
-		focusV  = 0.56
-		maxZoom = 2.35
+		focusU = 0.68
+		focusV = 0.56
 	)
-	fitH := ch
 	drawW = cw
-	if maxW := fitH * srcAspect * maxZoom; drawW > maxW {
-		drawW = maxW
-	}
 	drawH = drawW / srcAspect
 	if drawH < ch {
 		drawH = ch
@@ -175,88 +171,9 @@ func rooftopViewport(canvasW, canvasH, imgW, imgH int, fullscreen bool) (drawW, 
 	return drawW, drawH, originX, originY
 }
 
-// renderRooftopLeftBars draws subtle Cava-style spectrum bars in the left
-// margin and smoothly blends them into the faded edge of the rooftop artwork.
-func renderRooftopLeftBars(out *image.NRGBA, areaEndX float64, pal rooftopPalette, bars []float64) {
-	if areaEndX < 24 || len(bars) == 0 {
-		return
-	}
-	b := out.Bounds()
-	imgW, imgH := b.Dx(), b.Dy()
-	outPix := out.Pix
-	outStride := out.Stride
-
-	padX := 12
-	endX := min(imgW-1, int(areaEndX))
-	spanW := endX - padX
-	if spanW < 24 {
-		return
-	}
-
-	const barW = 8
-	const gap = 4
-	step := barW + gap
-	nBars := spanW / step
-	if nBars < 4 {
-		return
-	}
-
-	maxBarH := float64(imgH) * 0.84
-	baseY := imgH - max(6, imgH/16)
-
-	for i := 0; i < nBars; i++ {
-		// Map left-to-right bars across the spectrum (bass near art edge on right, or full sweep).
-		bIdx := (i * len(bars)) / nBars
-		if bIdx >= len(bars) {
-			bIdx = len(bars) - 1
-		}
-		level := clampUnit(bars[bIdx])
-		// Subtle horizontal envelope: slightly fuller in the middle and fading softly near the very left edge.
-		t := float64(i) / float64(max(1, nBars-1))
-		env := 0.55 + 0.45*math.Sin(t*math.Pi*0.85+0.25)
-		bh := max(2.0, level*maxBarH*env)
-
-		x0 := padX + i*step
-		x1 := min(endX, x0+barW)
-		topY := max(0, baseY-int(bh))
-
-		for py := baseY; py >= topY; py-- {
-			// Segmented LED feel: crisp 1px horizontal gap every 5px.
-			if (baseY-py)%5 == 0 {
-				continue
-			}
-			hRatio := float64(baseY-py) / max(1.0, maxBarH)
-			var col rgb
-			switch {
-			case hRatio > 0.72:
-				col = lerpRGB(pal.paper, pal.hi, (hRatio-0.72)/0.28)
-			case hRatio > 0.35:
-				col = lerpRGB(pal.mid, pal.paper, (hRatio-0.35)/0.37)
-			default:
-				col = lerpRGB(pal.shadow, pal.mid, hRatio/0.35)
-			}
-			// Fade the rightmost bars softly into the artwork edge.
-			alpha := 0.88
-			if t > 0.82 {
-				alpha *= 1.0 - (t-0.82)/0.18*0.45
-			}
-			rowOff := py * outStride
-			for px := x0; px < x1; px++ {
-				off := rowOff + px*4
-				bg := rgb{outPix[off], outPix[off+1], outPix[off+2]}
-				blended := lerpRGB(bg, col, alpha)
-				outPix[off] = blended.r
-				outPix[off+1] = blended.g
-				outPix[off+2] = blended.b
-				outPix[off+3] = 255
-			}
-		}
-	}
-}
-
 // renderRooftopKittyImage renders the local anime frame at native 1:1 resolution
 // for Kitty Graphics with subtle audio-reactive cloud sway and cigarette smoke.
-func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64, fullscreen bool, bars []float64) *image.NRGBA {
+func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64, fullscreen bool) *image.NRGBA {
 	imgW := clampInt(w*10, 640, 1120)
 	imgH := clampInt(imgW*2*h/max(1, w), 140, 720)
 	out := image.NewNRGBA(image.Rect(0, 0, imgW, imgH))
@@ -280,11 +197,6 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 	srcStride := src.Stride
 	outStride := out.Stride
 
-	fadeW := 0.0
-	if !fullscreen && originX > 8 {
-		fadeW = math.Min(drawW*0.18, math.Max(48.0, originX*0.28))
-	}
-
 	for py := 0; py < imgH; py++ {
 		v := (float64(py) + 0.5 - originY) / drawH
 		if v < 0 || v >= 1 {
@@ -299,15 +211,6 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 			u := (float64(px) + 0.5 - originX) / drawW
 			if u < 0 || u >= 1 {
 				continue
-			}
-
-			edgeFade := 1.0
-			if fadeW > 0 {
-				d := (float64(px) + 0.5) - originX
-				if d < fadeW {
-					ft := clampUnit(d / fadeW)
-					edgeFade = ft * ft * (3.0 - 2.0*ft)
-				}
 			}
 
 			su, sv := u, v
@@ -325,7 +228,7 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 			if lum < 0.03 {
 				continue
 			}
-			lum *= scanMul * edgeFade
+			lum *= scanMul
 			col := lerpRGB(pal.ink, pal.hi, lum)
 			off := rowOff + px*4
 			outPix[off] = col.r
@@ -333,9 +236,6 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 			outPix[off+2] = col.b
 			outPix[off+3] = 255
 		}
-	}
-	if !fullscreen && originX > 24 && len(bars) > 0 {
-		renderRooftopLeftBars(out, originX+fadeW*0.35, pal, bars)
 	}
 	return out
 }
@@ -429,7 +329,7 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 
 	if artImg := loadCachedArtImage(cfg.ImagePath); artImg != nil {
 		if effCharset == "kitty" {
-			img := renderRooftopKittyImage(artImg, w, h, pal, cfg, v.phase, beat, v.Fullscreen, f.Bars)
+			img := renderRooftopKittyImage(artImg, w, h, pal, cfg, v.phase, beat, v.Fullscreen)
 			key := fmt.Sprintf("rooftop-native|%dx%d|%t|%s|%s", w, h, v.Fullscreen, cfg.Palette, cfg.ImagePath)
 			return renderKittyCached(v, img, w, h, key)
 		}
