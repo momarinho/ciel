@@ -41,10 +41,8 @@ func (a *App) View() string {
 	var visBlock string
 	if a.overlay == OverlayVisStudio {
 		if a.frame.RMS < 0.015 && a.frame.Bass < 0.015 {
-			savedPhase := a.vis.phase
-			a.vis.phase = 1.25
-			visBlock = a.vis.renderCustom(a.studioCfg, studioDemoFrame(1.25, innerW), innerW, visH, a.theme)
-			a.vis.phase = savedPhase
+			a.vis.phase += 0.008
+			visBlock = a.vis.renderCustom(a.studioCfg, studioDemoFrame(a.vis.phase, innerW), innerW, visH, a.theme)
 		} else {
 			a.vis.phase += 0.008 + a.frame.RMS*0.22
 			visBlock = a.vis.renderCustom(a.studioCfg, a.frame, innerW, visH, a.theme)
