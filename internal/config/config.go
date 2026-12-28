@@ -118,15 +118,20 @@ type RadioConfig struct {
 }
 
 type PlayerConfig struct {
-	MusicDirs   []string `toml:"music_dirs"`
-	Shuffle     bool     `toml:"shuffle"`
-	Repeat      string   `toml:"repeat"` // off | one | all
-	Theme       string   `toml:"theme"`
-	FPS         int      `toml:"fps"`
-	Volume      float64  `toml:"volume"` // 0.0..1.0
-	Mouse       bool     `toml:"mouse"`
-	AutoMonitor bool     `toml:"auto_monitor"` // automatically visualize system audio when idle/paused
-	DefaultTab  string   `toml:"default_tab"`  // all | local | youtube | podcasts | radio | favorites | recent | music
+	MusicDirs      []string `toml:"music_dirs"`
+	Shuffle        bool     `toml:"shuffle"`
+	Repeat         string   `toml:"repeat"` // off | one | all
+	Theme          string   `toml:"theme"`
+	FPS            int      `toml:"fps"`
+	Volume         float64  `toml:"volume"` // 0.0..1.0
+	Mouse          bool     `toml:"mouse"`
+	AutoMonitor    bool     `toml:"auto_monitor"`     // automatically visualize system audio when idle/paused
+	DefaultTab     string   `toml:"default_tab"`      // all | local | youtube | podcasts | radio | favorites | recent | music
+	AutoResume     string   `toml:"auto_resume"`      // all | spoken | off
+	SeekStepSec    int      `toml:"seek_step_sec"`    // 1..60 (default 10)
+	DefaultLayout  string   `toml:"default_layout"`   // compact | cockpit
+	ShowRightPanel bool     `toml:"show_right_panel"` // show right sidebar in wide compact mode
+	FullscreenHUD  bool     `toml:"fullscreen_hud"`   // show bottom track HUD in V fullscreen
 }
 
 func (p *PlayerConfig) Normalize() {
@@ -151,6 +156,21 @@ func (p *PlayerConfig) Normalize() {
 	default:
 		p.DefaultTab = "all"
 	}
+	switch strings.ToLower(strings.TrimSpace(p.AutoResume)) {
+	case "all", "spoken", "off":
+		p.AutoResume = strings.ToLower(strings.TrimSpace(p.AutoResume))
+	default:
+		p.AutoResume = "all"
+	}
+	if p.SeekStepSec < 1 || p.SeekStepSec > 60 {
+		p.SeekStepSec = 10
+	}
+	switch strings.ToLower(strings.TrimSpace(p.DefaultLayout)) {
+	case "compact", "cockpit":
+		p.DefaultLayout = strings.ToLower(strings.TrimSpace(p.DefaultLayout))
+	default:
+		p.DefaultLayout = "compact"
+	}
 }
 
 type YouTubeConfig struct {
@@ -162,6 +182,18 @@ type SidecarConfig struct {
 	Host         string `toml:"host"`
 	Port         int    `toml:"port"`
 	WhisperModel string `toml:"whisper_model"`
+}
+
+func (s *SidecarConfig) Normalize() {
+	if strings.TrimSpace(s.Host) == "" {
+		s.Host = "127.0.0.1"
+	}
+	if s.Port <= 0 {
+		s.Port = 8421
+	}
+	if strings.TrimSpace(s.WhisperModel) == "" {
+		s.WhisperModel = "base"
+	}
 }
 
 type LLMConfig struct {
@@ -187,15 +219,20 @@ type CloudLLMConfig struct {
 func Default() Config {
 	return Config{
 		Player: PlayerConfig{
-			MusicDirs:   []string{"~/Music"},
-			Shuffle:     false,
-			Repeat:      "off",
-			Theme:       "ciel-dark",
-			FPS:         60,
-			Volume:      1.0,
-			Mouse:       true,
-			AutoMonitor: true,
-			DefaultTab:  "all",
+			MusicDirs:      []string{"~/Music"},
+			Shuffle:        false,
+			Repeat:         "off",
+			Theme:          "ciel-dark",
+			FPS:            60,
+			Volume:         1.0,
+			Mouse:          true,
+			AutoMonitor:    true,
+			DefaultTab:     "all",
+			AutoResume:     "all",
+			SeekStepSec:    10,
+			DefaultLayout:  "compact",
+			ShowRightPanel: true,
+			FullscreenHUD:  true,
 		},
 		Audio: AudioConfig{
 			EQ:           DefaultEQ(),
@@ -309,6 +346,7 @@ func Load(path string) (Config, error) {
 	cfg.Player.Normalize()
 	cfg.Audio.NormalizeValues()
 	cfg.Visualizer.Normalize()
+	cfg.Sidecar.Normalize()
 	cfg.expandPaths()
 	return cfg, nil
 }

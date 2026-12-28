@@ -153,9 +153,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "N", "<":
 			return a, a.playPrevTrack()
 		case "left":
-			a.seekRelative(-10)
+			a.seekRelative(-a.seekStep())
 		case "right":
-			a.seekRelative(10)
+			a.seekRelative(a.seekStep())
 		case "0":
 			a.seekAbsolute(0)
 		case "-", "_":
@@ -275,9 +275,9 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "N", "<":
 		return a, a.playPrevTrack()
 	case "left":
-		a.seekRelative(-10)
+		a.seekRelative(-a.seekStep())
 	case "right":
-		a.seekRelative(10)
+		a.seekRelative(a.seekStep())
 	case "[":
 		a.adjustSpeed(-0.25)
 	case "]":
@@ -437,10 +437,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.radioModal.Open(cats)
 		a.overlay = OverlayRadio
 	case ",":
-		a.overlay = OverlaySettings
-		a.settingsCursor = 0
-		a.settingsEditing = false
-		a.settingsInput = ""
+		a.openSettings()
 	case "y":
 		a.statusNotice = "syncing servers..."
 		return a, a.syncServersCmd()
@@ -600,7 +597,7 @@ func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if a.queueFiltering || a.queueFilter != "" {
 			listStartY++
 		}
-		if leftW, _, wide := twoColumnWidths(innerW); wide && msg.X >= 2+leftW {
+		if leftW, _, wide := twoColumnWidths(innerW); wide && (a.cfg.Player.ShowRightPanel || a.layout == LayoutCockpit) && msg.X >= 2+leftW {
 			return a, nil
 		}
 		if msg.Y >= listStartY && msg.Y < h-1 {

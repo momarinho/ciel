@@ -83,9 +83,12 @@ type App struct {
 	tickCount int
 
 	// Settings overlay state
-	settingsCursor  int
-	settingsEditing bool
-	settingsInput   string
+	settingsTab       int
+	settingsCursor    int
+	settingsEditing   bool
+	settingsInput     string
+	prevSettingsCfg   config.Config
+	prevSettingsTheme Theme
 
 	// Help overlay scroll state
 	helpScroll int
@@ -160,34 +163,40 @@ func NewApp(opts Options) *App {
 	} else {
 		radioCats = provider.DefaultRadioCategories()
 	}
+	startLayout := LayoutCompact
+	if strings.EqualFold(opts.Config.Player.DefaultLayout, "cockpit") {
+		startLayout = LayoutCockpit
+	}
 	return &App{
-		opts:           opts,
-		cfg:            opts.Config,
-		themes:         themes,
-		theme:          theme,
-		prevTheme:      theme,
-		fullscreen:     opts.StartFullscreen,
-		vis:            vis,
-		analyzer:       analyzer,
-		sampleBuf:      make([]float64, audio.FFTSize),
-		sampleBufL:     make([]float64, audio.FFTSize),
-		sampleBufR:     make([]float64, audio.FFTSize),
-		fps:            fps,
-		playingIdx:     -1,
-		shuffle:        opts.Config.Player.Shuffle,
-		repeat:         opts.Config.Player.Repeat,
-		sourceTab:      sourceTabIndex(opts.Config.Player.DefaultTab),
-		preMuteVol:     max(0.05, opts.Config.Player.Volume),
-		width:          100,
-		height:         30,
-		themeCursor:    findThemeIndex(themes, theme.Name),
-		searchModal:    modals.NewSearchModal(),
-		lyricsModal:    modals.NewLyricsModal(),
-		copilotModal:   modals.NewCopilotModal(),
-		telemetryModal: modals.NewTelemetryModal(),
-		radioModal:     modals.NewRadioModal(radioCats),
-		eqModal:        modals.NewEQModal(opts.Config.Audio.EQ.Enabled, opts.Config.Audio.EQ.Preset, opts.Config.Audio.EQ.Bands),
-		playlistsModal: modals.NewPlaylistsModal(),
+		opts:              opts,
+		cfg:               opts.Config,
+		themes:            themes,
+		theme:             theme,
+		prevTheme:         theme,
+		layout:            startLayout,
+		fullscreen:        opts.StartFullscreen,
+		fullscreenHideHUD: !opts.Config.Player.FullscreenHUD,
+		vis:               vis,
+		analyzer:          analyzer,
+		sampleBuf:         make([]float64, audio.FFTSize),
+		sampleBufL:        make([]float64, audio.FFTSize),
+		sampleBufR:        make([]float64, audio.FFTSize),
+		fps:               fps,
+		playingIdx:        -1,
+		shuffle:           opts.Config.Player.Shuffle,
+		repeat:            opts.Config.Player.Repeat,
+		sourceTab:         sourceTabIndex(opts.Config.Player.DefaultTab),
+		preMuteVol:        max(0.05, opts.Config.Player.Volume),
+		width:             100,
+		height:            30,
+		themeCursor:       findThemeIndex(themes, theme.Name),
+		searchModal:       modals.NewSearchModal(),
+		lyricsModal:       modals.NewLyricsModal(),
+		copilotModal:      modals.NewCopilotModal(),
+		telemetryModal:    modals.NewTelemetryModal(),
+		radioModal:        modals.NewRadioModal(radioCats),
+		eqModal:           modals.NewEQModal(opts.Config.Audio.EQ.Enabled, opts.Config.Audio.EQ.Preset, opts.Config.Audio.EQ.Bands),
+		playlistsModal:    modals.NewPlaylistsModal(),
 	}
 }
 

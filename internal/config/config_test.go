@@ -29,6 +29,9 @@ func TestLoadLegacyConfigPreservesDefaults(t *testing.T) {
 	if cfg.Player.Volume != 1.0 || !cfg.Player.Mouse {
 		t.Fatalf("expected defaults for omitted volume/mouse, got %+v", cfg.Player)
 	}
+	if cfg.Player.AutoResume != "all" || cfg.Player.SeekStepSec != 10 || cfg.Player.DefaultLayout != "compact" || !cfg.Player.ShowRightPanel || !cfg.Player.FullscreenHUD {
+		t.Fatalf("expected defaults for new player fields, got %+v", cfg.Player)
+	}
 	if cfg.Visualizer.BarWidth != 2 || cfg.Visualizer.DriversHigh.Skyline != "eq" {
 		t.Fatalf("expected visualizer defaults, got %+v", cfg.Visualizer)
 	}
@@ -47,6 +50,11 @@ func TestNormalizeClampsAndRoundTrip(t *testing.T) {
 	cfg.Player.Repeat = "invalid"
 	cfg.Player.Shuffle = true
 	cfg.Player.Mouse = false
+	cfg.Player.AutoResume = "invalid"
+	cfg.Player.SeekStepSec = 999
+	cfg.Player.DefaultLayout = "invalid"
+	cfg.Player.ShowRightPanel = false
+	cfg.Player.FullscreenHUD = false
 	cfg.Visualizer.Gravity = 9.0
 	cfg.Visualizer.DriversHigh.GridDensity = 99
 
@@ -60,6 +68,12 @@ func TestNormalizeClampsAndRoundTrip(t *testing.T) {
 	}
 	if loaded.Player.Volume != 1.0 || loaded.Player.FPS != 60 || loaded.Player.Repeat != "off" {
 		t.Fatalf("unexpected normalized player: %+v", loaded.Player)
+	}
+	if loaded.Player.AutoResume != "all" || loaded.Player.SeekStepSec != 10 || loaded.Player.DefaultLayout != "compact" {
+		t.Fatalf("unexpected normalized new player fields: %+v", loaded.Player)
+	}
+	if loaded.Player.ShowRightPanel || loaded.Player.FullscreenHUD {
+		t.Fatalf("expected show_right_panel=false fullscreen_hud=false preserved: %+v", loaded.Player)
 	}
 	if !loaded.Player.Shuffle || loaded.Player.Mouse {
 		t.Fatalf("expected shuffle=true mouse=false preserved: %+v", loaded.Player)

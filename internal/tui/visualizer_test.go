@@ -411,8 +411,8 @@ func TestAudioReactivityIdleVsActive(t *testing.T) {
 }
 
 func TestBuiltinThemesCountAndUniqueness(t *testing.T) {
-	if len(Themes) != 23 {
-		t.Fatalf("expected 23 built-in themes, got %d", len(Themes))
+	if len(Themes) != 32 {
+		t.Fatalf("expected 32 built-in themes, got %d", len(Themes))
 	}
 	if Themes[0].Name != "default" {
 		t.Fatalf("expected first theme to be 'default', got %q", Themes[0].Name)
@@ -422,7 +422,25 @@ func TestBuiltinThemesCountAndUniqueness(t *testing.T) {
 		if seen[th.Name] {
 			t.Fatalf("duplicate theme name: %q", th.Name)
 		}
+		if th.Fg == "" || th.Muted == "" || th.Border == "" || th.Accent == "" || th.Accent2 == "" || th.Low == "" || th.Mid == "" || th.High == "" || th.Peak == "" {
+			t.Fatalf("theme %q has empty color field: %+v", th.Name, th)
+		}
 		seen[th.Name] = true
+	}
+	for _, name := range []string{
+		"catppuccin-frappe",
+		"tokyo-night-storm",
+		"rose-pine-moon",
+		"rose-pine-dawn",
+		"nord-light",
+		"cyberpunk",
+		"synthwave-84",
+		"matrix",
+		"amber-crt",
+	} {
+		if !seen[name] {
+			t.Fatalf("expected built-in theme %q to exist", name)
+		}
 	}
 	if got := NextTheme(Themes[len(Themes)-1].Name); got.Name != "default" {
 		t.Fatalf("expected NextTheme to wrap to 'default', got %q", got.Name)

@@ -33,14 +33,20 @@ func (a *App) renderThemePicker(w, h int) string {
 			lines = append(lines, "")
 			continue
 		}
-		name := list[idx].Name
+		th := list[idx]
+		name := th.Name
 		if name == "default" {
 			name = "default - terminal colors"
 		}
+		swatch := lipgloss.NewStyle().Foreground(th.Accent).Render("▪") +
+			lipgloss.NewStyle().Foreground(th.Accent2).Render("▪") +
+			lipgloss.NewStyle().Foreground(th.Low).Render("▪") +
+			lipgloss.NewStyle().Foreground(th.Peak).Render("▪")
+		leftAvail := max(8, w-7)
 		if idx == a.themeCursor {
-			lines = append(lines, accent.Render("> "+truncate(name, w-2)))
+			lines = append(lines, joinLR(accent.Render("> "+truncate(name, leftAvail)), swatch, w))
 		} else {
-			lines = append(lines, fg.Render("  "+truncate(name, w-2)))
+			lines = append(lines, joinLR(fg.Render("  "+truncate(name, leftAvail)), swatch, w))
 		}
 	}
 	return strings.Join(lines[:h], "\n")
@@ -118,7 +124,7 @@ func (a *App) helpLines() []string {
 		row("0", "Restart selected track from 00:00 (clears ◑ resume point)"),
 		row("Space", "Pause / resume playback"),
 		row("n / >  N / <", "Next / previous track"),
-		row("← / →", "Seek -10s / +10s (or click the ━●─ seek bar)"),
+		row("← / →", "Seek -/+ step (default 10s, configurable in ,) or click ━●─"),
 		row("[ / ]", "Playback speed -0.25x / +0.25x (0.5x–2.0x)"),
 		row("- / +  m", "Volume -5% / +5% · toggle mute"),
 		row("e", "10-band equalizer (presets, ±1 dB per band)"),
@@ -157,7 +163,7 @@ func (a *App) helpLines() []string {
 		row("u", "Import URL (YouTube playlist/video, RSS podcast, .m3u/.pls, stream)"),
 		row("R", "Scan local music_dirs from config.toml"),
 		row("y", "Sync Navidrome / Subsonic servers"),
-		row(",", "Open settings overlay"),
+		row(",", "Categorized settings (Player · Audio · Sources · AI)"),
 		"",
 		accent.Render("Track & Queue Icons Legend"),
 		row("▶", "Currently playing track"),

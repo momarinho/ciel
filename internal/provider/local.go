@@ -34,11 +34,30 @@ func NewLocalProvider() *LocalProvider {
 	return &LocalProvider{ProbeMetadata: true}
 }
 
+func expandHomeDir(root string) string {
+	if root == "~" {
+		if home, err := os.UserHomeDir(); err == nil {
+			return home
+		}
+		return root
+	}
+	if strings.HasPrefix(root, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, root[2:])
+		}
+	}
+	return root
+}
+
 func (p *LocalProvider) ScanDirs(ctx context.Context, dirs []string) ([]db.MediaItem, error) {
 	var items []db.MediaItem
 	seen := make(map[string]bool)
 
 	for _, root := range dirs {
+		root = expandHomeDir(strings.TrimSpace(root))
+		if root == "" {
+			continue
+		}
 		if _, err := os.Stat(root); err != nil {
 			continue
 		}

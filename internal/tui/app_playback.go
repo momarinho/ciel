@@ -25,11 +25,32 @@ func canResumeItem(it db.MediaItem) bool {
 	return true
 }
 
+func (a *App) shouldResumeItem(it db.MediaItem) bool {
+	if !canResumeItem(it) {
+		return false
+	}
+	switch a.cfg.Player.AutoResume {
+	case "off":
+		return false
+	case "spoken":
+		return it.MediaKind == "spoken"
+	default:
+		return true
+	}
+}
+
+func (a *App) seekStep() int {
+	if a.cfg.Player.SeekStepSec >= 1 && a.cfg.Player.SeekStepSec <= 60 {
+		return a.cfg.Player.SeekStepSec
+	}
+	return 10
+}
+
 func (a *App) resolveAndPlayCmd(item db.MediaItem, forcedStartSec int) tea.Cmd {
 	startSec := 0
 	if forcedStartSec >= 0 {
 		startSec = forcedStartSec
-	} else if canResumeItem(item) {
+	} else if a.shouldResumeItem(item) {
 		startSec = item.LastPositionSec
 	}
 

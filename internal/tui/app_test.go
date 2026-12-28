@@ -1279,23 +1279,26 @@ func TestSettingsOverlayPersistsAndAppliesAudio(t *testing.T) {
 	if app.overlay != OverlaySettings {
 		t.Fatalf("expected settings overlay")
 	}
-	fields := app.settingsFields()
 	find := func(label string) int {
-		for i, f := range fields {
+		for i, f := range app.settingsFields() {
 			if f.label == label {
 				return i
 			}
 		}
-		t.Fatalf("settings field %q not found", label)
+		t.Fatalf("settings field %q not found on tab %d", label, app.settingsTab)
 		return -1
 	}
 
+	// Switch to Sources tab (3) for Subsonic URL.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
 	app.settingsCursor = find("Subsonic URL")
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	for _, r := range "http://sub.example" {
 		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	// Switch to Audio tab (2) for Normalize enabled and Crossfade seconds.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
 	app.settingsCursor = find("Normalize enabled")
 	app.Update(tea.KeyMsg{Type: tea.KeyRight})
 	app.settingsCursor = find("Crossfade seconds")
@@ -1878,5 +1881,144 @@ func TestResumeAnyTrackWithEnterAndRestartWithZero(t *testing.T) {
 	if app.items[0].LastPositionSec != 0 || app.library[0].LastPositionSec != 0 {
 		t.Fatalf("expected LastPositionSec cleared on restart, got items=%d lib=%d",
 			app.items[0].LastPositionSec, app.library[0].LastPositionSec)
+	}
+}
+
+func TestSettingsOverlayTabsRevertAndPlayerPreferences(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+	cfgPath := filepath.Join(dir, "config.toml")
+	cfg := config.Default()
+	cfg.Player.Theme = "default"
+	if err := config.Save(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(Options{ConfigPath: cfgPath, Config: cfg, Player: newMockPlayer()})
+	app.width = 120
+	app.height = 36
+
+	find := func(label string) int {
+		for i, f := range app.settingsFields() {
+			if f.label == label {
+				return i
+			}
+		}
+		t.Fatalf("settings field %q not found on tab %d", label, app.settingsTab)
+		return -1
+	}
+
+	// Open settings, preview Theme + tweak Seek step, then Esc reverts both.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{','}})
+	if app.settingsTab != 0 {
+		t.Fatalf("expected initial settings tab 0, got %d", app.settingsTab)
+	}
+	app.settingsCursor = find("Theme")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if app.theme.Name == "default" {
+		t.Fatalf("expected live theme preview to change theme")
+	}
+	app.settingsCursor = find("Seek step")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if app.cfg.Player.SeekStepSec != 15 {
+		t.Fatalf("expected SeekStepSec=15 after right, got %d", app.cfg.Player.SeekStepSec)
+	}
+	// Tab navigation check.
+	app.Update(tea.KeyMsg{Type: tea.KeyTab})
+	if app.settingsTab != 1 {
+		t.Fatalf("expected tab=1 after Tab, got %d", app.settingsTab)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'4'}})
+	if app.settingsTab != 3 {
+		t.Fatalf("expected tab=3 after '4', got %d", app.settingsTab)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.overlay != OverlayNone || app.theme.Name != "default" || app.cfg.Player.SeekStepSec != 10 {
+		t.Fatalf("expected Esc to revert theme and cfg, got overlay=%v theme=%q seek=%d",
+			app.overlay, app.theme.Name, app.cfg.Player.SeekStepSec)
+	}
+
+	// Re-open, modify Player/Sources/AI fields, and save.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{','}})
+	app.settingsCursor = find("Auto resume")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // spoken
+	app.settingsCursor = find("Seek step")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // 15
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // 30
+	app.settingsCursor = find("Default layout")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // cockpit
+	app.settingsCursor = find("Show right panel")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // false
+	app.settingsCursor = find("Fullscreen HUD")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // false
+	app.settingsCursor = find("FPS")
+	app.Update(tea.KeyMsg{Type: tea.KeyLeft}) // 30
+
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
+	app.settingsCursor = find("YouTube cookies")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // firefox
+	app.settingsCursor = find("Local music dirs")
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app.settingsInput = "~/Music, ~/Audio"
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app.settingsCursor = find("Custom radio servers")
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app.settingsInput = "https://radio.example"
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'4'}})
+	app.settingsCursor = find("Whisper model")
+	app.Update(tea.KeyMsg{Type: tea.KeyRight}) // small
+
+	// Render check ensures settings_render.go works without panic.
+	if rendered := app.renderSettings(80, 12); !strings.Contains(rendered, "[AI]") || !strings.Contains(rendered, "Whisper model") {
+		t.Fatalf("expected AI tab rendered, got:\n%s", rendered)
+	}
+
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	loaded, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Player.AutoResume != "spoken" || loaded.Player.SeekStepSec != 30 ||
+		loaded.Player.DefaultLayout != "cockpit" || loaded.Player.ShowRightPanel ||
+		loaded.Player.FullscreenHUD || loaded.Player.FPS != 30 {
+		t.Fatalf("unexpected persisted player prefs: %+v", loaded.Player)
+	}
+	if loaded.YouTube.CookiesFrom != "firefox" || len(loaded.Radio.CustomServers) != 1 || loaded.Sidecar.WhisperModel != "small" {
+		t.Fatalf("unexpected persisted sources/ai prefs: yt=%+v radio=%+v sidecar=%+v",
+			loaded.YouTube, loaded.Radio, loaded.Sidecar)
+	}
+	if app.layout != LayoutCockpit || !app.fullscreenHideHUD || app.fps != 30 {
+		t.Fatalf("expected live apply of layout/hud/fps, got layout=%v hideHUD=%v fps=%d",
+			app.layout, app.fullscreenHideHUD, app.fps)
+	}
+
+	// shouldResumeItem honors all | spoken | off.
+	music := db.MediaItem{ID: "m1", MediaKind: "music", DurationSec: 200, LastPositionSec: 60}
+	spoken := db.MediaItem{ID: "s1", MediaKind: "spoken", DurationSec: 200, LastPositionSec: 60}
+	app.cfg.Player.AutoResume = "all"
+	if !app.shouldResumeItem(music) || !app.shouldResumeItem(spoken) {
+		t.Fatalf("expected auto_resume=all to resume both music and spoken")
+	}
+	app.cfg.Player.AutoResume = "spoken"
+	if app.shouldResumeItem(music) || !app.shouldResumeItem(spoken) {
+		t.Fatalf("expected auto_resume=spoken to resume only spoken")
+	}
+	app.cfg.Player.AutoResume = "off"
+	if app.shouldResumeItem(music) || app.shouldResumeItem(spoken) {
+		t.Fatalf("expected auto_resume=off to disable resume")
+	}
+
+	// ShowRightPanel == false hides the right sidebar in wide compact mode, but cockpit keeps it.
+	app.layout = LayoutCompact
+	app.cfg.Player.ShowRightPanel = false
+	app.overlay = OverlayNone
+	if view := app.View(); strings.Contains(view, "Up Next") {
+		t.Fatalf("expected right panel hidden in compact mode when show_right_panel=false")
+	}
+	app.layout = LayoutCockpit
+	if view := app.View(); !strings.Contains(view, "RAG / INGEST") {
+		t.Fatalf("expected cockpit layout to still render side panels when show_right_panel=false")
 	}
 }

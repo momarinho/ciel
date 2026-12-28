@@ -76,7 +76,7 @@ func (a *App) View() string {
 	case OverlaySettings:
 		body = a.renderSettings(innerW, bodyH)
 	default:
-		if _, _, wide := twoColumnWidths(innerW); wide {
+		if _, _, wide := twoColumnWidths(innerW); wide && (a.cfg.Player.ShowRightPanel || a.layout == LayoutCockpit) {
 			body = a.renderWideBody(innerW, bodyH)
 		} else if a.layout == LayoutCockpit && innerW >= 72 {
 			body = a.renderCockpitBody(innerW, bodyH)
@@ -390,7 +390,7 @@ func (a *App) renderQueue(w, h int) string {
 
 		// Compact episode/track status markers
 		epMark := ""
-		if canResumeItem(it) {
+		if a.shouldResumeItem(it) {
 			epMark = "◑ "
 		} else if it.PlayCount > 0 {
 			epMark = "✓ "
@@ -485,7 +485,7 @@ func (a *App) renderFooter(w int) string {
 	case OverlayPlaylists:
 		hints = joinH(h("Enter", "open"), h("a", "add"), h("A", "add queue"), h("s", "save"), h("r", "rename"), h("n", "new"), h("d", "delete"))
 	case OverlaySettings:
-		hints = joinH(h("↑↓", "field"), h("←→", "adjust"), h("Enter", "edit"), h("s", "save"), h("Esc", "cancel"))
+		hints = joinH(h("Tab/1-4", "section"), h("↑↓", "field"), h("←→", "adjust"), h("Enter", "edit"), h("s", "save"), h("Esc", "revert"))
 	default:
 		if a.queueFiltering {
 			hints = joinH(h("Type", "filter"), h("↑↓", "move"), h("Enter", "keep"), h("Esc", "clear"))

@@ -23,7 +23,7 @@ type externalThemeFile struct {
 	Peak    string `toml:"peak"`
 }
 
-// LoadThemeList returns the 23 built-in themes merged with any valid *.toml themes in dir.
+// LoadThemeList returns the 32 built-in themes merged with any valid *.toml themes in dir.
 // External themes with the same name override built-in ones.
 func LoadThemeList(dir string) []Theme {
 	out := make([]Theme, len(Themes))
