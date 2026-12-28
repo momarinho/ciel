@@ -515,7 +515,9 @@ func (a *App) renderFooter(w int) string {
 	}
 
 	if a.statusNotice != "" {
-		return joinLR(truncate(hints, max(12, w-len(a.statusNotice)-2)), accent.Render(a.statusNotice), w)
+		noticeW := lipgloss.Width(a.statusNotice)
+		leftMax := max(12, w-noticeW-2)
+		return joinLR(lipgloss.NewStyle().MaxWidth(leftMax).Render(hints), accent.Render(a.statusNotice), w)
 	}
-	return truncate(hints, w)
+	return lipgloss.NewStyle().MaxWidth(w).Render(hints)
 }
