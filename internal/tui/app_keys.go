@@ -51,8 +51,22 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	case OverlayLyrics:
-		if a.lyricsModal.HandleKey(msg) {
+		switch a.lyricsModal.HandleKey(msg) {
+		case modals.LyricsActionClose:
 			a.overlay = OverlayNone
+		case modals.LyricsActionSeek:
+			a.seekAbsolute(a.lyricsModal.SeekTarget)
+		case modals.LyricsActionRefresh:
+			if a.playingItem != nil && a.playingItem.ID == a.lyricsModal.MediaID {
+				a.lyricsModal.SetTrack(a.playingItem.ID, a.playingItem.Title, a.playingItem.Artist)
+				return a, a.fetchLyricsCmd(*a.playingItem, true)
+			}
+			for _, it := range a.items {
+				if it.ID == a.lyricsModal.MediaID {
+					a.lyricsModal.SetTrack(it.ID, it.Title, it.Artist)
+					return a, a.fetchLyricsCmd(it, true)
+				}
+			}
 		}
 		return a, nil
 	case OverlayCopilot:
@@ -433,7 +447,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			it := a.items[idx]
 			a.lyricsModal.SetTrack(it.ID, it.Title, it.Artist)
 			a.overlay = OverlayLyrics
-			return a, a.fetchChunksCmd(it.ID)
+			return a, tea.Batch(a.fetchLyricsCmd(it, false), a.fetchChunksCmd(it.ID))
 		}
 		a.statusNotice = "no track selected"
 	case "a":
@@ -457,87 +471,6 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "y":
 		a.statusNotice = "syncing servers..."
 		return a, a.syncServersCmd()
-	}
-	return a, nil
-}
-
-func (a *App) openThemePicker() {
-	a.prevTheme = a.theme
-	a.themeFilter = ""
-	a.themeTyping = false
-	a.themeCursor = findThemeIndex(a.themes, a.theme.Name)
-	a.overlay = OverlayThemes
-}
-
-func (a *App) filteredThemes() []Theme {
-	if a.themeFilter == "" {
-		return a.themes
-	}
-	q := strings.ToLower(a.themeFilter)
-	var out []Theme
-	for _, t := range a.themes {
-		if strings.Contains(strings.ToLower(t.Name), q) {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-func (a *App) handleThemeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	list := a.filteredThemes()
-	switch msg.String() {
-	case "esc":
-		a.theme = a.prevTheme
-		a.overlay = OverlayNone
-		return a, nil
-	case "enter":
-		if len(list) > 0 && a.themeCursor < len(list) {
-			a.theme = list[a.themeCursor]
-			a.cfg.Player.Theme = a.theme.Name
-			if a.opts.ConfigPath != "" {
-				_ = config.Save(a.opts.ConfigPath, a.cfg)
-			}
-			a.statusNotice = "theme applied: " + a.theme.Name
-		}
-		a.overlay = OverlayNone
-		return a, nil
-	case "/":
-		a.themeTyping = true
-		return a, nil
-	case "up", "k":
-		if !a.themeTyping || msg.String() == "up" {
-			if a.themeCursor > 0 {
-				a.themeCursor--
-				a.theme = list[a.themeCursor]
-			}
-			return a, nil
-		}
-	case "down", "j":
-		if !a.themeTyping || msg.String() == "down" {
-			if a.themeCursor < len(list)-1 {
-				a.themeCursor++
-				a.theme = list[a.themeCursor]
-			}
-			return a, nil
-		}
-	case "backspace":
-		if len(a.themeFilter) > 0 {
-			r := []rune(a.themeFilter)
-			a.themeFilter = string(r[:len(r)-1])
-			a.themeCursor = 0
-			if nl := a.filteredThemes(); len(nl) > 0 {
-				a.theme = nl[0]
-			}
-		}
-		return a, nil
-	}
-
-	if a.themeTyping && len(msg.Runes) > 0 {
-		a.themeFilter += string(msg.Runes)
-		a.themeCursor = 0
-		if nl := a.filteredThemes(); len(nl) > 0 {
-			a.theme = nl[0]
-		}
 	}
 	return a, nil
 }

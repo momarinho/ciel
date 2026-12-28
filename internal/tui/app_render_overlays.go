@@ -153,7 +153,7 @@ func (a *App) helpLines() []string {
 		"",
 		accent.Render("Applied AI (Python Sidecar)"),
 		row("Ctrl+F", "Hybrid RAG search (BM25 + vector RRF, Enter jumps to timestamp)"),
-		row("l", "Synced lyrics / transcript (↑↓ scroll, f auto-follow)"),
+		row("l", "Synced karaoke lyrics / captions (LRCLIB + YT VTT · Enter seek · r refresh)"),
 		row("a", "AI Copilot (ask, summarize, or jump to [MM:SS] citation)"),
 		row("i", "Enqueue selected track for RAG ingestion (live SSE progress)"),
 		row("d", "AI telemetry, latency sparkline & guardrail pass rate"),

@@ -359,7 +359,7 @@ func (a *App) renderVisPicker(w, h int) string {
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
 	line := lipgloss.NewStyle().Foreground(a.theme.Border)
 
-	list := a.filteredVisModes()
+	list := a.filteredVisEntries()
 	title := "Visualizers"
 	if a.visPickerFilter != "" || a.visPickerTyping {
 		title += "  / " + a.visPickerFilter + "█"
@@ -382,14 +382,17 @@ func (a *App) renderVisPicker(w, h int) string {
 			lines = append(lines, "")
 			continue
 		}
-		m := list[idx]
-		name := padRight(m.String(), 15)
-		desc := visModeDesc(m)
+		e := list[idx]
+		name := padRight(truncate(e.name, 16), 16)
+		desc := e.desc
+		if e.isCustom {
+			desc = "[studio] " + desc
+		}
 		if idx == a.visPickerCursor {
-			row := accent.Render("▸ "+name) + "  " + muted.Render(truncate(desc, max(8, w-20)))
+			row := accent.Render("▸ "+name) + "  " + muted.Render(truncate(desc, max(8, w-21)))
 			lines = append(lines, row)
 		} else {
-			row := fg.Render("  "+name) + "  " + muted.Render(truncate(desc, max(8, w-20)))
+			row := fg.Render("  "+name) + "  " + muted.Render(truncate(desc, max(8, w-21)))
 			lines = append(lines, row)
 		}
 	}

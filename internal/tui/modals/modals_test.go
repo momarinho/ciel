@@ -76,6 +76,32 @@ func TestLyricsModalActiveChunkAndRender(t *testing.T) {
 	}
 }
 
+func TestLyricsModalSyncedLinesAndSeek(t *testing.T) {
+	m := NewLyricsModal()
+	m.SetTrack("yt_1", "Carry On", "Angra")
+	m.SetLyrics("yt_1", provider.LyricsData{
+		Source: "lrclib",
+		Synced: true,
+		Lines: []provider.LyricLine{
+			{TimeSec: 10.0, Text: "Line one", Timed: true},
+			{TimeSec: 22.5, Text: "Line two", Timed: true},
+		},
+	}, nil)
+
+	if idx := m.ActiveLineIndex(23.0); idx != 1 {
+		t.Fatalf("expected active line 1 at 23s, got %d", idx)
+	}
+	out := m.ViewPrecise(70, 8, 23.0, testPalette())
+	if !strings.Contains(out, "Line two") || !strings.Contains(out, "lrclib·sync") {
+		t.Fatalf("unexpected synced lyrics view:\n%s", out)
+	}
+
+	m.HandleKey(tea.KeyMsg{Type: tea.KeyUp})
+	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != LyricsActionSeek || m.SeekTarget != 10 {
+		t.Fatalf("expected seek to 10s, got act=%v target=%d", act, m.SeekTarget)
+	}
+}
+
 func TestCopilotTelemetryAndSparkline(t *testing.T) {
 	c := NewCopilotModal()
 	for _, r := range "summarize" {

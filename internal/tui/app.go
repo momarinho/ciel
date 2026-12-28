@@ -76,10 +76,14 @@ type App struct {
 	prevVisMode VisMode
 
 	// Live visualizer picker state ('w')
-	visPickerCursor int
-	visPickerPrev   VisMode
-	visPickerFilter string
-	visPickerTyping bool
+	visPickerCursor  int
+	visPickerPrev    VisMode
+	visPickerPrevIdx int
+	visPickerFilter  string
+	visPickerTyping  bool
+	customVisDir     string
+	customVisCount   int
+	customVisModTime time.Time
 
 	// Frame counter for smooth title marquee
 	tickCount int
@@ -100,25 +104,27 @@ type App struct {
 	loading  bool
 
 	// Sidecar & Phase 2/3 modals
-	sidecarOnline  bool
-	ollamaOnline   bool
-	pendingJobs    int
-	activeStage    string
-	searchModal    *modals.SearchModal
-	lyricsModal    *modals.LyricsModal
-	copilotModal   *modals.CopilotModal
-	telemetryModal *modals.TelemetryModal
-	radioModal     *modals.RadioModal
-	eqModal        *modals.EQModal
-	playlistsModal *modals.PlaylistsModal
-	telemetryLogs  []sidecar.TelemetryLog
-	lastPreloadURI string
-	artMediaID     string
-	artRendered    string
-	scrobbleSentID string
-	stallRetriedID string
-	playStartedAt  int64
-	autoMonitorOff bool
+	sidecarOnline     bool
+	ollamaOnline      bool
+	pendingJobs       int
+	activeStage       string
+	searchModal       *modals.SearchModal
+	lyricsModal       *modals.LyricsModal
+	copilotModal      *modals.CopilotModal
+	telemetryModal    *modals.TelemetryModal
+	radioModal        *modals.RadioModal
+	eqModal           *modals.EQModal
+	playlistsModal    *modals.PlaylistsModal
+	telemetryLogs     []sidecar.TelemetryLog
+	liveLyricsMediaID string
+	liveLyricsData    provider.LyricsData
+	lastPreloadURI    string
+	artMediaID        string
+	artRendered       string
+	scrobbleSentID    string
+	stallRetriedID    string
+	playStartedAt     int64
+	autoMonitorOff    bool
 }
 
 func NewApp(opts Options) *App {
@@ -152,6 +158,7 @@ func NewApp(opts Options) *App {
 	}
 	vis := NewVisualizer(opts.StartVis)
 	vis.SetCavaConfig(visCfg)
+	customVisDir, customVisCount, customVisMod := initCustomVisualizers(vis, opts.Config.Visualizer.Mode, opts.StartVis)
 	analyzer := audio.NewAnalyzer()
 	analyzer.SetConfig(audio.AnalyzerConfig{
 		NoiseReduction: visCfg.NoiseReduction,
@@ -179,6 +186,9 @@ func NewApp(opts Options) *App {
 		fullscreen:        opts.StartFullscreen,
 		fullscreenHideHUD: !opts.Config.Player.FullscreenHUD,
 		vis:               vis,
+		customVisDir:      customVisDir,
+		customVisCount:    customVisCount,
+		customVisModTime:  customVisMod,
 		analyzer:          analyzer,
 		sampleBuf:         make([]float64, audio.FFTSize),
 		sampleBufL:        make([]float64, audio.FFTSize),
@@ -266,6 +276,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.confirmQuit = false
 		}
 		a.eqModal.ExpirePresetMenu(time.Now())
+		a.hotReloadCustomVisualizers()
 		return a, a.tickCmd()
 
 	case libraryLoadedMsg:
@@ -509,6 +520,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case chunksLoadedMsg:
 		a.lyricsModal.SetChunks(msg.mediaID, msg.chunks, msg.err)
+		return a, nil
+
+	case lyricsLoadedMsg:
+		if msg.err == nil && a.playingItem != nil && a.playingItem.ID == msg.mediaID {
+			a.liveLyricsMediaID = msg.mediaID
+			a.liveLyricsData = msg.data
+		}
+		a.lyricsModal.SetLyrics(msg.mediaID, msg.data, msg.err)
 		return a, nil
 
 	case agentCommandMsg:

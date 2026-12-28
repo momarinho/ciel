@@ -197,6 +197,11 @@ func (a *App) startTrackAtWithSeek(idx int, forcedStartSec int) tea.Cmd {
 	}
 	a.dispatchPluginEvent("on_track_change", &it)
 	a.publishIPCStatus()
+	a.liveLyricsMediaID = ""
+	a.liveLyricsData = provider.LyricsData{}
+	if !provider.IsLiveRadioItem(it) && a.opts.Store != nil {
+		cmds = append(cmds, a.fetchLyricsCmd(it, false))
+	}
 	if a.overlay == OverlayLyrics {
 		a.lyricsModal.SetTrack(it.ID, it.Title, it.Artist)
 		cmds = append(cmds, a.fetchChunksCmd(it.ID))

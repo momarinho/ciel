@@ -88,11 +88,13 @@ type star struct {
 }
 
 type Visualizer struct {
-	Mode       VisMode
-	Cava       config.VisualizerConfig
-	Fullscreen bool
-	phase      float64
-	stars      []star
+	Mode          VisMode
+	Cava          config.VisualizerConfig
+	Fullscreen    bool
+	CustomPresets []config.CustomVisConfig
+	CustomIdx     int // -1 when a built-in VisMode is active
+	phase         float64
+	stars         []star
 
 	// Cached gradient styles for 60 FPS bar rendering.
 	gradKey    string
@@ -117,10 +119,46 @@ func NewVisualizer(mode VisMode) *Visualizer {
 		}
 	}
 	return &Visualizer{
-		Mode:  mode,
-		Cava:  config.DefaultVisualizer(),
-		stars: stars,
+		Mode:      mode,
+		Cava:      config.DefaultVisualizer(),
+		CustomIdx: -1,
+		stars:     stars,
 	}
+}
+
+func (v *Visualizer) ActiveCustom() *config.CustomVisConfig {
+	if v.CustomIdx >= 0 && v.CustomIdx < len(v.CustomPresets) {
+		return &v.CustomPresets[v.CustomIdx]
+	}
+	return nil
+}
+
+func (v *Visualizer) ModeLabel() string {
+	if c := v.ActiveCustom(); c != nil {
+		return c.Name
+	}
+	return v.Mode.String()
+}
+
+func (v *Visualizer) ModeSlug() string {
+	if c := v.ActiveCustom(); c != nil {
+		return "custom:" + c.Slug
+	}
+	return v.Mode.Slug()
+}
+
+func (v *Visualizer) SetModeSlug(slug string) {
+	if strings.HasPrefix(slug, "custom:") {
+		want := strings.TrimPrefix(slug, "custom:")
+		for i, c := range v.CustomPresets {
+			if c.Slug == want {
+				v.CustomIdx = i
+				return
+			}
+		}
+	}
+	v.CustomIdx = -1
+	v.Mode = ParseVisMode(slug)
 }
 
 func (v *Visualizer) SetCavaConfig(cfg config.VisualizerConfig) {
@@ -130,7 +168,18 @@ func (v *Visualizer) SetCavaConfig(cfg config.VisualizerConfig) {
 }
 
 func (v *Visualizer) NextMode() {
-	v.Mode = (v.Mode + 1) % visModeCount
+	total := int(visModeCount) + len(v.CustomPresets)
+	cur := int(v.Mode)
+	if v.CustomIdx >= 0 && v.CustomIdx < len(v.CustomPresets) {
+		cur = int(visModeCount) + v.CustomIdx
+	}
+	next := (cur + 1) % total
+	if next < int(visModeCount) {
+		v.CustomIdx = -1
+		v.Mode = VisMode(next)
+	} else {
+		v.CustomIdx = next - int(visModeCount)
+	}
 }
 
 func (v *Visualizer) Render(frame audio.Frame, width, height int, theme Theme) string {
@@ -139,6 +188,10 @@ func (v *Visualizer) Render(frame audio.Frame, width, height int, theme Theme) s
 	}
 	// Subtle drift in silence; accelerates directly with audio loudness.
 	v.phase += 0.008 + frame.RMS*0.22
+
+	if c := v.ActiveCustom(); c != nil {
+		return v.renderCustom(*c, frame, width, height, theme)
+	}
 
 	switch v.Mode {
 	case VisBebop:

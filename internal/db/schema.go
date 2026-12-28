@@ -86,4 +86,12 @@ CREATE TABLE IF NOT EXISTS playlist_items (
     position    INTEGER NOT NULL,
     PRIMARY KEY (playlist_id, media_id)
 );
+
+CREATE TABLE IF NOT EXISTS lyrics_cache (
+    media_id   TEXT PRIMARY KEY REFERENCES media_items(id) ON DELETE CASCADE,
+    source     TEXT NOT NULL DEFAULT '',
+    synced     INTEGER NOT NULL DEFAULT 0,
+    body       TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
 `

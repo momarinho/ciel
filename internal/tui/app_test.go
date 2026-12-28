@@ -211,7 +211,19 @@ func TestSearchJumpLyricsAndSSE(t *testing.T) {
 	if app.overlay != OverlayLyrics || lyrCmd == nil {
 		t.Fatalf("expected OverlayLyrics and chunk fetch cmd")
 	}
-	app.Update(lyrCmd())
+	if batch, ok := lyrCmd().(tea.BatchMsg); ok {
+		for _, sub := range batch {
+			if sub != nil {
+				if msg := sub(); msg != nil {
+					if _, isChunks := msg.(chunksLoadedMsg); isChunks {
+						app.Update(msg)
+					}
+				}
+			}
+		}
+	} else {
+		app.Update(lyrCmd())
+	}
 	if out := app.View(); !strings.Contains(out, "WAL mode lets readers run.") {
 		t.Fatalf("expected lyrics view to render chunk, got:\n%s", out)
 	}

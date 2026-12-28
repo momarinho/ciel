@@ -6,38 +6,83 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+type visPickerEntry struct {
+	name      string
+	slug      string
+	desc      string
+	isCustom  bool
+	builtIn   VisMode
+	customIdx int
+}
+
 func (a *App) openVisPicker() {
 	a.visPickerPrev = a.vis.Mode
+	a.visPickerPrevIdx = a.vis.CustomIdx
 	a.visPickerFilter = ""
 	a.visPickerTyping = false
-	a.visPickerCursor = int(a.vis.Mode)
+	if a.vis.CustomIdx >= 0 && a.vis.CustomIdx < len(a.vis.CustomPresets) {
+		a.visPickerCursor = int(visModeCount) + a.vis.CustomIdx
+	} else {
+		a.visPickerCursor = int(a.vis.Mode)
+	}
 	a.overlay = OverlayVisPicker
 }
 
-func (a *App) filteredVisModes() []VisMode {
-	all := make([]VisMode, 0, visModeCount)
+func (a *App) applyVisPickerEntry(e visPickerEntry) {
+	if e.isCustom {
+		a.vis.CustomIdx = e.customIdx
+	} else {
+		a.vis.CustomIdx = -1
+		a.vis.Mode = e.builtIn
+	}
+}
+
+func (a *App) filteredVisEntries() []visPickerEntry {
+	all := make([]visPickerEntry, 0, int(visModeCount)+len(a.vis.CustomPresets))
 	q := strings.ToLower(strings.TrimSpace(a.visPickerFilter))
 	for m := VisMode(0); m < visModeCount; m++ {
-		if q == "" || strings.Contains(strings.ToLower(m.String()+" "+m.Slug()+" "+visModeDesc(m)), q) {
-			all = append(all, m)
+		desc := visModeDesc(m)
+		if q == "" || strings.Contains(strings.ToLower(m.String()+" "+m.Slug()+" "+desc), q) {
+			all = append(all, visPickerEntry{name: m.String(), slug: m.Slug(), desc: desc, builtIn: m})
+		}
+	}
+	for i, c := range a.vis.CustomPresets {
+		desc := c.Description
+		if c.Author != "" {
+			desc = desc + " · by " + c.Author
+		}
+		if q == "" || strings.Contains(strings.ToLower(c.Name+" "+c.Slug+" "+desc+" custom studio"), q) {
+			all = append(all, visPickerEntry{name: c.Name, slug: "custom:" + c.Slug, desc: desc, isCustom: true, customIdx: i})
 		}
 	}
 	return all
 }
 
+func (a *App) filteredVisModes() []VisMode {
+	var out []VisMode
+	for _, e := range a.filteredVisEntries() {
+		if !e.isCustom {
+			out = append(out, e.builtIn)
+		}
+	}
+	return out
+}
+
 func (a *App) handleVisPickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	list := a.filteredVisModes()
+	list := a.filteredVisEntries()
 	switch msg.String() {
 	case "esc":
 		a.vis.Mode = a.visPickerPrev
+		a.vis.CustomIdx = a.visPickerPrevIdx
 		a.overlay = OverlayNone
 		return a, nil
 	case "enter":
 		if len(list) > 0 && a.visPickerCursor < len(list) {
-			a.vis.Mode = list[a.visPickerCursor]
-			a.cfg.Visualizer.Mode = a.vis.Mode.Slug()
+			e := list[a.visPickerCursor]
+			a.applyVisPickerEntry(e)
+			a.cfg.Visualizer.Mode = e.slug
 			a.persistPlayerState()
-			a.statusNotice = "visualizer: " + a.vis.Mode.String()
+			a.statusNotice = "visualizer: " + e.name
 		}
 		a.overlay = OverlayNone
 		return a, nil
@@ -49,7 +94,7 @@ func (a *App) handleVisPickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if a.visPickerCursor > 0 {
 				a.visPickerCursor--
 				if len(list) > 0 {
-					a.vis.Mode = list[a.visPickerCursor]
+					a.applyVisPickerEntry(list[a.visPickerCursor])
 				}
 			}
 			return a, nil
@@ -59,7 +104,7 @@ func (a *App) handleVisPickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if a.visPickerCursor < len(list)-1 {
 				a.visPickerCursor++
 				if len(list) > 0 {
-					a.vis.Mode = list[a.visPickerCursor]
+					a.applyVisPickerEntry(list[a.visPickerCursor])
 				}
 			}
 			return a, nil
@@ -69,8 +114,8 @@ func (a *App) handleVisPickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			r := []rune(a.visPickerFilter)
 			a.visPickerFilter = string(r[:len(r)-1])
 			a.visPickerCursor = 0
-			if nl := a.filteredVisModes(); len(nl) > 0 {
-				a.vis.Mode = nl[0]
+			if nl := a.filteredVisEntries(); len(nl) > 0 {
+				a.applyVisPickerEntry(nl[0])
 			}
 		}
 		return a, nil
@@ -79,8 +124,8 @@ func (a *App) handleVisPickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if a.visPickerTyping && len(msg.Runes) > 0 {
 		a.visPickerFilter += string(msg.Runes)
 		a.visPickerCursor = 0
-		if nl := a.filteredVisModes(); len(nl) > 0 {
-			a.vis.Mode = nl[0]
+		if nl := a.filteredVisEntries(); len(nl) > 0 {
+			a.applyVisPickerEntry(nl[0])
 		}
 	}
 	return a, nil

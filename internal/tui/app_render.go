@@ -56,11 +56,11 @@ func (a *App) View() string {
 	case OverlaySearch:
 		body = a.searchModal.View(innerW, bodyH, a.modalPalette())
 	case OverlayLyrics:
-		posSec := 0
+		posSec := 0.0
 		if a.opts.Player != nil {
-			posSec = int(a.opts.Player.Status().PositionSec)
+			posSec = a.opts.Player.Status().PositionSec
 		}
-		body = a.lyricsModal.View(innerW, bodyH, posSec, a.modalPalette())
+		body = a.lyricsModal.ViewPrecise(innerW, bodyH, posSec, a.modalPalette())
 	case OverlayCopilot:
 		body = a.copilotModal.View(innerW, bodyH, a.modalPalette())
 	case OverlayTelemetry:
@@ -134,7 +134,7 @@ func (a *App) renderFullscreenHUD(w int) string {
 		}
 		right = muted.Render(strings.Join(rightParts, " · ") + " ")
 	} else {
-		right = muted.Render(fmt.Sprintf("%s · %s ", a.vis.Mode, volStr))
+		right = muted.Render(fmt.Sprintf("%s · %s ", a.vis.ModeLabel(), volStr))
 	}
 
 	avail := max(10, w-lipgloss.Width(right)-8)
@@ -158,7 +158,14 @@ func (a *App) renderFullscreenHUD(w int) string {
 		if a.playingItem.Artist != "" {
 			label = a.playingItem.Artist + " — " + a.playingItem.Title
 		}
-		left = " " + stateGlyph + favBadge + fg.Render(truncate(label, avail))
+		if lyric := a.activeLyricText(st.PositionSec); lyric != "" && avail > 32 {
+			maxTitle := max(14, avail/2-2)
+			maxLyric := max(14, avail-maxTitle-5)
+			left = " " + stateGlyph + favBadge + fg.Render(truncate(label, maxTitle)) +
+				muted.Render(" · ") + accent.Render("♪ "+truncate(lyric, maxLyric))
+		} else {
+			left = " " + stateGlyph + favBadge + fg.Render(truncate(label, avail))
+		}
 	default:
 		left = " " + muted.Render("♪ No track loaded")
 	}
@@ -180,7 +187,7 @@ func (a *App) renderHeader(w int) string {
 	if a.layout == LayoutCockpit {
 		modeTag = "cockpit"
 	}
-	rightTop := muted.Render(fmt.Sprintf("[%s] · %s · %s", a.vis.Mode, modeTag, a.theme.Name))
+	rightTop := muted.Render(fmt.Sprintf("[%s] · %s · %s", a.vis.ModeLabel(), modeTag, a.theme.Name))
 	line1 := joinLR(accent.Render("C I E L"), rightTop, w)
 
 	var trackText string
@@ -485,7 +492,7 @@ func (a *App) renderFooter(w int) string {
 	case OverlaySearch:
 		hints = joinH(h("Enter", "search/play"), h("Tab", "filter"), h("↑↓", "select"), h("Esc", "close"))
 	case OverlayLyrics:
-		hints = joinH(h("↑↓", "scroll"), h("f", "follow"), h("l/Esc", "close"))
+		hints = joinH(h("↑↓", "scroll"), h("Enter", "seek"), h("r", "refresh"), h("Tab", "RAG"), h("f", "follow"), h("l/Esc", "close"))
 	case OverlayCopilot:
 		hints = joinH(h("Enter", "ask/jump"), h("↑↓", "cite"), h("Esc", "close"))
 	case OverlayTelemetry:
