@@ -73,6 +73,30 @@ func main() {
 		return
 	}
 
+	// Fast-path interactive setup wizard: `ciel setup`
+	if len(os.Args) >= 2 && os.Args[1] == "setup" {
+		cfgPath, err := config.ConfigPath()
+		if err != nil {
+			log.Fatalf("resolve config path: %v", err)
+		}
+		cfg, err := config.Load(cfgPath)
+		if err != nil {
+			log.Fatalf("load config: %v", err)
+		}
+		themesDir, _ := config.ThemesDir()
+		setupModel := tui.NewSetupModel(cfgPath, cfg, themesDir)
+		p := tea.NewProgram(setupModel, tea.WithAltScreen())
+		finalModel, err := p.Run()
+		if err != nil {
+			log.Fatalf("ciel setup error: %v", err)
+		}
+		if sm, ok := finalModel.(*tui.SetupModel); !ok || !sm.LaunchPlayer {
+			return
+		}
+		// Strip "setup" so flag.Parse() works seamlessly when launching straight into the player.
+		os.Args = append([]string{os.Args[0]}, os.Args[2:]...)
+	}
+
 	monitorFlag := flag.Bool("monitor", false, "start in system audio monitor mode (cava-style)")
 	fullscreenFlag := flag.Bool("fullscreen", false, "start in fullscreen visualizer mode")
 	visFlag := flag.String("vis", "", "visualizer mode (arc-en-ciel, bebop, cava, hyperspace, drivers-high, scope, rooftop)")
