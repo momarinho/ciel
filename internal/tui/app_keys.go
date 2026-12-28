@@ -570,6 +570,18 @@ func (a *App) handleAddURLKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if a.overlay == OverlayEQ && !a.fullscreen {
+		w := max(48, a.width)
+		h := max(16, a.height)
+		innerW := w - 4
+		innerH := h - 1
+		visH := a.visualizerHeight(innerH)
+		bodyH := max(4, innerH-3-visH-1-1)
+		if a.eqModal.HandleMouse(msg, 2, 5+visH, innerW, bodyH) == modals.EQActionChanged {
+			a.applyEQState()
+		}
+		return a, nil
+	}
 	if a.fullscreen || a.overlay != OverlayNone {
 		return a, nil
 	}

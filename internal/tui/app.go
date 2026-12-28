@@ -265,6 +265,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.confirmQuit && !a.confirmQuitUntil.IsZero() && time.Now().After(a.confirmQuitUntil) {
 			a.confirmQuit = false
 		}
+		a.eqModal.ExpirePresetMenu(time.Now())
 		return a, a.tickCmd()
 
 	case libraryLoadedMsg:
