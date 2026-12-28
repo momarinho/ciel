@@ -38,7 +38,13 @@ func (a *App) View() string {
 	footer := a.renderFooter(innerW)
 
 	visH := a.visualizerHeight(innerH)
-	visBlock := a.vis.Render(a.frame, innerW, visH, a.theme)
+	var visBlock string
+	if a.overlay == OverlayVisStudio {
+		a.vis.phase += 0.008 + a.frame.RMS*0.22
+		visBlock = a.vis.renderCustom(a.studioCfg, a.frame, innerW, visH, a.theme)
+	} else {
+		visBlock = a.vis.Render(a.frame, innerW, visH, a.theme)
+	}
 
 	// Remaining height: header(3) + visH + seekBar(1) + footer(1).
 	bodyH := max(4, innerH-3-visH-1-1)
@@ -51,6 +57,8 @@ func (a *App) View() string {
 		body = a.renderVisConfig(innerW, bodyH)
 	case OverlayVisPicker:
 		body = a.renderVisPicker(innerW, bodyH)
+	case OverlayVisStudio:
+		body = a.renderVisStudio(innerW, bodyH)
 	case OverlayAddURL:
 		body = a.renderAddURL(innerW, bodyH)
 	case OverlaySearch:
@@ -486,7 +494,9 @@ func (a *App) renderFooter(w int) string {
 	case OverlayVisConfig:
 		hints = joinH(h("↑↓", "field"), h("←→", "adjust"), h("Enter", "save"), h("Esc", "revert"))
 	case OverlayVisPicker:
-		hints = joinH(h("↑↓", "preview"), h("/", "filter"), h("Enter", "save"), h("Esc", "cancel"))
+		hints = joinH(h("↑↓", "preview"), h("n", "new studio"), h("e", "edit"), h("/", "filter"), h("Enter", "save"), h("Esc", "cancel"))
+	case OverlayVisStudio:
+		hints = joinH(h("↑↓", "field"), h("←→", "adjust"), h("Enter", "edit"), h("r", "random"), h("s", "save"), h("Esc", "revert"))
 	case OverlayAddURL:
 		hints = joinH(h("Enter", "import"), h("Esc", "cancel"))
 	case OverlaySearch:

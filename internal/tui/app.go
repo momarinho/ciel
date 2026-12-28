@@ -85,6 +85,14 @@ type App struct {
 	customVisCount   int
 	customVisModTime time.Time
 
+	// Embedded Visualizer Studio state ('W')
+	studioCfg           config.CustomVisConfig
+	studioCursor        int
+	studioEditing       bool
+	studioInput         string
+	studioPrevMode      VisMode
+	studioPrevCustomIdx int
+
 	// Frame counter for smooth title marquee
 	tickCount int
 

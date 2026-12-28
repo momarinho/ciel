@@ -34,4 +34,24 @@ func TestVisualizerStudioExampleAndLoad(t *testing.T) {
 	if presets[0].Style != "bars" || presets[0].BarWidth != 2 {
 		t.Fatalf("expected normalized defaults for minimal.toml, got %+v", presets[0])
 	}
+
+	// Test SaveCustomVisualizer with ASCII style and slug sanitization.
+	savedPath, err := SaveCustomVisualizer(dir, CustomVisConfig{
+		Name:   "ASCII Pulse!",
+		Author: "tester",
+		Style:  "ascii",
+		Glyphs: " .:+*#",
+		Colors: []string{"#00ff41", "#b7ffc8"},
+		Mirror: true,
+	})
+	if err != nil {
+		t.Fatalf("SaveCustomVisualizer: %v", err)
+	}
+	if filepath.Base(savedPath) != "ascii-pulse.toml" {
+		t.Fatalf("expected sanitized filename ascii-pulse.toml, got %s", savedPath)
+	}
+	presets, err = LoadCustomVisualizers(dir)
+	if err != nil || len(presets) != 3 {
+		t.Fatalf("expected 3 presets after save, got %d err=%v", len(presets), err)
+	}
 }

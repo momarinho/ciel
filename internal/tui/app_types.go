@@ -64,6 +64,7 @@ const (
 	OverlayTelemetry
 	OverlayVisConfig
 	OverlayVisPicker
+	OverlayVisStudio
 	OverlayRadio
 	OverlayHelp
 	OverlayEQ

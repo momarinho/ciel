@@ -89,6 +89,17 @@ func (a *App) handleVisPickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		a.visPickerTyping = true
 		return a, nil
+	case "n":
+		if !a.visPickerTyping {
+			a.openVisStudio(nil)
+			return a, nil
+		}
+	case "e":
+		if !a.visPickerTyping && len(list) > 0 && a.visPickerCursor < len(list) && list[a.visPickerCursor].isCustom {
+			cp := a.vis.CustomPresets[list[a.visPickerCursor].customIdx]
+			a.openVisStudio(&cp)
+			return a, nil
+		}
 	case "up", "k":
 		if !a.visPickerTyping || msg.String() == "up" {
 			if a.visPickerCursor > 0 {

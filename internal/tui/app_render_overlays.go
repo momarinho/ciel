@@ -143,7 +143,7 @@ func (a *App) helpLines() []string {
 		row("Esc", "Clear filter, close modal, or return to library"),
 		"",
 		accent.Render("Visualizers, Layouts & Themes"),
-		row("w", "Live-preview visualizer picker (+ [studio] *.toml, / filter, Enter save)"),
+		row("w / W", "Live-preview visualizer picker (+ [studio] *.toml) · W opens Studio"),
 		row("v", "Cycle to next visualizer"),
 		row("c", "Customize active visualizer settings live (←→ adjust, Enter save)"),
 		row("V", "Toggle fullscreen visualizer (press i to show/hide bottom HUD)"),

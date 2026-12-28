@@ -44,7 +44,7 @@ func (c *CustomVisConfig) Normalize(filename string) {
 		c.Slug = strings.ToLower(strings.TrimSpace(c.Slug))
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Style)) {
-	case "bars", "mirror", "wave", "dots", "blocks", "braille":
+	case "bars", "mirror", "wave", "dots", "blocks", "braille", "ascii":
 		c.Style = strings.ToLower(strings.TrimSpace(c.Style))
 	default:
 		c.Style = "bars"
@@ -154,7 +154,7 @@ slug = "synth-mirror"
 author = "ciel"
 description = "Mirrored neon spectrum with peak caps"
 
-# style: bars | mirror | wave | dots | blocks | braille
+# style: bars | mirror | wave | dots | blocks | braille | ascii
 style = "mirror"
 bar_width = 2
 gap = 1
@@ -162,11 +162,56 @@ peak_cap = true
 beat_boost = 0.8
 speed = 1.0
 
-# Optional custom glyph ramp (low -> high) for bars/mirror/blocks:
+# Optional custom glyph ramp (low -> high) for bars/mirror/blocks/ascii:
 # glyphs = " ▁▂▃▄▅▆▇█"
 
 # Optional hex color gradient (low -> peak). Omit to follow active theme.
 colors = ["#05d9e8", "#7aa2f7", "#ff7edb", "#ff2a6d"]
 `
 	return os.WriteFile(target, []byte(sample), 0o644)
+}
+
+var slugSanitizeReplacer = strings.NewReplacer(
+	" ", "-", "_", "-", "/", "-", "\\", "-", ":", "-", ".", "-",
+)
+
+// SanitizeVisSlug converts a preset name into a safe lowercase filename slug.
+func SanitizeVisSlug(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = slugSanitizeReplacer.Replace(s)
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "custom-vis"
+	}
+	return out
+}
+
+// SaveCustomVisualizer writes a preset TOML file into dir and returns its path.
+func SaveCustomVisualizer(dir string, cv CustomVisConfig) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(cv.Slug) == "" {
+		cv.Slug = SanitizeVisSlug(cv.Name)
+	} else {
+		cv.Slug = SanitizeVisSlug(cv.Slug)
+	}
+	cv.Normalize(cv.Slug + ".toml")
+	target := filepath.Join(dir, cv.Slug+".toml")
+
+	var buf strings.Builder
+	if err := toml.NewEncoder(&buf).Encode(cv); err != nil {
+		return "", err
+	}
+	header := "# Created with Ciel Visualizer Studio (press W to edit)\n"
+	if err := os.WriteFile(target, []byte(header+buf.String()), 0o644); err != nil {
+		return "", err
+	}
+	return target, nil
 }

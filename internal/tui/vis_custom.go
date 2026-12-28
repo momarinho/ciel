@@ -99,9 +99,56 @@ func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h
 		return v.renderCustomWave(cv, f, w, h, t)
 	case "dots":
 		return v.renderCustomDots(cv, f, w, h, t)
+	case "ascii":
+		return v.renderCustomASCII(cv, f, w, h, t)
 	default:
 		return v.renderCustomBars(cv, f, w, h, t)
 	}
+}
+
+func (v *Visualizer) renderCustomASCII(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
+	ramp := []rune(" .:-=+*#%@")
+	if custom := []rune(cv.Glyphs); len(custom) >= 2 {
+		ramp = custom
+	}
+	styles := customGradientStyles(h, cv.Colors, t)
+	boost := 1.0 + f.Bass*cv.BeatBoost*0.45
+	mid := float64(h) / 2.0
+
+	lines := make([]string, h)
+	for row := 0; row < h; row++ {
+		var b strings.Builder
+		effRow := row
+		if cv.Invert {
+			effRow = h - 1 - row
+		}
+		for x := 0; x < w; x++ {
+			level := 0.0
+			if len(f.Bars) > 0 {
+				idx := (x * len(f.Bars)) / max(1, w)
+				level = clampUnit(f.Bars[min(idx, len(f.Bars)-1)] * boost)
+			}
+			// Add gentle wave interference for lively ASCII density field.
+			waveOffset := math.Sin(float64(x)*0.18+v.phase*cv.Speed*1.6) * 0.14 * (0.35 + f.RMS)
+			var density float64
+			if cv.Mirror {
+				dist := math.Abs(float64(effRow)+0.5-mid) / max(0.5, mid)
+				density = clampUnit((level+waveOffset)*1.15 - dist*0.95)
+			} else {
+				rowRatio := float64(h-1-effRow) / float64(max(1, h-1))
+				density = clampUnit((level+waveOffset)*1.2 - rowRatio*0.9)
+			}
+			gIdx := clampInt(int(density*float64(len(ramp)-1)+0.5), 0, len(ramp)-1)
+			if gIdx == 0 {
+				b.WriteByte(' ')
+				continue
+			}
+			cIdx := clampInt(int(density*float64(h-1)+0.5), 0, h-1)
+			b.WriteString(styles[cIdx].Render(string(ramp[gIdx])))
+		}
+		lines[row] = b.String()
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {

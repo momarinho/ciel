@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 )
@@ -45,5 +46,40 @@ func TestCustomVisualizerRenderAndCycling(t *testing.T) {
 	v.NextMode()
 	if v.CustomIdx != -1 || v.Mode != VisArcEnCiel {
 		t.Fatalf("expected wrap to VisArcEnCiel, got customIdx=%d mode=%v", v.CustomIdx, v.Mode)
+	}
+}
+
+func TestVisStudioOpenRandomizeSaveAndRenderASCII(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	app := NewApp(Options{Config: config.Default(), Player: newMockPlayer()})
+	app.width = 100
+	app.height = 30
+	app.frame = audio.Frame{Bars: []float64{0.3, 0.8, 0.5, 0.9}, Bass: 0.7, RMS: 0.5}
+
+	// Press 'W' to open the embedded Visualizer Studio.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'W'}})
+	if app.overlay != OverlayVisStudio {
+		t.Fatalf("expected OverlayVisStudio on 'W', got %v", app.overlay)
+	}
+	view := app.View()
+	if !strings.Contains(view, "Visualizer Studio") || !strings.Contains(view, "Palette") {
+		t.Fatalf("expected Studio view to render header & Palette panel, got:\n%s", view)
+	}
+
+	// Randomize ('r') and save ('s').
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	app.studioCfg.Name = "Studio ASCII"
+	app.studioCfg.Style = "ascii"
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	if app.overlay != OverlayNone {
+		t.Fatalf("expected Studio to close after save")
+	}
+	if app.vis.ModeSlug() != "custom:studio-ascii" {
+		t.Fatalf("expected saved studio preset active, got %q", app.vis.ModeSlug())
+	}
+	out := app.vis.Render(app.frame, 48, 8, Themes[2])
+	if strings.TrimSpace(out) == "" {
+		t.Fatalf("expected non-empty ASCII render from saved studio preset")
 	}
 }

@@ -36,6 +36,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a.handleVisConfigKey(msg)
 	case OverlayVisPicker:
 		return a.handleVisPickerKey(msg)
+	case OverlayVisStudio:
+		return a.handleVisStudioKey(msg)
 	case OverlayAddURL:
 		return a.handleAddURLKey(msg)
 	case OverlaySearch:
@@ -320,6 +322,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.vis.NextMode()
 	case "w":
 		a.openVisPicker()
+	case "W":
+		a.openVisStudio(nil)
 	case "V":
 		a.fullscreen = true
 	case "c":
