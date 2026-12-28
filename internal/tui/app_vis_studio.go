@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os/exec"
 	"path/filepath"
@@ -9,8 +10,39 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 )
+
+// studioDemoFrame synthesizes a smooth musical FFT/waveform preview signal
+// so users can design visualizers in Studio even when playback is stopped.
+func studioDemoFrame(phase float64, w int) audio.Frame {
+	n := max(32, w/2)
+	bars := make([]float64, n)
+	peaks := make([]float64, n)
+	wave := make([]float64, max(64, w))
+	beat := 0.5 + 0.5*math.Sin(phase*5.2)
+	beat = beat * beat
+	for i := 0; i < n; i++ {
+		u := float64(i) / float64(max(1, n-1))
+		bassTilt := 1.0 - u*0.45
+		env := 0.35 + 0.45*(0.5+0.5*math.Sin(u*11.0-phase*4.0)) + 0.28*beat*(1.0-u*0.7)
+		val := clampUnit(env * bassTilt)
+		bars[i] = val
+		peaks[i] = clampUnit(val + 0.08)
+	}
+	for i := range wave {
+		u := float64(i) / float64(max(1, len(wave)-1))
+		wave[i] = clampFloat(math.Sin(u*18.0-phase*6.0)*(0.45+0.35*beat)+math.Sin(u*43.0+phase*3.0)*0.18, -1, 1)
+	}
+	return audio.Frame{
+		Bars:  bars,
+		Peaks: peaks,
+		Wave:  wave,
+		Bass:  clampUnit(0.35 + beat*0.55),
+		RMS:   clampUnit(0.32 + beat*0.32),
+	}
+}
 
 type studioGlyphPreset struct {
 	label  string
@@ -520,7 +552,11 @@ func (a *App) renderVisStudio(w, h int) string {
 		a.studioCursor = max(0, len(fields)-1)
 	}
 	right := fmt.Sprintf("%d/%d", max(1, a.studioCursor+1), len(fields))
-	header := sectionHeader("Visualizer Studio · "+a.studioCfg.Name, right, w, accent, muted, line)
+	title := "Visualizer Studio · " + a.studioCfg.Name
+	if a.frame.RMS < 0.015 && a.frame.Bass < 0.015 {
+		title += " · demo preview"
+	}
+	header := sectionHeader(title, right, w, accent, muted, line)
 	if a.studioEditing && a.studioCursor == -1 {
 		return header + "\n" + accent.Render("Import Share Code (cielvis1:...): ") + fg.Render(truncate(a.studioInput, max(8, w-38))+"█")
 	}
