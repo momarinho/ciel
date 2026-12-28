@@ -11,10 +11,6 @@ import (
 )
 
 func (a *App) visualizerHeight(innerH int) int {
-	if a.vis.Mode == VisRooftop && innerH >= 18 {
-		want := max(9, min(36, (innerH*45)/100))
-		return min(want, max(5, innerH-11))
-	}
 	return max(6, min(11, (innerH*36)/100))
 }
 
