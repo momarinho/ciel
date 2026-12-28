@@ -21,8 +21,16 @@ var EQPresets = []EQPreset{
 	{Name: "lofi-warm", Bands: [EQBandCount]float64{2, 3, 2, 1, 0, -1, -2, -3, -4, -4}},
 	{Name: "bass-boost", Bands: [EQBandCount]float64{6, 5, 4, 2, 0, 0, 0, 0, 0, 0}},
 	{Name: "vocal", Bands: [EQBandCount]float64{-2, -2, -1, 1, 3, 4, 3, 1, 0, -1}},
+	{Name: "podcast", Bands: [EQBandCount]float64{-3, -3, -2, 1, 4, 5, 4, 2, 0, -2}},
 	{Name: "rock", Bands: [EQBandCount]float64{4, 3, 1, -1, -2, -1, 1, 3, 4, 4}},
+	{Name: "power-metal", Bands: [EQBandCount]float64{4, 3, 2, -1, -2, 1, 3, 4, 4, 3}},
+	{Name: "metal", Bands: [EQBandCount]float64{5, 4, 2, -2, -3, -1, 2, 4, 4, 3}},
 	{Name: "electronic", Bands: [EQBandCount]float64{5, 4, 2, 0, -1, 1, 2, 3, 4, 4}},
+	{Name: "hip-hop", Bands: [EQBandCount]float64{6, 5, 3, 1, -1, -1, 1, 1, 2, 3}},
+	{Name: "jazz", Bands: [EQBandCount]float64{3, 2, 1, 2, -1, -1, 0, 1, 2, 3}},
+	{Name: "classical", Bands: [EQBandCount]float64{3, 2, 1, 0, 0, 0, -1, 1, 2, 3}},
+	{Name: "acoustic", Bands: [EQBandCount]float64{3, 2, 1, 1, 2, 2, 3, 3, 2, 1}},
+	{Name: "v-shape", Bands: [EQBandCount]float64{5, 4, 2, -1, -3, -3, -1, 2, 4, 5}},
 	{Name: "late-night", Bands: [EQBandCount]float64{1, 2, 1, 0, -1, -1, -2, -3, -3, -4}},
 }
 
