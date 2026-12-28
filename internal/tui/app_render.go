@@ -23,6 +23,7 @@ func (a *App) View() string {
 	h := max(16, a.height)
 
 	// Fullscreen visualizer mode with optional minimalist bottom HUD line.
+	a.vis.Fullscreen = a.fullscreen
 	if a.fullscreen {
 		if a.confirmQuit && h > 2 {
 			return a.vis.Render(a.frame, w, h-1, a.theme) + "\n" + a.renderQuitPrompt(w)

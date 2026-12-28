@@ -136,9 +136,48 @@ func applyRooftopSmoke(u, v, lum, phase, beat float64, cfg config.RooftopConfig)
 	return lum
 }
 
+// rooftopViewport computes the draw rect for the GTO rooftop scene.
+// In fullscreen it fits the entire scene cleanly; outside fullscreen it zooms
+// into the focal area (Onizuka + cigarette smoke + AC unit) to fill more width.
+func rooftopViewport(canvasW, canvasH, imgW, imgH int, fullscreen bool) (drawW, drawH, originX, originY float64) {
+	srcAspect := float64(imgW) / float64(imgH)
+	cw, ch := float64(canvasW), float64(canvasH)
+
+	if fullscreen {
+		drawH = ch
+		drawW = drawH * srcAspect
+		if drawW > cw {
+			drawW = cw
+			drawH = drawW / srcAspect
+		}
+		return drawW, drawH, (cw - drawW) * 0.5, (ch - drawH) * 0.5
+	}
+
+	// Non-fullscreen focal zoom centered on Onizuka, smoke & AC unit.
+	const (
+		focusU  = 0.68
+		focusV  = 0.56
+		maxZoom = 2.35
+	)
+	fitH := ch
+	drawW = cw
+	if maxW := fitH * srcAspect * maxZoom; drawW > maxW {
+		drawW = maxW
+	}
+	drawH = drawW / srcAspect
+	if drawH < ch {
+		drawH = ch
+		drawW = drawH * srcAspect
+	}
+
+	originX = clampFloat(cw*0.5-focusU*drawW, cw-drawW, 0)
+	originY = clampFloat(ch*0.5-focusV*drawH, ch-drawH, 0)
+	return drawW, drawH, originX, originY
+}
+
 // renderRooftopKittyImage renders the local anime frame at native 1:1 resolution
 // for Kitty Graphics with subtle audio-reactive cloud sway and cigarette smoke.
-func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64) *image.NRGBA {
+func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64, fullscreen bool) *image.NRGBA {
 	imgW := clampInt(w*10, 640, 1120)
 	imgH := clampInt(imgW*2*h/max(1, w), 140, 720)
 	out := image.NewNRGBA(image.Rect(0, 0, imgW, imgH))
@@ -156,19 +195,7 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 	if iw <= 0 || ih <= 0 {
 		return out
 	}
-	srcAspect := float64(iw) / float64(ih)
-	canvasAspect := float64(imgW) / float64(imgH)
-	compactT := clampUnit((canvasAspect - 2.1) / 1.3)
-
-	zoom := 1.0 + compactT*0.08
-	drawH := float64(imgH) * zoom
-	drawW := drawH * srcAspect
-	if compactT < 0.01 && drawW > float64(imgW) {
-		drawW = float64(imgW)
-		drawH = drawW / srcAspect
-	}
-	originX := (float64(imgW) - drawW) * 0.5
-	originY := (float64(imgH)-drawH)*0.5*(1.0-compactT) + (-drawH*0.04)*compactT
+	drawW, drawH, originX, originY := rooftopViewport(imgW, imgH, iw, ih, fullscreen)
 
 	srcPix := src.Pix
 	srcStride := src.Stride
@@ -217,25 +244,14 @@ func renderRooftopKittyImage(src *image.NRGBA, w, h int, pal rooftopPalette, cfg
 	return out
 }
 
-func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64) {
+func renderRooftopFromImage(cv *pixelCanvas, src *image.NRGBA, pal rooftopPalette, cfg config.RooftopConfig, phase, beat float64, fullscreen bool) {
 	b := src.Bounds()
 	iw, ih := b.Dx(), b.Dy()
 	if iw <= 0 || ih <= 0 {
 		return
 	}
 
-	srcAspect := float64(iw) / float64(ih)
-
-	worldW := float64(cv.w)
-	worldH := float64(cv.h)
-	drawH := worldH
-	drawW := drawH * srcAspect
-	if drawW > worldW {
-		drawW = worldW
-		drawH = drawW / srcAspect
-	}
-	originX := (worldW - drawW) * 0.5
-	originY := (worldH - drawH) * 0.5
+	drawW, drawH, originX, originY := rooftopViewport(cv.w, cv.h, iw, ih, fullscreen)
 
 	pix := src.Pix
 	stride := src.Stride
@@ -317,13 +333,13 @@ func (v *Visualizer) renderRooftop(f audio.Frame, w, h int, t Theme) string {
 
 	if artImg := loadCachedArtImage(cfg.ImagePath); artImg != nil {
 		if effCharset == "kitty" {
-			img := renderRooftopKittyImage(artImg, w, h, pal, cfg, v.phase, beat)
-			key := fmt.Sprintf("rooftop-native|%dx%d|%s|%s", w, h, cfg.Palette, cfg.ImagePath)
+			img := renderRooftopKittyImage(artImg, w, h, pal, cfg, v.phase, beat, v.Fullscreen)
+			key := fmt.Sprintf("rooftop-native|%dx%d|%t|%s|%s", w, h, v.Fullscreen, cfg.Palette, cfg.ImagePath)
 			return renderKittyCached(v, img, w, h, key)
 		}
 		cv := newPixelCanvas(w*2, h*4)
 		cv.fill(pal.ink, 0.0, false)
-		renderRooftopFromImage(cv, artImg, pal, cfg, v.phase, beat)
+		renderRooftopFromImage(cv, artImg, pal, cfg, v.phase, beat, v.Fullscreen)
 		return cv.renderBraille(0.14)
 	}
 

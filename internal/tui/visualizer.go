@@ -88,10 +88,11 @@ type star struct {
 }
 
 type Visualizer struct {
-	Mode  VisMode
-	Cava  config.VisualizerConfig
-	phase float64
-	stars []star
+	Mode       VisMode
+	Cava       config.VisualizerConfig
+	Fullscreen bool
+	phase      float64
+	stars      []star
 
 	// Cached gradient styles for 60 FPS bar rendering.
 	gradKey    string
