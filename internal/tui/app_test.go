@@ -1780,3 +1780,23 @@ func TestMarqueeScrollsLongTitle(t *testing.T) {
 		t.Fatalf("expected marquee to advance over ticks, both were %q", m0)
 	}
 }
+
+func TestHelpOverlayDocumentsNewViewsAndLegend(t *testing.T) {
+	app := NewApp(Options{Config: config.Default(), Player: newMockPlayer()})
+	all := strings.Join(app.helpLines(), "\n")
+	for _, want := range []string{
+		"Live-preview visualizer picker",
+		"Settings & Up Next",
+		"RAG & Telemetry (Cockpit)",
+		"Hybrid RAG search",
+		"Track & Queue Icons Legend",
+		"[RAG]",
+		"◑",
+		"✓",
+		"♥",
+	} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("expected help overlay to contain %q", want)
+		}
+	}
+}

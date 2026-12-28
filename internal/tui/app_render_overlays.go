@@ -105,28 +105,66 @@ func (a *App) renderAddURL(w, h int) string {
 
 func (a *App) helpLines() []string {
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
-	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	keyStyle := lipgloss.NewStyle().Foreground(a.theme.Fg).Bold(true)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+
+	row := func(key, desc string) string {
+		return "  " + keyStyle.Render(padRight(key, 13)) + " " + muted.Render(desc)
+	}
 
 	return []string{
-		accent.Render("Playback"),
-		fg.Render("  Enter play   Space pause/resume   n/> next   N/< prev"),
-		fg.Render("  ←/→ seek     [/] speed   -/+ vol   m mute   e EQ"),
-		fg.Render("  s/z shuffle  r repeat   S sleep   q quit"),
+		accent.Render("Playback & Audio"),
+		row("Enter", "Play selected track (or open selected YouTube playlist)"),
+		row("Space", "Pause / resume playback"),
+		row("n / >  N / <", "Next / previous track"),
+		row("← / →", "Seek -10s / +10s (or click the ━●─ seek bar)"),
+		row("[ / ]", "Playback speed -0.25x / +0.25x (0.5x–2.0x)"),
+		row("- / +  m", "Volume -5% / +5% · toggle mute"),
+		row("e", "10-band equalizer (presets, ±1 dB per band)"),
+		row("s / z  r  S", "Shuffle queue · cycle repeat (off/all/one) · sleep timer"),
+		row("q / Ctrl+C", "Quit Ciel"),
 		"",
-		accent.Render("Playlists & Queue"),
-		fg.Render("  Tab/S-Tab tabs   p playlists   f favorite   / filter"),
-		fg.Render("  A play next   x remove   Esc clear filter / back to lib"),
-		fg.Render("  K/J move up/down   H move to #1 (top)   G move to end"),
+		accent.Render("Library, Playlists & YouTube Tab"),
+		row("Tab / S-Tab", "Switch source tabs (All · Local · YouTube · Podcasts · Radio · Fav · Recent)"),
+		row("[YouTube]", "Lists imported playlists separately (Enter open, Esc back to list)"),
+		row("p", "Saved playlists (create, rename, save queue, import/export, delete)"),
+		row("/", "Live filter current queue or YouTube playlist list"),
+		row("f", "Toggle favorite (♥)"),
+		row("A", "Add selected track to Play Next"),
+		row("x / Del", "Remove selected track from active list"),
+		row("K / J  H / G", "Reorder inside saved playlist: up/down · top (#1) / end"),
+		row("Esc", "Clear filter, close modal, or return to library"),
+		"",
+		accent.Render("Visualizers, Layouts & Themes"),
+		row("w", "Live-preview visualizer picker (↑↓ preview, / filter, Enter save)"),
+		row("v", "Cycle to next visualizer"),
+		row("c", "Customize active visualizer settings live (←→ adjust, Enter save)"),
+		row("V", "Toggle fullscreen visualizer (press i to show/hide bottom HUD)"),
+		row("o", "Toggle right panel: Settings & Up Next ↔ RAG & Telemetry (Cockpit)"),
+		row("t / T", "Live theme picker (/ filter, Enter save) · cycle next theme"),
+		row("M", "Toggle PipeWire/PulseAudio system audio monitor (● PC AUDIO)"),
+		"",
+		accent.Render("Applied AI (Python Sidecar)"),
+		row("Ctrl+F", "Hybrid RAG search (BM25 + vector RRF, Enter jumps to timestamp)"),
+		row("l", "Synced lyrics / transcript (↑↓ scroll, f auto-follow)"),
+		row("a", "AI Copilot (ask, summarize, or jump to [MM:SS] citation)"),
+		row("i", "Enqueue selected track for RAG ingestion (live SSE progress)"),
+		row("d", "AI telemetry, latency sparkline & guardrail pass rate"),
 		"",
 		accent.Render("Radio, Import & Sync"),
-		fg.Render("  g radio browser (/ filter, Enter load/play, o peek, s save)"),
-		fg.Render("  u import URL (YouTube/RSS/.m3u/.pls/stream)"),
-		fg.Render("  R scan local dirs   y sync servers   , settings"),
+		row("g", "Radio Browser (/ search/filter, Enter play/load, o peek, s save)"),
+		row("u", "Import URL (YouTube playlist/video, RSS podcast, .m3u/.pls, stream)"),
+		row("R", "Scan local music_dirs from config.toml"),
+		row("y", "Sync Navidrome / Subsonic servers"),
+		row(",", "Open settings overlay"),
 		"",
-		accent.Render("Visuals, Themes & AI"),
-		fg.Render("  v cycle vis   w vis picker   V fullscreen (i HUD)   c cfg   M mon"),
-		fg.Render("  t theme picker   T cycle theme   o compact/cockpit"),
-		fg.Render("  Ctrl+F RAG   l lyrics   a AI copilot   i ingest   d stats"),
+		accent.Render("Track & Queue Icons Legend"),
+		row("▶", "Currently playing track"),
+		row("◑", "Partially played (resume position saved)"),
+		row("✓", "Played"),
+		row("♥\uFE0E", "Favorite track"),
+		row("[RAG]", "Indexed for Hybrid RAG Search & AI Copilot"),
+		row("[---]", "Not indexed yet (press i to ingest)"),
 	}
 }
 
@@ -158,7 +196,7 @@ func (a *App) renderHelp(w, h int) string {
 	for i := 0; i < viewH; i++ {
 		idx := a.helpScroll + i
 		if idx < len(rows) {
-			lines = append(lines, truncate(rows[idx], w))
+			lines = append(lines, lipgloss.NewStyle().MaxWidth(w).Render(rows[idx]))
 		} else {
 			lines = append(lines, "")
 		}
