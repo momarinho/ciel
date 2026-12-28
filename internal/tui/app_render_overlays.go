@@ -12,14 +12,15 @@ func (a *App) renderThemePicker(w, h int) string {
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	line := lipgloss.NewStyle().Foreground(a.theme.Border)
 
 	list := a.filteredThemes()
-	header := fmt.Sprintf("Themes %d/%d", min(a.themeCursor+1, len(list)), len(list))
+	title := "Themes"
 	if a.themeFilter != "" || a.themeTyping {
-		header += "   / " + a.themeFilter + "█"
+		title += "  / " + a.themeFilter + "█"
 	}
-
-	lines := []string{muted.Render(header)}
+	right := fmt.Sprintf("%d/%d", min(a.themeCursor+1, len(list)), len(list))
+	lines := []string{sectionHeader(title, right, w, accent, muted, line)}
 	visRows := max(1, h-1)
 	start := 0
 	if a.themeCursor >= visRows {
@@ -123,7 +124,7 @@ func (a *App) helpLines() []string {
 		fg.Render("  R scan local dirs   y sync servers   , settings"),
 		"",
 		accent.Render("Visuals, Themes & AI"),
-		fg.Render("  v cycle vis   V fullscreen (i HUD)   c vis config   M monitor"),
+		fg.Render("  v cycle vis   w vis picker   V fullscreen (i HUD)   c cfg   M mon"),
 		fg.Render("  t theme picker   T cycle theme   o compact/cockpit"),
 		fg.Render("  Ctrl+F RAG   l lyrics   a AI copilot   i ingest   d stats"),
 	}
@@ -132,6 +133,7 @@ func (a *App) helpLines() []string {
 func (a *App) renderHelp(w, h int) string {
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	line := lipgloss.NewStyle().Foreground(a.theme.Border)
 
 	rows := a.helpLines()
 	viewH := max(1, h-1)
@@ -143,15 +145,13 @@ func (a *App) renderHelp(w, h int) string {
 		a.helpScroll = 0
 	}
 
-	var headerRight string
+	headerRight := "?/Esc/Enter close"
 	if maxScroll > 0 {
 		first := a.helpScroll + 1
 		last := min(len(rows), a.helpScroll+viewH)
-		headerRight = muted.Render(fmt.Sprintf("↑↓ scroll · %d-%d/%d", first, last, len(rows)))
-	} else {
-		headerRight = muted.Render("?/Esc/Enter close")
+		headerRight = fmt.Sprintf("↑↓ scroll · %d-%d/%d", first, last, len(rows))
 	}
-	header := joinLR(accent.Render("KEYBOARD SHORTCUTS"), headerRight, w)
+	header := sectionHeader("KEYBOARD SHORTCUTS", headerRight, w, accent, muted, line)
 
 	lines := make([]string, 0, h)
 	lines = append(lines, header)

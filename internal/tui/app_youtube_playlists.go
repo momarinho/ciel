@@ -179,6 +179,7 @@ func (a *App) renderYouTubeIndex(w, h int) string {
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	line := lipgloss.NewStyle().Foreground(a.theme.Border)
 
 	cols := a.visibleYouTubeCollections()
 
@@ -192,11 +193,12 @@ func (a *App) renderYouTubeIndex(w, h int) string {
 		}
 	}
 	leftTab := strings.Join(parts, "  ")
-	rightTab := muted.Render(fmt.Sprintf("%d/%d playlists", min(a.ytCursor+1, len(cols)), len(cols)))
+	rightText := fmt.Sprintf("%d/%d playlists", min(a.ytCursor+1, len(cols)), len(cols))
 	if len(cols) == 0 {
-		rightTab = muted.Render("0 playlists")
+		rightText = "0 playlists"
 	}
-	headerLines := []string{joinLR(leftTab, rightTab, w)}
+	rem := max(1, w-lipgloss.Width(leftTab)-len(rightText)-2)
+	headerLines := []string{leftTab + " " + line.Render(strings.Repeat("─", rem)) + " " + muted.Render(rightText)}
 	if a.queueFiltering || a.queueFilter != "" {
 		cur := ""
 		if a.queueFiltering {
@@ -342,12 +344,12 @@ func (a *App) handleYouTubeIndexMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		h := max(16, a.height)
-		visH := a.visualizerHeight(h - 2)
-		listStartY := 7 + visH
+		visH := a.visualizerHeight(h - 1)
+		listStartY := 6 + visH
 		if a.queueFiltering || a.queueFilter != "" {
 			listStartY++
 		}
-		if msg.Y >= listStartY && msg.Y < h-2 {
+		if msg.Y >= listStartY && msg.Y < h-1 {
 			clicked := a.ytScroll + (msg.Y - listStartY)
 			if clicked >= 0 && clicked < len(cols) {
 				if clicked == a.ytCursor {

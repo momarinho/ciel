@@ -63,6 +63,7 @@ const (
 	OverlayCopilot
 	OverlayTelemetry
 	OverlayVisConfig
+	OverlayVisPicker
 	OverlayRadio
 	OverlayHelp
 	OverlayEQ

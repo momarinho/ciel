@@ -100,3 +100,47 @@ func boolOnOff(b bool) string {
 	}
 	return "off"
 }
+
+// marquee smoothly scrolls long single-line text after an initial hold window.
+func marquee(s string, maxRunes int, tick int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	step := tick / 12 // ~200ms per cell at 60 FPS
+	const hold = 8
+	sep := []rune("   ·   ")
+	loop := make([]rune, 0, len(r)+len(sep)+len(r))
+	loop = append(loop, r...)
+	loop = append(loop, sep...)
+	cycleLen := len(loop)
+	offset := 0
+	if step > hold {
+		offset = (step - hold) % cycleLen
+	}
+	loop = append(loop, r...)
+	end := min(len(loop), offset+maxRunes)
+	return string(loop[offset:end])
+}
+
+// sectionHeader renders a clean borderless section rule: "─ Title ──── right".
+func sectionHeader(title, right string, width int, titleStyle, rightStyle, lineStyle lipgloss.Style) string {
+	left := lineStyle.Render("─ ") + titleStyle.Render(title) + lineStyle.Render(" ")
+	if right == "" {
+		rem := max(0, width-lipgloss.Width(left))
+		return left + lineStyle.Render(strings.Repeat("─", rem))
+	}
+	rightPart := lineStyle.Render(" ") + rightStyle.Render(right)
+	rem := max(1, width-lipgloss.Width(left)-lipgloss.Width(rightPart))
+	return left + lineStyle.Render(strings.Repeat("─", rem)) + rightPart
+}
+
+func footerHint(key, label string, keyStyle, mutedStyle lipgloss.Style) string {
+	if label == "" {
+		return keyStyle.Render(key)
+	}
+	return keyStyle.Render(key) + " " + mutedStyle.Render(label)
+}

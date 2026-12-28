@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/provider"
-	"github.com/momarinho/ciel/internal/tui/modals"
 )
 
 func (a *App) visualizerHeight(innerH int) int {
@@ -16,7 +15,7 @@ func (a *App) visualizerHeight(innerH int) int {
 		want := max(9, min(36, (innerH*45)/100))
 		return min(want, max(5, innerH-11))
 	}
-	return max(5, min(9, innerH/3))
+	return max(6, min(11, (innerH*36)/100))
 }
 
 func (a *App) View() string {
@@ -31,21 +30,18 @@ func (a *App) View() string {
 		return a.vis.Render(a.frame, w, h-1, a.theme) + "\n" + a.renderFullscreenHUD(w)
 	}
 
-	innerW := w - 4 // Outer frame (2) + horizontal padding (2)
-	innerH := h - 2 // Outer frame top/bottom (2)
-
-	borderStyle := lipgloss.NewStyle().Foreground(a.theme.Border)
-	hairline := borderStyle.Render(strings.Repeat("─", innerW))
+	innerW := w - 4 // Clean 2-col horizontal breathing margin (borderless)
+	innerH := h - 1 // 1-line top margin
 
 	header := a.renderHeader(innerW)
+	seekBar := a.renderSeekBar(innerW)
 	footer := a.renderFooter(innerW)
 
-	// Visualizer height: clean unobstructed strip (taller for Rooftop in compact mode).
 	visH := a.visualizerHeight(innerH)
 	visBlock := a.vis.Render(a.frame, innerW, visH, a.theme)
 
-	// Remaining height for body (header=3 lines, 3 hairlines=3, footer=1).
-	bodyH := max(4, innerH-3-visH-3-1)
+	// Remaining height: header(3) + visH + seekBar(1) + footer(1).
+	bodyH := max(4, innerH-3-visH-1-1)
 
 	var body string
 	switch a.overlay {
@@ -53,6 +49,8 @@ func (a *App) View() string {
 		body = a.renderThemePicker(innerW, bodyH)
 	case OverlayVisConfig:
 		body = a.renderVisConfig(innerW, bodyH)
+	case OverlayVisPicker:
+		body = a.renderVisPicker(innerW, bodyH)
 	case OverlayAddURL:
 		body = a.renderAddURL(innerW, bodyH)
 	case OverlaySearch:
@@ -78,7 +76,9 @@ func (a *App) View() string {
 	case OverlaySettings:
 		body = a.renderSettings(innerW, bodyH)
 	default:
-		if a.layout == LayoutCockpit && innerW >= 72 {
+		if _, _, wide := twoColumnWidths(innerW); wide {
+			body = a.renderWideBody(innerW, bodyH)
+		} else if a.layout == LayoutCockpit && innerW >= 72 {
 			body = a.renderCockpitBody(innerW, bodyH)
 		} else {
 			body = a.renderQueue(innerW, bodyH)
@@ -87,22 +87,17 @@ func (a *App) View() string {
 
 	content := strings.Join([]string{
 		header,
-		hairline,
 		visBlock,
-		hairline,
+		seekBar,
 		body,
-		hairline,
 		footer,
 	}, "\n")
 
-	frameStyle := lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder()).
-		BorderForeground(a.theme.Border).
-		Padding(0, 1).
-		Width(w - 2).
-		Height(h - 2)
-
-	return frameStyle.Render(content)
+	return lipgloss.NewStyle().
+		Padding(1, 2, 0, 2).
+		Width(w).
+		Height(h).
+		Render(content)
 }
 
 func (a *App) renderFullscreenHUD(w int) string {
@@ -157,7 +152,7 @@ func (a *App) renderFullscreenHUD(w int) string {
 		}
 		favBadge := ""
 		if a.playingItem.IsFavorite {
-			favBadge = peak.Render("♥ ")
+			favBadge = peak.Render("♥\uFE0E ")
 		}
 		label := a.playingItem.Title
 		if a.playingItem.Artist != "" {
@@ -181,33 +176,57 @@ func (a *App) renderHeader(w int) string {
 		st = a.opts.Player.Status()
 	}
 
-	modeLabel := "compact"
+	modeTag := "compact"
 	if a.layout == LayoutCockpit {
-		modeLabel = "cockpit"
+		modeTag = "cockpit"
 	}
-	rightTop := muted.Render(fmt.Sprintf("%s · %s · %s", a.vis.Mode, modeLabel, a.theme.Name))
+	rightTop := muted.Render(fmt.Sprintf("[%s] · %s · %s", a.vis.Mode, modeTag, a.theme.Name))
 	line1 := joinLR(accent.Render("C I E L"), rightTop, w)
 
 	var trackText string
 	var dur int
+	subLeft := ""
 	switch {
 	case st.State == audio.StateMonitor:
 		trackText = accent.Render("● PC AUDIO") + muted.Render("  bars follow system output · play a track to switch")
+		subLeft = muted.Render("live system tap · M to stop")
 	case a.playingItem != nil:
 		it := *a.playingItem
 		dur = it.DurationSec
 		badge := muted.Render("[" + strings.ToUpper(it.SourceType) + "] ")
 		label := it.Title
 		if it.Artist != "" {
-			label = it.Artist + " - " + it.Title
+			label = it.Artist + " · " + it.Title
 		}
-		suffix := ""
+		avail := max(12, w-lipgloss.Width(badge)-16)
+		shownLabel := marquee(label, avail, a.tickCount)
+		trackText = badge + fg.Bold(true).Render(shownLabel)
+		var meta []string
+		if it.Album != "" {
+			meta = append(meta, truncate(it.Album, max(8, w/3)))
+		}
 		if st.State == audio.StatePaused && a.cfg.Player.AutoMonitor && !a.autoMonitorOff {
-			suffix = muted.Render("  · bars: PC audio")
+			meta = append(meta, "bars: PC audio")
 		}
-		trackText = badge + fg.Render(truncate(label, max(12, w-26-lipgloss.Width(suffix)))) + suffix
+		if a.cfg.Audio.EQ.Enabled {
+			meta = append(meta, "EQ:"+a.cfg.Audio.EQ.Preset)
+		}
+		if a.shuffle {
+			meta = append(meta, "SHF")
+		}
+		if a.repeat != "off" {
+			meta = append(meta, "RPT:"+strings.ToUpper(a.repeat))
+		}
+		if !a.sleepEndAt.IsZero() {
+			mins := max(1, int(time.Until(a.sleepEndAt).Minutes()+0.5))
+			meta = append(meta, fmt.Sprintf("SLP:%dm", mins))
+		}
+		if len(meta) > 0 {
+			subLeft = muted.Render(strings.Join(meta, " · "))
+		}
 	default:
 		trackText = muted.Render("♪ No track loaded  (R local · u URL · g radio)")
+		subLeft = muted.Render(fmt.Sprintf("%d%%  %.2gx", int(st.Volume*100+0.5), st.Speed))
 	}
 
 	stateTag := muted.Render("■ Stopped")
@@ -226,163 +245,12 @@ func (a *App) renderHeader(w int) string {
 	if a.playingItem != nil && provider.IsLiveRadioItem(*a.playingItem) {
 		durStr = "LIVE"
 	}
-	timeStr := fmt.Sprintf("%s / %s", formatMMSS(posSec), durStr)
-	metaStr := fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed)
+	timeStr := muted.Render(fmt.Sprintf("%s / %s", formatMMSS(posSec), durStr))
 	if a.muted {
-		metaStr += "  MUTE"
+		timeStr = lipgloss.NewStyle().Foreground(a.theme.Peak).Render("MUTE") + "  " + timeStr
 	}
-	if a.shuffle {
-		metaStr += "  SHF"
-	}
-	if a.repeat != "off" {
-		metaStr += "  RPT:" + strings.ToUpper(a.repeat)
-	}
-	if !a.sleepEndAt.IsZero() {
-		mins := max(1, int(time.Until(a.sleepEndAt).Minutes()+0.5))
-		metaStr += fmt.Sprintf("  SLP:%dm", mins)
-	}
-	if a.cfg.Audio.EQ.Enabled {
-		metaStr += "  EQ"
-	}
-
-	barW := max(8, w-len(timeStr)-len(metaStr)-2)
-	ratio := 0.0
-	if dur > 0 {
-		ratio = min(1.0, float64(posSec)/float64(dur))
-	}
-	filled := int(ratio * float64(barW))
-	bar := accent.Render(strings.Repeat("━", filled)) +
-		muted.Render(strings.Repeat("─", max(0, barW-filled)))
-
-	metaStyled := muted.Render(fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed))
-	if a.muted {
-		metaStyled += lipgloss.NewStyle().Foreground(a.theme.Peak).Render("  MUTE")
-	}
-	if a.shuffle {
-		metaStyled += accent.Render("  SHF")
-	}
-	if a.repeat != "off" {
-		metaStyled += accent.Render("  RPT:" + strings.ToUpper(a.repeat))
-	}
-	if !a.sleepEndAt.IsZero() {
-		mins := max(1, int(time.Until(a.sleepEndAt).Minutes()+0.5))
-		metaStyled += accent.Render(fmt.Sprintf("  SLP:%dm", mins))
-	}
-	if a.cfg.Audio.EQ.Enabled {
-		metaStyled += accent.Render("  EQ")
-	}
-	line3 := muted.Render(timeStr) + " " + bar + metaStyled
+	line3 := joinLR(subLeft, timeStr, w)
 	return strings.Join([]string{line1, line2, line3}, "\n")
-}
-
-func (a *App) renderCockpitBody(w, h int) string {
-	leftW := max(26, w/3)
-	rightW := w - leftW - 3 // 3 cols for " │ "
-
-	leftLines := strings.Split(a.renderSidePanels(leftW, h), "\n")
-	rightLines := strings.Split(a.renderQueue(rightW, h), "\n")
-	sep := lipgloss.NewStyle().Foreground(a.theme.Border).Render(" │ ")
-
-	var out strings.Builder
-	for i := 0; i < h; i++ {
-		if i > 0 {
-			out.WriteByte('\n')
-		}
-		l := ""
-		if i < len(leftLines) {
-			l = leftLines[i]
-		}
-		r := ""
-		if i < len(rightLines) {
-			r = rightLines[i]
-		}
-		out.WriteString(padRight(l, leftW) + sep + r)
-	}
-	return out.String()
-}
-
-func (a *App) renderSidePanels(w, h int) string {
-	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
-	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
-	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
-	border := lipgloss.NewStyle().Foreground(a.theme.Border)
-
-	musicTotal, musicIdx, spokenTotal, spokenIdx := 0, 0, 0, 0
-	for _, it := range a.items {
-		if it.MediaKind == "spoken" {
-			spokenTotal++
-			if it.IndexedAt.Valid && it.IndexedAt.String != "" {
-				spokenIdx++
-			}
-		} else {
-			musicTotal++
-			if it.IndexedAt.Valid && it.IndexedAt.String != "" {
-				musicIdx++
-			}
-		}
-	}
-
-	workerLine := "Sidecar: offline"
-	if a.sidecarOnline {
-		mode := "bm25"
-		if a.ollamaOnline {
-			mode = "ollama"
-		}
-		if a.activeStage != "" {
-			workerLine = fmt.Sprintf("Sidecar: %s (%s · q:%d)", a.activeStage, mode, a.pendingJobs)
-		} else {
-			workerLine = fmt.Sprintf("Sidecar: online (%s · q:%d)", mode, a.pendingJobs)
-		}
-	}
-
-	routerLine := "Router: standby"
-	sparkLine := "LLM ms: " + modals.BrailleSparkline(nil, min(12, max(6, w-10)))
-	if len(a.telemetryLogs) > 0 {
-		latest := a.telemetryLogs[0]
-		pass := 0
-		lats := make([]int, 0, len(a.telemetryLogs))
-		for i := len(a.telemetryLogs) - 1; i >= 0; i-- {
-			l := a.telemetryLogs[i]
-			if l.GuardrailOK == 1 {
-				pass++
-			}
-			lats = append(lats, l.LLMMS)
-		}
-		routerLine = fmt.Sprintf("Router: %s (%d%%)", latest.RouteTier, pass*100/len(a.telemetryLogs))
-		sparkLine = "LLM ms: " + modals.BrailleSparkline(lats, min(12, max(6, w-10)))
-	}
-
-	barW := max(8, w-14)
-	lines := []string{
-		accent.Render("RAG / INGEST"),
-		fmt.Sprintf("%s %s %d/%d", muted.Render("Music "), miniBar(musicIdx, musicTotal, barW, a.theme), musicIdx, musicTotal),
-		fmt.Sprintf("%s %s %d/%d", muted.Render("Spoken"), miniBar(spokenIdx, spokenTotal, barW, a.theme), spokenIdx, spokenTotal),
-		muted.Render(truncate(workerLine, w)),
-		border.Render(strings.Repeat("─", w)),
-		accent.Render("TELEMETRY"),
-		fg.Render(truncate(routerLine, w)),
-		accent.Render(truncate(sparkLine, w)),
-		fg.Render("Engine: ") + muted.Render("ffmpeg s16le 44.1kHz"),
-	}
-	if a.opts.Player != nil {
-		st := a.opts.Player.Status()
-		lines = append(lines, fmt.Sprintf("%s %s %d%%",
-			muted.Render("Buffer"),
-			miniBar(int(st.BufferFill*100), 100, barW, a.theme),
-			int(st.BufferFill*100),
-		))
-	}
-
-	if a.artRendered != "" && h >= 14 {
-		lines = append(lines, border.Render(strings.Repeat("─", w)))
-		artLines := strings.Split(a.artRendered, "\n")
-		lines = append(lines, artLines...)
-	}
-
-	for len(lines) < h {
-		lines = append(lines, "")
-	}
-	return strings.Join(lines[:h], "\n")
 }
 
 func (a *App) visibleItemIndices() []int {
@@ -408,28 +276,23 @@ func (a *App) renderQueue(w, h int) string {
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	line := lipgloss.NewStyle().Foreground(a.theme.Border)
 
 	visIdx := a.visibleItemIndices()
 
-	// Top line: active playlist / source tabs bar.
-	var tabLine string
 	nowTag := ""
 	if a.playingIdx >= 0 && a.playingIdx < len(a.items) {
 		nowTag = fmt.Sprintf(" · ▶ #%d", a.playingIdx+1)
 	}
+	var tabLine string
 	if a.customPlaylistName != "" {
-		shf := "[SHF:OFF]"
-		if a.shuffle {
-			shf = "[SHF:ON]"
-		}
-		rpt := "[RPT:" + strings.ToUpper(a.repeat) + "]"
-		left := accent.Render("▸ "+truncate(a.customPlaylistName, max(8, w-52))) + "  " + muted.Render(shf+" "+rpt)
-		navHint := "g radio · Esc lib"
+		right := fmt.Sprintf("%d/%d%s", min(a.cursor+1, len(visIdx)), len(visIdx), nowTag)
 		if a.customPlaylistID != "" {
-			navHint = "K/J move · H top · Esc lib"
+			right += " · K/J move · Esc lib"
+		} else {
+			right += " · Esc lib"
 		}
-		right := muted.Render(fmt.Sprintf("%d/%d%s · %s", min(a.cursor+1, len(visIdx)), len(visIdx), nowTag, navHint))
-		tabLine = joinLR(left, right, w)
+		tabLine = sectionHeader(truncate(a.customPlaylistName, max(8, w-len(right)-6)), right, w, accent, muted, line)
 	} else {
 		var parts []string
 		for _, i := range a.visibleSourceTabs() {
@@ -440,12 +303,13 @@ func (a *App) renderQueue(w, h int) string {
 				parts = append(parts, muted.Render(tab.label))
 			}
 		}
-		left := strings.Join(parts, "  ")
-		right := muted.Render(fmt.Sprintf("%d/%d%s", min(a.cursor+1, len(visIdx)), len(visIdx), nowTag))
+		leftTabs := strings.Join(parts, "  ")
+		right := fmt.Sprintf("%d/%d%s", min(a.cursor+1, len(visIdx)), len(visIdx), nowTag)
 		if len(visIdx) == 0 {
-			right = muted.Render("0 items")
+			right = "0 items"
 		}
-		tabLine = joinLR(left, right, w)
+		rem := max(1, w-lipgloss.Width(leftTabs)-len(right)-2)
+		tabLine = leftTabs + " " + line.Render(strings.Repeat("─", rem)) + " " + muted.Render(right)
 	}
 
 	headerLines := []string{tabLine}
@@ -485,7 +349,6 @@ func (a *App) renderQueue(w, h int) string {
 		return strings.Join(lines, "\n")
 	}
 
-	// Keep cursor in viewport.
 	if a.cursor >= len(visIdx) {
 		a.cursor = max(0, len(visIdx)-1)
 	}
@@ -494,6 +357,18 @@ func (a *App) renderQueue(w, h int) string {
 	}
 	if a.cursor >= a.scroll+listH {
 		a.scroll = a.cursor - listH + 1
+	}
+
+	numFmt := "%02d."
+	numW := 3
+	if len(a.items) >= 100 {
+		numFmt = "%03d."
+		numW = 4
+	}
+	alignedCols := w >= 66
+	artistColW := 0
+	if alignedCols {
+		artistColW = clampInt(w/4, 14, 22)
 	}
 
 	lines := make([]string, 0, h)
@@ -513,6 +388,18 @@ func (a *App) renderQueue(w, h int) string {
 			prefix = "> "
 		}
 
+		// Compact episode/track status markers
+		epMark := ""
+		if it.LastPositionSec > 0 {
+			epMark = "◑ "
+		} else if it.PlayCount > 0 {
+			epMark = "✓ "
+		}
+		favMark := ""
+		if it.IsFavorite {
+			favMark = "♥\uFE0E "
+		}
+
 		ragBadge := "[---]"
 		if it.IndexedAt.Valid && it.IndexedAt.String != "" {
 			ragBadge = "[RAG]"
@@ -529,29 +416,30 @@ func (a *App) renderQueue(w, h int) string {
 		}
 		rightMeta := fmt.Sprintf(" %s %s %s", src, ragBadge, dur)
 
-		title := it.Title
-		if it.Artist != "" {
-			title = it.Artist + " — " + it.Title
+		var leftText string
+		numStr := fmt.Sprintf(numFmt, idx+1)
+		if alignedCols && it.Artist != "" {
+			artistStr := padRight(truncate(it.Artist, artistColW), artistColW)
+			titleAvail := max(8, w-len(prefix)-numW-1-artistColW-2-len(rightMeta)-lipgloss.Width(epMark)-lipgloss.Width(favMark)-2)
+			titleStr := truncate(it.Title, titleAvail)
+			leftText = fmt.Sprintf("%s%s %s  %s%s%s", prefix, numStr, artistStr, epMark, favMark, titleStr)
+		} else {
+			title := it.Title
+			if it.Artist != "" {
+				title = it.Artist + " — " + it.Title
+			}
+			avail := max(8, w-len(prefix)-numW-1-len(rightMeta)-lipgloss.Width(epMark)-lipgloss.Width(favMark)-2)
+			leftText = fmt.Sprintf("%s%s %s%s%s", prefix, numStr, epMark, favMark, truncate(title, avail))
 		}
-		favMark := ""
-		if it.IsFavorite {
-			favMark = "♥ "
-		}
-		avail := max(8, w-len(prefix)-len(rightMeta)-len(favMark)-6)
-		numFmt := "%02d"
-		if len(a.items) >= 100 {
-			numFmt = "%03d"
-		}
-		left := fmt.Sprintf("%s"+numFmt+". %s%s", prefix, idx+1, favMark, truncate(title, avail))
 
 		if vPos == a.cursor && idx == a.playingIdx {
-			lines = append(lines, joinLR(accent.Bold(true).Render(left), muted.Render(rightMeta), w))
+			lines = append(lines, joinLR(accent.Render(leftText), muted.Render(rightMeta), w))
 		} else if vPos == a.cursor {
-			lines = append(lines, joinLR(accent.Render(left), muted.Render(rightMeta), w))
+			lines = append(lines, joinLR(accent.Render(leftText), muted.Render(rightMeta), w))
 		} else if idx == a.playingIdx {
-			lines = append(lines, joinLR(accent.Render("▶ ")+fg.Bold(true).Render(strings.TrimPrefix(left, "▶ ")), muted.Render(rightMeta), w))
+			lines = append(lines, joinLR(accent.Render("▶ ")+fg.Bold(true).Render(strings.TrimPrefix(leftText, "▶ ")), muted.Render(rightMeta), w))
 		} else {
-			lines = append(lines, joinLR(fg.Render(left), muted.Render(rightMeta), w))
+			lines = append(lines, joinLR(fg.Render(leftText), muted.Render(rightMeta), w))
 		}
 	}
 	return strings.Join(lines[:min(h, len(lines))], "\n")
@@ -559,6 +447,7 @@ func (a *App) renderQueue(w, h int) string {
 
 func (a *App) renderFooter(w int) string {
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	keyStyle := lipgloss.NewStyle().Foreground(a.theme.Fg).Bold(true)
 	accent := lipgloss.NewStyle().Foreground(a.theme.Accent)
 
 	st := audio.Status{}
@@ -566,62 +455,67 @@ func (a *App) renderFooter(w int) string {
 		st = a.opts.Player.Status()
 	}
 
+	h := func(k, label string) string { return footerHint(k, label, keyStyle, muted) }
+	joinH := func(pairs ...string) string { return strings.Join(pairs, muted.Render(" · ")) }
+
 	var hints string
 	switch a.overlay {
 	case OverlayThemes:
-		hints = "↑↓ preview · Enter apply · / filter · Esc cancel"
+		hints = joinH(h("↑↓", "preview"), h("Enter", "apply"), h("/", "filter"), h("Esc", "cancel"))
 	case OverlayVisConfig:
-		hints = "↑↓ field · ←→ adjust · Enter save · Esc revert"
+		hints = joinH(h("↑↓", "field"), h("←→", "adjust"), h("Enter", "save"), h("Esc", "revert"))
+	case OverlayVisPicker:
+		hints = joinH(h("↑↓", "preview"), h("/", "filter"), h("Enter", "save"), h("Esc", "cancel"))
 	case OverlayAddURL:
-		hints = "Enter import · Esc cancel"
+		hints = joinH(h("Enter", "import"), h("Esc", "cancel"))
 	case OverlaySearch:
-		hints = "Enter search/play · Tab filter · ↑↓ select · Esc close"
+		hints = joinH(h("Enter", "search/play"), h("Tab", "filter"), h("↑↓", "select"), h("Esc", "close"))
 	case OverlayLyrics:
-		hints = "↑↓ scroll · f follow · l/Esc close"
+		hints = joinH(h("↑↓", "scroll"), h("f", "follow"), h("l/Esc", "close"))
 	case OverlayCopilot:
-		hints = "Enter ask/jump · ↑↓ cite · Esc close"
+		hints = joinH(h("Enter", "ask/jump"), h("↑↓", "cite"), h("Esc", "close"))
 	case OverlayTelemetry:
-		hints = "r refresh · ↑↓ scroll · d/Esc close"
+		hints = joinH(h("r", "refresh"), h("↑↓", "scroll"), h("d/Esc", "close"))
 	case OverlayRadio:
-		hints = "↑↓ nav · / filter · Enter load/play · o peek · s save · Esc back"
+		hints = joinH(h("↑↓", "nav"), h("/", "filter"), h("Enter", "load/play"), h("o", "peek"), h("s", "save"), h("Esc", "back"))
 	case OverlayHelp:
-		hints = "↑↓ scroll · ?/Esc/Enter close"
+		hints = joinH(h("↑↓", "scroll"), h("?/Esc/Enter", "close"))
 	case OverlayEQ:
-		hints = "←→ band · ↑↓ ±1dB · p preset · ␣ on/off · r flat · Enter save · Esc revert"
+		hints = joinH(h("←→", "band"), h("↑↓", "±1dB"), h("p", "preset"), h("␣", "on/off"), h("r", "flat"), h("Enter", "save"), h("Esc", "revert"))
 	case OverlayPlaylists:
-		hints = "Enter open · a add · A add queue · s save queue · r rename · n new · i import · w export · d delete"
+		hints = joinH(h("Enter", "open"), h("a", "add"), h("A", "add queue"), h("s", "save"), h("r", "rename"), h("n", "new"), h("d", "delete"))
 	case OverlaySettings:
-		hints = "↑↓ field · ←→ adjust · Enter edit · s save · Esc cancel"
+		hints = joinH(h("↑↓", "field"), h("←→", "adjust"), h("Enter", "edit"), h("s", "save"), h("Esc", "cancel"))
 	default:
 		if a.queueFiltering {
-			hints = "Type to filter · ↑↓ move · Enter keep · Esc clear"
+			hints = joinH(h("Type", "filter"), h("↑↓", "move"), h("Enter", "keep"), h("Esc", "clear"))
 		} else if a.isYouTubeIndexView() {
-			hints = "↵ open playlist · / filter · u import · p playlists · Tab list · ? help · q quit"
+			hints = joinH(h("↵", "open playlist"), h("/", "filter"), h("u", "import"), h("p", "playlists"), h("Tab", "list"), h("?", "help"), h("q", "quit"))
 		} else {
 			isLive := a.playingItem != nil && provider.IsLiveRadioItem(*a.playingItem)
 			switch st.State {
 			case audio.StateMonitor:
-				hints = "M stop mon · v/V vis · c cfg · t theme · ? help · q quit"
+				hints = joinH(h("M", "stop mon"), h("v/w/V", "vis"), h("c", "cfg"), h("t", "theme"), h("?", "help"), h("q", "quit"))
 			case audio.StatePlaying:
 				if isLive {
-					hints = "␣ pause · m mute · g radio · -/+ vol · v/V vis · c cfg · ? help · q quit"
+					hints = joinH(h("␣", "pause"), h("m", "mute"), h("g", "radio"), h("-/+", "vol"), h("v/w/V", "vis"), h("?", "help"), h("q", "quit"))
 				} else {
-					hints = "␣ pause · n/N skip · ←→ seek · s shf · r rpt · m mute · -/+ vol · / filter · ? help"
+					hints = joinH(h("␣", "pause"), h("n/N", "skip"), h("←→", "seek"), h("s", "shf"), h("r", "rpt"), h("m", "mute"), h("w", "vis"), h("/", "filter"), h("?", "help"))
 				}
 			case audio.StatePaused:
 				if isLive {
-					hints = "␣ resume · m mute · g radio · -/+ vol · v/V vis · c cfg · ? help · q quit"
+					hints = joinH(h("␣", "resume"), h("m", "mute"), h("g", "radio"), h("-/+", "vol"), h("v/w/V", "vis"), h("?", "help"), h("q", "quit"))
 				} else {
-					hints = "␣ resume · n/N skip · ←→ seek · s shf · r rpt · m mute · -/+ vol · / filter · ? help"
+					hints = joinH(h("␣", "resume"), h("n/N", "skip"), h("←→", "seek"), h("s", "shf"), h("r", "rpt"), h("m", "mute"), h("w", "vis"), h("/", "filter"), h("?", "help"))
 				}
 			default:
-				hints = "↵ play · Tab list · / filter · p playlists · g radio · v/V vis · c cfg · ? help · q quit"
+				hints = joinH(h("↵", "play"), h("Tab", "list"), h("/", "filter"), h("p", "playlists"), h("g", "radio"), h("w/V", "vis"), h("c", "cfg"), h("?", "help"), h("q", "quit"))
 			}
 		}
 	}
 
 	if a.statusNotice != "" {
-		return joinLR(muted.Render(truncate(hints, max(12, w-len(a.statusNotice)-2))), accent.Render(a.statusNotice), w)
+		return joinLR(truncate(hints, max(12, w-len(a.statusNotice)-2)), accent.Render(a.statusNotice), w)
 	}
-	return muted.Render(truncate(hints, w))
+	return truncate(hints, w)
 }

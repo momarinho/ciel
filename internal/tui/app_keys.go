@@ -1,11 +1,9 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/tui/modals"
@@ -22,6 +20,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a.handleThemeKey(msg)
 	case OverlayVisConfig:
 		return a.handleVisConfigKey(msg)
+	case OverlayVisPicker:
+		return a.handleVisPickerKey(msg)
 	case OverlayAddURL:
 		return a.handleAddURLKey(msg)
 	case OverlaySearch:
@@ -282,6 +282,8 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.adjustVolume(0.05)
 	case "v":
 		a.vis.NextMode()
+	case "w":
+		a.openVisPicker()
 	case "V":
 		a.fullscreen = true
 	case "c":
@@ -574,44 +576,28 @@ func (a *App) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		w := max(48, a.width)
 		h := max(16, a.height)
 		innerW := w - 4
-		innerH := h - 2
+		innerH := h - 1
 		visH := a.visualizerHeight(innerH)
 
-		// Row 3 is header line 3 (progress bar).
-		if msg.Y == 3 && a.playingItem != nil && a.playingItem.DurationSec > 0 && !provider.IsLiveRadioItem(*a.playingItem) {
-			st := audio.Status{Speed: 1.0, Volume: 1.0}
-			if a.opts.Player != nil {
-				st = a.opts.Player.Status()
-			}
-			timeStr := fmt.Sprintf("%s / %s", formatMMSS(int(st.PositionSec)), formatMMSS(a.playingItem.DurationSec))
-			metaStr := fmt.Sprintf("  %3d%%  %.2gx", int(st.Volume*100+0.5), st.Speed)
-			if a.muted {
-				metaStr += "  MUTE"
-			}
-			if a.shuffle {
-				metaStr += "  SHF"
-			}
-			if a.repeat != "off" {
-				metaStr += "  RPT:" + strings.ToUpper(a.repeat)
-			}
-			if !a.sleepEndAt.IsZero() {
-				metaStr += "  SLP"
-			}
-			barStart := 2 + len(timeStr) + 1
-			barW := max(8, innerW-len(timeStr)-len(metaStr)-2)
-			if msg.X >= barStart && msg.X < barStart+barW {
-				ratio := float64(msg.X-barStart) / float64(max(1, barW-1))
+		// Full-width seek bar sits at row 4 + visH (top pad 1 + header 3 + visH).
+		seekY := 4 + visH
+		if msg.Y == seekY && a.playingItem != nil && a.playingItem.DurationSec > 0 && !provider.IsLiveRadioItem(*a.playingItem) {
+			if msg.X >= 2 && msg.X < 2+innerW {
+				ratio := float64(msg.X-2) / float64(max(1, innerW-1))
 				a.seekAbsolute(int(ratio * float64(a.playingItem.DurationSec)))
 				return a, nil
 			}
 		}
 
-		// Track rows start after border(1) + header(3) + hairline(1) + visH + hairline(1) + tabLine(1) [+ filterLine].
-		listStartY := 7 + visH
+		// Track rows start after top pad(1) + header(3) + visH + seekBar(1) + sectionHeader(1) [+ filterLine].
+		listStartY := 6 + visH
 		if a.queueFiltering || a.queueFilter != "" {
 			listStartY++
 		}
-		if msg.Y >= listStartY && msg.Y < h-2 {
+		if leftW, _, wide := twoColumnWidths(innerW); wide && msg.X >= 2+leftW {
+			return a, nil
+		}
+		if msg.Y >= listStartY && msg.Y < h-1 {
 			clickedVPos := a.scroll + (msg.Y - listStartY)
 			if clickedVPos >= 0 && clickedVPos < len(vis) {
 				if clickedVPos == a.cursor {

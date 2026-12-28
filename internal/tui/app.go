@@ -73,6 +73,15 @@ type App struct {
 	prevVisCfg  config.VisualizerConfig
 	prevVisMode VisMode
 
+	// Live visualizer picker state ('w')
+	visPickerCursor int
+	visPickerPrev   VisMode
+	visPickerFilter string
+	visPickerTyping bool
+
+	// Frame counter for smooth title marquee
+	tickCount int
+
 	// Settings overlay state
 	settingsCursor  int
 	settingsEditing bool
@@ -225,6 +234,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case tickMsg:
+		a.tickCount++
 		if a.opts.Player != nil {
 			if tap := a.opts.Player.Tap(); tap != nil {
 				tap.SnapshotStereo(a.sampleBufL, a.sampleBufR)

@@ -1695,3 +1695,88 @@ func TestYouTubeTabBrowsesPlaylistsSeparately(t *testing.T) {
 		t.Fatalf("expected filter 'other' to keep only Other YouTube, got %+v", filtered)
 	}
 }
+
+func TestWideTwoColumnLayoutAndControlsPane(t *testing.T) {
+	mp := newMockPlayer()
+	mp.status.State = audio.StatePlaying
+	mp.status.PositionSec = 45
+	mp.status.Volume = 0.6
+
+	items := []db.MediaItem{
+		{ID: "t1", SourceType: "local", Title: "Alpha Track", Artist: "Artist A", DurationSec: 180},
+		{ID: "t2", SourceType: "local", Title: "Beta Track", Artist: "Artist B", DurationSec: 210},
+		{ID: "t3", SourceType: "local", Title: "Gamma Track", Artist: "Artist C", DurationSec: 240},
+	}
+
+	app := NewApp(Options{Config: config.Default(), Player: mp})
+	app.width = 120
+	app.height = 30
+	app.library = items
+	app.items = items
+	app.playingIdx = 0
+	app.playingItem = &items[0]
+
+	view := app.View()
+	for _, want := range []string{"Settings", "VOL", "EQ", "Up Next", "Artist B - Beta Track", "●"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected wide 2-column view to contain %q, got:\n%s", want, view)
+		}
+	}
+
+	// 'o' switches the right column to RAG / INGEST and TELEMETRY.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
+	cockpit := app.View()
+	if !strings.Contains(cockpit, "RAG / INGEST") || !strings.Contains(cockpit, "TELEMETRY") {
+		t.Fatalf("expected wide cockpit view to show RAG/TELEMETRY panels, got:\n%s", cockpit)
+	}
+}
+
+func TestVisPickerLivePreviewRevertAndSave(t *testing.T) {
+	app := NewApp(Options{Config: config.Default(), Player: newMockPlayer(), StartVis: VisArcEnCiel})
+	app.width = 100
+	app.height = 24
+
+	// 'w' opens the visualizer picker.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	if app.overlay != OverlayVisPicker {
+		t.Fatalf("expected OverlayVisPicker after pressing w, got %v", app.overlay)
+	}
+	if !strings.Contains(app.View(), "Visualizers") {
+		t.Fatalf("expected Visualizers header in picker view")
+	}
+
+	// Down previews next visualizer live; Esc reverts.
+	app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	if app.vis.Mode != VisBebop {
+		t.Fatalf("expected live preview VisBebop, got %v", app.vis.Mode)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.overlay != OverlayNone || app.vis.Mode != VisArcEnCiel {
+		t.Fatalf("expected Esc to close picker and revert to VisArcEnCiel, got overlay=%v mode=%v", app.overlay, app.vis.Mode)
+	}
+
+	// Open again, move down twice (Cava), and Enter saves.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.overlay != OverlayNone || app.vis.Mode != VisCava || app.cfg.Visualizer.Mode != "cava" {
+		t.Fatalf("expected Enter to save VisCava, got overlay=%v mode=%v cfg=%q", app.overlay, app.vis.Mode, app.cfg.Visualizer.Mode)
+	}
+}
+
+func TestMarqueeScrollsLongTitle(t *testing.T) {
+	short := marquee("Short", 12, 500)
+	if short != "Short" {
+		t.Fatalf("expected short title unchanged, got %q", short)
+	}
+	long := "A Very Long Podcast Episode Title About Go DSP"
+	m0 := marquee(long, 16, 0)
+	mLater := marquee(long, 16, 12*15)
+	if len([]rune(m0)) != 16 || len([]rune(mLater)) != 16 {
+		t.Fatalf("expected marquee output length 16, got %d and %d", len([]rune(m0)), len([]rune(mLater)))
+	}
+	if m0 == mLater {
+		t.Fatalf("expected marquee to advance over ticks, both were %q", m0)
+	}
+}
