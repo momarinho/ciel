@@ -178,7 +178,19 @@ func (a *App) studioFields() []studioField {
 						break
 					}
 				}
-				a.studioCfg.Style = studioStyles[(idx+dir+len(studioStyles))%len(studioStyles)]
+				next := studioStyles[(idx+dir+len(studioStyles))%len(studioStyles)]
+				a.studioCfg.Style = next
+				// Auto-pair a fitting default glyph ramp when switching style.
+				switch next {
+				case "ascii":
+					a.studioCfg.Glyphs = " .:-=+*#%@"
+				case "blocks":
+					a.studioCfg.Glyphs = " ░▒▓█"
+				case "dots":
+					a.studioCfg.Glyphs = " ·●"
+				case "bars", "mirror":
+					a.studioCfg.Glyphs = " ▁▂▃▄▅▆▇█"
+				}
 			},
 		},
 		{
@@ -257,8 +269,21 @@ func (a *App) studioFields() []studioField {
 }
 
 func (a *App) randomizeStudio() {
-	a.studioCfg.Style = studioStyles[rand.IntN(len(studioStyles))]
-	a.studioCfg.Glyphs = studioGlyphPresets[rand.IntN(len(studioGlyphPresets))].glyphs
+	style := studioStyles[rand.IntN(len(studioStyles))]
+	a.studioCfg.Style = style
+	switch style {
+	case "ascii":
+		choices := []string{" .:-=+*#%@", " ·:+X#", " .01", ` .\/+*#`}
+		a.studioCfg.Glyphs = choices[rand.IntN(len(choices))]
+	case "blocks":
+		a.studioCfg.Glyphs = " ░▒▓█"
+	case "dots":
+		choices := []string{" ·●", " ·•", " .oO", " .*"}
+		a.studioCfg.Glyphs = choices[rand.IntN(len(choices))]
+	default:
+		choices := []string{" ▁▂▃▄▅▆▇█", " ░▒▓█"}
+		a.studioCfg.Glyphs = choices[rand.IntN(len(choices))]
+	}
 	cp := studioColorPresets[rand.IntN(len(studioColorPresets))]
 	if cp.colors == nil {
 		a.studioCfg.Colors = nil
@@ -268,8 +293,8 @@ func (a *App) randomizeStudio() {
 	a.studioCfg.Mirror = rand.IntN(2) == 1
 	a.studioCfg.Invert = rand.IntN(4) == 0
 	a.studioCfg.PeakCap = rand.IntN(2) == 1
-	a.studioCfg.BarWidth = 1 + rand.IntN(4)
-	a.studioCfg.Gap = rand.IntN(3)
+	a.studioCfg.BarWidth = 1 + rand.IntN(3)
+	a.studioCfg.Gap = rand.IntN(2)
 	a.studioCfg.BeatBoost = float64(4+rand.IntN(14)) / 10.0
 	a.statusNotice = "randomized: " + a.studioCfg.Style
 }
@@ -287,7 +312,9 @@ func (a *App) saveStudioVisualizer() {
 		return
 	}
 	a.studioCfg.Slug = config.SanitizeVisSlug(a.studioCfg.Name)
-	a.studioCfg.Description = "custom " + a.studioCfg.Style + " visualizer"
+	if strings.TrimSpace(a.studioCfg.Description) == "" || strings.HasPrefix(a.studioCfg.Description, "custom ") {
+		a.studioCfg.Description = "custom " + a.studioCfg.Style + " visualizer"
+	}
 	path, err := config.SaveCustomVisualizer(dir, a.studioCfg)
 	if err != nil {
 		a.statusNotice = "studio error: " + err.Error()

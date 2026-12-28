@@ -128,8 +128,11 @@ func (v *Visualizer) renderCustomASCII(cv config.CustomVisConfig, f audio.Frame,
 				idx := (x * len(f.Bars)) / max(1, w)
 				level = clampUnit(f.Bars[min(idx, len(f.Bars)-1)] * boost)
 			}
-			// Add gentle wave interference for lively ASCII density field.
-			waveOffset := math.Sin(float64(x)*0.18+v.phase*cv.Speed*1.6) * 0.14 * (0.35 + f.RMS)
+			// Add gentle wave interference only when audio is present (stays clean in silence).
+			waveOffset := 0.0
+			if level > 0.03 || f.RMS > 0.02 {
+				waveOffset = math.Sin(float64(x)*0.18+v.phase*cv.Speed*1.6) * 0.14 * (0.25 + f.RMS)
+			}
 			var density float64
 			if cv.Mirror {
 				dist := math.Abs(float64(effRow)+0.5-mid) / max(0.5, mid)
@@ -139,7 +142,7 @@ func (v *Visualizer) renderCustomASCII(cv config.CustomVisConfig, f audio.Frame,
 				density = clampUnit((level+waveOffset)*1.2 - rowRatio*0.9)
 			}
 			gIdx := clampInt(int(density*float64(len(ramp)-1)+0.5), 0, len(ramp)-1)
-			if gIdx == 0 {
+			if gIdx == 0 || density < 0.04 {
 				b.WriteByte(' ')
 				continue
 			}
@@ -196,7 +199,7 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 		}
 		colorIdx := h - 1 - effRow
 		if isMirror {
-			dist := math.Abs(float64(row)+0.5-mid) / max(0.5, mid)
+			dist := math.Abs(float64(effRow)+0.5-mid) / max(0.5, mid)
 			colorIdx = clampInt(int(dist*float64(h-1)+0.5), 0, h-1)
 		}
 		st := styles[colorIdx]
@@ -208,7 +211,7 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 			var cell float64
 			isPeak := false
 			if isMirror {
-				dist := math.Abs(float64(row)+0.5-mid) / max(0.5, mid)
+				dist := math.Abs(float64(effRow)+0.5-mid) / max(0.5, mid)
 				barSpan := levels[i]
 				if barSpan >= dist {
 					cell = clampUnit((barSpan - dist) * float64(h))
@@ -247,17 +250,34 @@ func (v *Visualizer) renderCustomDots(cv config.CustomVisConfig, f audio.Frame, 
 	if custom := []rune(cv.Glyphs); len(custom) >= 2 {
 		dot = custom[len(custom)-1]
 	}
+	step := max(1, cv.BarWidth+cv.Gap)
+	mid := float64(h) / 2.0
+	boost := 1.0 + f.Bass*cv.BeatBoost*0.4
+
 	for row := 0; row < h; row++ {
 		var b strings.Builder
-		thresh := float64(h-1-row) / float64(max(1, h-1))
-		st := styles[h-1-row]
+		effRow := row
+		if cv.Invert {
+			effRow = h - 1 - row
+		}
+		thresh := float64(h-1-effRow) / float64(max(1, h-1))
+		colorIdx := h - 1 - effRow
+		if cv.Mirror {
+			thresh = math.Abs(float64(effRow)+0.5-mid) / max(0.5, mid)
+			colorIdx = clampInt(int(thresh*float64(h-1)+0.5), 0, h-1)
+		}
+		st := styles[colorIdx]
 		for x := 0; x < w; x++ {
+			if x%step >= cv.BarWidth {
+				b.WriteByte(' ')
+				continue
+			}
 			level := 0.0
 			if len(f.Bars) > 0 {
 				idx := (x * len(f.Bars)) / max(1, w)
-				level = clampUnit(f.Bars[min(idx, len(f.Bars)-1)] * (1.0 + f.Bass*cv.BeatBoost*0.4))
+				level = clampUnit(f.Bars[min(idx, len(f.Bars)-1)] * boost)
 			}
-			if x%2 == 0 && level >= thresh && level > 0.05 {
+			if level >= thresh && level > 0.05 {
 				b.WriteString(st.Render(string(dot)))
 			} else {
 				b.WriteByte(' ')
