@@ -63,14 +63,27 @@ func TestVisStudioOpenRandomizeSaveAndRenderASCII(t *testing.T) {
 		t.Fatalf("expected OverlayVisStudio on 'W', got %v", app.overlay)
 	}
 	view := app.View()
-	if !strings.Contains(view, "Visualizer Studio") || !strings.Contains(view, "Palette") {
-		t.Fatalf("expected Studio view to render header & Palette panel, got:\n%s", view)
+	if !strings.Contains(view, "Visualizer Studio") || !strings.Contains(view, "Composition") {
+		t.Fatalf("expected Studio view to render header & Composition panel, got:\n%s", view)
 	}
+
+	// Switch to Layer 1 tab ('2') and Layer 2 tab ('3'), then back to General ('1').
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	if app.studioTab != 1 {
+		t.Fatalf("expected studioTab=1 on '2', got %d", app.studioTab)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
+	if app.studioTab != 2 {
+		t.Fatalf("expected studioTab=2 on '3', got %d", app.studioTab)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
 
 	// Randomize ('r') and save ('s').
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 	app.studioCfg.Name = "Studio ASCII"
-	app.studioCfg.Style = "ascii"
+	app.studioCfg.Layer1 = &config.VisLayerConfig{Style: "ascii", Glyphs: " .:-=+*#%@", BarWidth: 2, Gap: 1}
+	app.studioCfg.Layer2 = &config.VisLayerConfig{Style: "none", BarWidth: 2, Gap: 1}
+	app.studioCfg.Layout = "single"
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
 	if app.overlay != OverlayNone {
 		t.Fatalf("expected Studio to close after save")
@@ -81,6 +94,27 @@ func TestVisStudioOpenRandomizeSaveAndRenderASCII(t *testing.T) {
 	out := app.vis.Render(app.frame, 48, 8, Themes[2])
 	if strings.TrimSpace(out) == "" {
 		t.Fatalf("expected non-empty ASCII render from saved studio preset")
+	}
+}
+
+func TestTwoSlotSplitAndOverlayLayouts(t *testing.T) {
+	v := NewVisualizer(VisCava)
+	frame := audio.Frame{Bars: []float64{0.3, 0.7, 0.9, 0.4, 0.6, 0.2}, Wave: []float64{0.1, 0.5, -0.4, 0.2}, Bass: 0.7, RMS: 0.5}
+	for _, layout := range []string{"overlay", "split-v", "split-h"} {
+		cfg := config.CustomVisConfig{
+			Name:      "TwoSlot " + layout,
+			Layout:    layout,
+			Split:     40,
+			Swap:      layout == "split-v",
+			Speed:     1.0,
+			BeatBoost: 0.8,
+			Layer1:    &config.VisLayerConfig{Style: "stars", Colors: []string{"#05d9e8", "#7aa2f7"}, BarWidth: 2, Gap: 1},
+			Layer2:    &config.VisLayerConfig{Style: "bars", Mirror: true, Colors: []string{"#ff7edb", "#ff2a6d"}, BarWidth: 2, Gap: 1},
+		}
+		out := v.renderCustom(cfg, frame, 48, 8, Themes[2])
+		if strings.TrimSpace(out) == "" || len(strings.Split(out, "\n")) != 8 {
+			t.Fatalf("unexpected %s render output (rows=%d)", layout, len(strings.Split(out, "\n")))
+		}
 	}
 }
 

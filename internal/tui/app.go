@@ -86,6 +86,7 @@ type App struct {
 	customVisModTime time.Time
 
 	// Embedded Visualizer Studio state ('W')
+	studioTab           int
 	studioCfg           config.CustomVisConfig
 	studioCursor        int
 	studioEditing       bool

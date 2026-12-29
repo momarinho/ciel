@@ -16,28 +16,141 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+// VisLayerConfig defines one independent layer inside a CustomVisConfig.
+type VisLayerConfig struct {
+	Style    string   `toml:"style"`              // none | bars | wave | dots | blocks | braille | ascii | shader | stars
+	Glyphs   string   `toml:"glyphs,omitempty"`   // custom glyph ramp (low -> high)
+	Colors   []string `toml:"colors,omitempty"`   // optional hex color gradient (low -> peak)
+	Shader   string   `toml:"shader,omitempty"`   // formula when style == "shader"
+	Mirror   bool     `toml:"mirror,omitempty"`   // vertical/center mirroring
+	Invert   bool     `toml:"invert,omitempty"`   // flip upside down
+	PeakCap  bool     `toml:"peak_cap,omitempty"` // peak caps on bars/blocks
+	BarWidth int      `toml:"bar_width,omitempty"`
+	Gap      int      `toml:"gap,omitempty"`
+}
+
+func normalizeLayerStyle(raw string, allowNone bool) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch s {
+	case "bars", "wave", "dots", "blocks", "braille", "ascii", "shader", "stars":
+		return s
+	case "mirror":
+		return "bars"
+	case "none":
+		if allowNone {
+			return "none"
+		}
+		return "bars"
+	default:
+		if allowNone {
+			return "none"
+		}
+		return "bars"
+	}
+}
+
+// Normalize clamps fields for a single visualizer layer.
+func (l *VisLayerConfig) Normalize(allowNone bool) {
+	if strings.EqualFold(strings.TrimSpace(l.Style), "mirror") {
+		l.Mirror = true
+	}
+	l.Style = normalizeLayerStyle(l.Style, allowNone)
+	if l.BarWidth < 1 || l.BarWidth > 6 {
+		l.BarWidth = 2
+	}
+	if l.Gap < 0 || l.Gap > 4 {
+		l.Gap = 1
+	}
+}
+
 // CustomVisConfig defines a declarative, hot-reloadable visualizer loaded from
 // ~/.config/ciel/visualizers/*.toml.
 type CustomVisConfig struct {
-	Name        string   `toml:"name"`
-	Slug        string   `toml:"slug"`
-	Author      string   `toml:"author"`
-	Description string   `toml:"description"`
-	Style       string   `toml:"style"`  // bars | mirror | wave | dots | blocks | braille | ascii | shader | stars
-	Glyphs      string   `toml:"glyphs"` // custom glyph ramp (low -> high)
-	Colors      []string `toml:"colors"` // optional hex color gradient (low -> peak)
-	Shader      string   `toml:"shader,omitempty"`
-	Layers      []string `toml:"layers,omitempty"` // optional stacked layers, e.g. ["stars", "shader", "bars"]
-	Mirror      bool     `toml:"mirror"`
-	Invert      bool     `toml:"invert"`
-	PeakCap     bool     `toml:"peak_cap"`
-	BarWidth    int      `toml:"bar_width"`
-	Gap         int      `toml:"gap"`
-	Speed       float64  `toml:"speed"`
-	BeatBoost   float64  `toml:"beat_boost"`
+	Name        string          `toml:"name"`
+	Slug        string          `toml:"slug"`
+	Author      string          `toml:"author"`
+	Description string          `toml:"description"`
+	Style       string          `toml:"style"`  // legacy / primary style
+	Glyphs      string          `toml:"glyphs"` // custom glyph ramp (low -> high)
+	Colors      []string        `toml:"colors"` // optional hex color gradient (low -> peak)
+	Shader      string          `toml:"shader,omitempty"`
+	Layers      []string        `toml:"layers,omitempty"` // legacy stacked styles
+	Mirror      bool            `toml:"mirror"`
+	Invert      bool            `toml:"invert"`
+	PeakCap     bool            `toml:"peak_cap"`
+	BarWidth    int             `toml:"bar_width"`
+	Gap         int             `toml:"gap"`
+	Speed       float64         `toml:"speed"`
+	BeatBoost   float64         `toml:"beat_boost"`
+	Layout      string          `toml:"layout,omitempty"` // single | overlay | split-v | split-h
+	Split       int             `toml:"split,omitempty"`  // 20..80 (% for Layer 1)
+	Swap        bool            `toml:"swap,omitempty"`   // swap Layer 1 <-> Layer 2
+	Layer1      *VisLayerConfig `toml:"layer1,omitempty"`
+	Layer2      *VisLayerConfig `toml:"layer2,omitempty"`
 
 	FilePath string    `toml:"-"`
 	ModTime  time.Time `toml:"-"`
+}
+
+// EffectiveLayers returns normalized Layer 1, Layer 2, and composition layout,
+// synthesizing them seamlessly from legacy single-style configs when needed.
+func (c *CustomVisConfig) EffectiveLayers() (l1, l2 VisLayerConfig, layout string) {
+	if c.Layer1 != nil {
+		l1 = *c.Layer1
+		if c.Layer1.Colors != nil {
+			l1.Colors = append([]string(nil), c.Layer1.Colors...)
+		}
+	} else {
+		l1 = VisLayerConfig{
+			Style:    c.Style,
+			Glyphs:   c.Glyphs,
+			Colors:   append([]string(nil), c.Colors...),
+			Shader:   c.Shader,
+			Mirror:   c.Mirror,
+			Invert:   c.Invert,
+			PeakCap:  c.PeakCap,
+			BarWidth: c.BarWidth,
+			Gap:      c.Gap,
+		}
+		if len(c.Layers) > 0 {
+			l1.Style = c.Layers[0]
+		}
+	}
+	l1.Normalize(false)
+
+	if c.Layer2 != nil {
+		l2 = *c.Layer2
+		if c.Layer2.Colors != nil {
+			l2.Colors = append([]string(nil), c.Layer2.Colors...)
+		}
+	} else if len(c.Layers) >= 2 {
+		l2 = VisLayerConfig{
+			Style:    c.Layers[1],
+			Glyphs:   c.Glyphs,
+			Colors:   append([]string(nil), c.Colors...),
+			Shader:   c.Shader,
+			Mirror:   c.Mirror,
+			Invert:   c.Invert,
+			PeakCap:  c.PeakCap,
+			BarWidth: c.BarWidth,
+			Gap:      c.Gap,
+		}
+	} else {
+		l2 = VisLayerConfig{Style: "none", BarWidth: 2, Gap: 1}
+	}
+	l2.Normalize(true)
+
+	switch strings.ToLower(strings.TrimSpace(c.Layout)) {
+	case "single", "overlay", "split-v", "split-h":
+		layout = strings.ToLower(strings.TrimSpace(c.Layout))
+	default:
+		if l2.Style != "none" {
+			layout = "overlay"
+		} else {
+			layout = "single"
+		}
+	}
+	return l1, l2, layout
 }
 
 // Normalize clamps and fills defaults for a custom visualizer preset.
@@ -86,6 +199,25 @@ func (c *CustomVisConfig) Normalize(filename string) {
 		c.BeatBoost = 0
 	} else if c.BeatBoost > 2.5 {
 		c.BeatBoost = 2.5
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Layout)) {
+	case "single", "overlay", "split-v", "split-h":
+		c.Layout = strings.ToLower(strings.TrimSpace(c.Layout))
+	default:
+		if c.Layer2 != nil && !strings.EqualFold(c.Layer2.Style, "none") && strings.TrimSpace(c.Layer2.Style) != "" {
+			c.Layout = "overlay"
+		} else {
+			c.Layout = "single"
+		}
+	}
+	if c.Split < 20 || c.Split > 80 {
+		c.Split = 50
+	}
+	if c.Layer1 != nil {
+		c.Layer1.Normalize(false)
+	}
+	if c.Layer2 != nil {
+		c.Layer2.Normalize(true)
 	}
 	if c.Description == "" {
 		c.Description = "custom " + c.Style + " visualizer"

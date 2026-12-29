@@ -501,7 +501,7 @@ func (a *App) renderFooter(w int) string {
 	case OverlayVisPicker:
 		hints = joinH(h("↑↓", "preview"), h("n", "new studio"), h("e", "edit"), h("/", "filter"), h("Enter", "save"), h("Esc", "cancel"))
 	case OverlayVisStudio:
-		hints = joinH(h("↑↓", "field"), h("←→", "adjust"), h("Enter", "edit"), h("r", "random"), h("c/i", "share"), h("s", "save"), h("Esc", "revert"))
+		hints = joinH(h("Tab/1-3", "layer"), h("↑↓", "field"), h("←→", "adjust"), h("Enter", "edit"), h("r", "random"), h("c/i", "share"), h("s", "save"), h("Esc", "revert"))
 	case OverlayAddURL:
 		hints = joinH(h("Enter", "import"), h("Esc", "cancel"))
 	case OverlaySearch:

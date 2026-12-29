@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 )
@@ -44,49 +43,33 @@ func studioDemoFrame(phase float64, w int) audio.Frame {
 	}
 }
 
-type studioGlyphPreset struct {
-	label  string
-	glyphs string
+var studioTabNames = []string{"General", "Layer 1", "Layer 2"}
+
+var studioL1Styles = []string{"bars", "wave", "dots", "blocks", "braille", "ascii", "shader", "stars"}
+var studioL2Styles = []string{"none", "bars", "wave", "dots", "blocks", "braille", "ascii", "shader", "stars"}
+var studioLayouts = []string{"overlay", "split-v", "split-h", "single"}
+
+var studioGlyphPresets = []struct{ label, glyphs string }{
+	{"Blocks", " ▁▂▃▄▅▆▇█"},
+	{"Shade", " ░▒▓█"},
+	{"ASCII", " .:-=+*#%@"},
+	{"Minimal", " ·:+X#"},
+	{"Binary", " .01"},
+	{"Slash", ` .\/+*#`},
 }
 
-var studioGlyphPresets = []studioGlyphPreset{
-	{label: "Blocks", glyphs: " ▁▂▃▄▅▆▇█"},
-	{label: "Shade", glyphs: " ░▒▓█"},
-	{label: "ASCII", glyphs: " .:-=+*#%@"},
-	{label: "Minimal", glyphs: " ·:+X#"},
-	{label: "Binary", glyphs: " .01"},
-	{label: "Slash", glyphs: ` .\/+*#`},
-}
-
-type studioColorPreset struct {
+var studioColorPresets = []struct {
 	label  string
 	colors []string
-}
-
-var studioColorPresets = []studioColorPreset{
-	{label: "Theme", colors: nil},
-	{label: "Synthwave", colors: []string{"#05d9e8", "#7aa2f7", "#ff7edb", "#ff2a6d"}},
-	{label: "Cyberpunk", colors: []string{"#05d9e8", "#d1f7ff", "#f9c80e", "#ff2a6d"}},
-	{label: "Matrix", colors: []string{"#0e6b24", "#26a641", "#39d353", "#b7ffc8"}},
-	{label: "Amber CRT", colors: []string{"#996300", "#cc8800", "#ffb000", "#ffe082"}},
-	{label: "Fire", colors: []string{"#7f1d1d", "#ea580c", "#facc15", "#fef08a"}},
-	{label: "Ocean", colors: []string{"#0c4a6e", "#0284c7", "#38bdf8", "#e0f2fe"}},
-	{label: "Mono", colors: []string{"#475569", "#94a3b8", "#e2e8f0", "#ffffff"}},
-}
-
-var studioStyles = []string{"shader", "ascii", "bars", "mirror", "wave", "dots", "blocks", "braille", "stars"}
-
-var studioLayerCombos = []struct {
-	label  string
-	layers []string
 }{
-	{label: "None (single)", layers: nil},
-	{label: "stars + wave", layers: []string{"stars", "wave"}},
-	{label: "stars + mirror", layers: []string{"stars", "mirror"}},
-	{label: "stars + shader", layers: []string{"stars", "shader"}},
-	{label: "shader + bars", layers: []string{"shader", "bars"}},
-	{label: "shader + wave", layers: []string{"shader", "wave"}},
-	{label: "wave + dots", layers: []string{"wave", "dots"}},
+	{"Theme", nil},
+	{"Synthwave", []string{"#05d9e8", "#7aa2f7", "#ff7edb", "#ff2a6d"}},
+	{"Cyberpunk", []string{"#05d9e8", "#d1f7ff", "#f9c80e", "#ff2a6d"}},
+	{"Matrix", []string{"#0e6b24", "#26a641", "#39d353", "#b7ffc8"}},
+	{"Amber CRT", []string{"#996300", "#cc8800", "#ffb000", "#ffe082"}},
+	{"Fire", []string{"#7f1d1d", "#ea580c", "#facc15", "#fef08a"}},
+	{"Ocean", []string{"#0c4a6e", "#0284c7", "#38bdf8", "#e0f2fe"}},
+	{"Mono", []string{"#475569", "#94a3b8", "#e2e8f0", "#ffffff"}},
 }
 
 type studioFieldKind int
@@ -108,116 +91,92 @@ type studioField struct {
 	set    func(*App, string)
 }
 
+func defaultGlyphsForStyle(style string) string {
+	switch style {
+	case "ascii", "shader":
+		return " .:-=+*#%@"
+	case "blocks":
+		return " ░▒▓█"
+	case "dots":
+		return " ·●"
+	default:
+		return " ▁▂▃▄▅▆▇█"
+	}
+}
+
 func (a *App) openVisStudio(existing *config.CustomVisConfig) {
 	a.studioPrevMode = a.vis.Mode
 	a.studioPrevCustomIdx = a.vis.CustomIdx
+	a.studioTab = 0
 	a.studioCursor = 0
 	a.studioEditing = false
 	a.studioInput = ""
+
 	if existing != nil {
 		cp := *existing
-		if existing.Colors != nil {
-			cp.Colors = append([]string(nil), existing.Colors...)
+		l1, l2, layout := cp.EffectiveLayers()
+		cp.Layer1 = &l1
+		cp.Layer2 = &l2
+		cp.Layout = layout
+		if cp.Split < 20 || cp.Split > 80 {
+			cp.Split = 50
 		}
 		a.studioCfg = cp
 	} else {
+		l1 := config.VisLayerConfig{
+			Style:    "stars",
+			Glyphs:   " .:-=+*#%@",
+			Colors:   []string{"#05d9e8", "#7aa2f7", "#ff7edb", "#ff2a6d"},
+			BarWidth: 2,
+			Gap:      1,
+		}
+		l2 := config.VisLayerConfig{
+			Style:    "bars",
+			Glyphs:   " ▁▂▃▄▅▆▇█",
+			Colors:   []string{"#05d9e8", "#7aa2f7", "#ff7edb", "#ff2a6d"},
+			Mirror:   true,
+			PeakCap:  true,
+			BarWidth: 2,
+			Gap:      1,
+		}
 		a.studioCfg = config.CustomVisConfig{
-			Name:        "My Visualizer",
-			Slug:        "my-visualizer",
-			Author:      "",
-			Description: "custom ascii visualizer",
-			Style:       "ascii",
-			Glyphs:      " .:-=+*#%@",
-			Colors:      []string{"#05d9e8", "#7aa2f7", "#ff7edb", "#ff2a6d"},
-			Mirror:      true,
-			PeakCap:     true,
-			BarWidth:    2,
-			Gap:         1,
-			Speed:       1.0,
-			BeatBoost:   1.0,
+			Name:      "My Visualizer",
+			Slug:      "my-visualizer",
+			Style:     "bars",
+			Layout:    "overlay",
+			Split:     50,
+			Speed:     1.0,
+			BeatBoost: 1.0,
+			Layer1:    &l1,
+			Layer2:    &l2,
 		}
 	}
 	a.overlay = OverlayVisStudio
 }
 
-func (a *App) studioUsesAny(styles ...string) bool {
-	if len(a.studioCfg.Layers) > 0 {
-		for _, l := range a.studioCfg.Layers {
-			for _, want := range styles {
-				if l == want {
-					return true
-				}
-			}
-		}
-		return false
+func (a *App) ensureStudioLayers() (*config.VisLayerConfig, *config.VisLayerConfig) {
+	if a.studioCfg.Layer1 == nil || a.studioCfg.Layer2 == nil {
+		l1, l2, layout := a.studioCfg.EffectiveLayers()
+		a.studioCfg.Layer1 = &l1
+		a.studioCfg.Layer2 = &l2
+		a.studioCfg.Layout = layout
 	}
-	for _, want := range styles {
-		if a.studioCfg.Style == want {
-			return true
-		}
-	}
-	return false
+	return a.studioCfg.Layer1, a.studioCfg.Layer2
 }
 
 func (a *App) studioFields() []studioField {
-	textF := func(label string, get func(*App) *string) studioField {
-		return studioField{
-			label: label, kind: stText,
-			value: func(a *App) string {
-				if strings.TrimSpace(*get(a)) == "" {
-					return "(empty)"
-				}
-				return *get(a)
-			},
-			text: func(a *App) string { return *get(a) },
-			set:  func(a *App, v string) { *get(a) = v },
-		}
+	l1, l2 := a.ensureStudioLayers()
+	switch a.studioTab {
+	case 1:
+		return a.layerFields(l1, false)
+	case 2:
+		return a.layerFields(l2, true)
+	default:
+		return a.generalFields(l2)
 	}
-	boolF := func(label string, get func(*App) *bool) studioField {
-		return studioField{
-			label: label, kind: stBool,
-			value: func(a *App) string {
-				if *get(a) {
-					return "ON"
-				}
-				return "OFF"
-			},
-			adjust: func(a *App, _ int) { *get(a) = !*get(a) },
-		}
-	}
-	intF := func(label string, get func(*App) *int, minV, maxV int) studioField {
-		return studioField{
-			label: label, kind: stInt,
-			value: func(a *App) string { return fmt.Sprintf("%d", *get(a)) },
-			adjust: func(a *App, dir int) {
-				v := *get(a) + dir
-				if v < minV {
-					v = minV
-				}
-				if v > maxV {
-					v = maxV
-				}
-				*get(a) = v
-			},
-		}
-	}
-	floatF := func(label string, get func(*App) *float64, step, minV, maxV float64) studioField {
-		return studioField{
-			label: label, kind: stFloat,
-			value: func(a *App) string { return fmt.Sprintf("%.1fx", *get(a)) },
-			adjust: func(a *App, dir int) {
-				v := *get(a) + float64(dir)*step
-				if v < minV {
-					v = minV
-				}
-				if v > maxV {
-					v = maxV
-				}
-				*get(a) = v
-			},
-		}
-	}
+}
 
+func (a *App) generalFields(l2 *config.VisLayerConfig) []studioField {
 	out := []studioField{
 		{
 			label: "Name", kind: stText,
@@ -229,117 +188,161 @@ func (a *App) studioFields() []studioField {
 				}
 			},
 		},
-		textF("Author", func(a *App) *string { return &a.studioCfg.Author }),
 		{
-			label: "Style", kind: stChoice,
-			value: func(a *App) string { return a.studioCfg.Style },
-			adjust: func(a *App, dir int) {
-				idx := 0
-				for i, s := range studioStyles {
-					if s == a.studioCfg.Style {
-						idx = i
-						break
-					}
+			label: "Author", kind: stText,
+			value: func(a *App) string {
+				if strings.TrimSpace(a.studioCfg.Author) == "" {
+					return "(empty)"
 				}
-				next := studioStyles[(idx+dir+len(studioStyles))%len(studioStyles)]
-				a.studioCfg.Style = next
-				switch next {
-				case "ascii", "shader":
-					a.studioCfg.Glyphs = " .:-=+*#%@"
-				case "blocks":
-					a.studioCfg.Glyphs = " ░▒▓█"
-				case "dots":
-					a.studioCfg.Glyphs = " ·●"
-				case "bars", "mirror":
-					a.studioCfg.Glyphs = " ▁▂▃▄▅▆▇█"
-				}
+				return a.studioCfg.Author
 			},
+			text: func(a *App) string { return a.studioCfg.Author },
+			set:  func(a *App, v string) { a.studioCfg.Author = strings.TrimSpace(v) },
 		},
 		{
-			label: "Layers", kind: stChoice,
-			value: func(a *App) string {
-				if len(a.studioCfg.Layers) == 0 {
-					return "None (single)"
-				}
-				return strings.Join(a.studioCfg.Layers, " + ")
-			},
+			label: "Layout", kind: stChoice,
+			value: func(a *App) string { return a.studioCfg.Layout },
 			adjust: func(a *App, dir int) {
-				cur, idx := strings.Join(a.studioCfg.Layers, "+"), 0
-				for i, lc := range studioLayerCombos {
-					if strings.Join(lc.layers, "+") == cur {
+				idx := 0
+				for i, l := range studioLayouts {
+					if l == a.studioCfg.Layout {
 						idx = i
 						break
 					}
 				}
-				next := studioLayerCombos[(idx+dir+len(studioLayerCombos))%len(studioLayerCombos)]
-				if next.layers == nil {
-					a.studioCfg.Layers = nil
-				} else {
-					a.studioCfg.Layers = append([]string(nil), next.layers...)
-				}
-			},
-			text: func(a *App) string { return strings.Join(a.studioCfg.Layers, ", ") },
-			set: func(a *App, v string) {
-				var list []string
-				for _, p := range strings.Split(v, ",") {
-					if s := strings.TrimSpace(p); s != "" {
-						list = append(list, s)
-					}
-				}
-				a.studioCfg.Layers = list
+				a.studioCfg.Layout = studioLayouts[(idx+dir+len(studioLayouts))%len(studioLayouts)]
 			},
 		},
 	}
-	if a.studioUsesAny("shader") {
+	if a.studioCfg.Layout == "split-v" || a.studioCfg.Layout == "split-h" {
+		out = append(out, studioField{
+			label: "Split %", kind: stInt,
+			value: func(a *App) string { return fmt.Sprintf("%d%% / %d%%", a.studioCfg.Split, 100-a.studioCfg.Split) },
+			adjust: func(a *App, dir int) {
+				v := a.studioCfg.Split + dir*5
+				if v < 20 {
+					v = 20
+				}
+				if v > 80 {
+					v = 80
+				}
+				a.studioCfg.Split = v
+			},
+		})
+	}
+	if l2.Style != "none" && a.studioCfg.Layout != "single" {
+		out = append(out, studioField{
+			label: "Swap L1↔L2", kind: stBool,
+			value: func(a *App) string {
+				if a.studioCfg.Swap {
+					return "ON"
+				}
+				return "OFF"
+			},
+			adjust: func(a *App, _ int) { a.studioCfg.Swap = !a.studioCfg.Swap },
+		})
+	}
+	return append(out,
+		studioField{
+			label: "Speed", kind: stFloat,
+			value: func(a *App) string { return fmt.Sprintf("%.1fx", a.studioCfg.Speed) },
+			adjust: func(a *App, dir int) {
+				a.studioCfg.Speed = clampFloat(a.studioCfg.Speed+float64(dir)*0.2, 0.2, 3.0)
+			},
+		},
+		studioField{
+			label: "Beat boost", kind: stFloat,
+			value: func(a *App) string { return fmt.Sprintf("%.1fx", a.studioCfg.BeatBoost) },
+			adjust: func(a *App, dir int) {
+				a.studioCfg.BeatBoost = clampFloat(a.studioCfg.BeatBoost+float64(dir)*0.2, 0.0, 2.5)
+			},
+		},
+	)
+}
+
+func (a *App) layerFields(layer *config.VisLayerConfig, allowNone bool) []studioField {
+	styles := studioL1Styles
+	if allowNone {
+		styles = studioL2Styles
+	}
+	out := []studioField{
+		{
+			label: "Style", kind: stChoice,
+			value: func(a *App) string { return layer.Style },
+			adjust: func(a *App, dir int) {
+				idx := 0
+				for i, s := range styles {
+					if s == layer.Style {
+						idx = i
+						break
+					}
+				}
+				next := styles[(idx+dir+len(styles))%len(styles)]
+				layer.Style = next
+				layer.Glyphs = defaultGlyphsForStyle(next)
+				if next == "shader" && strings.TrimSpace(layer.Shader) == "" {
+					layer.Shader = studioShaderPresets[0].expr
+				}
+				if allowNone && next != "none" && a.studioCfg.Layout == "single" {
+					a.studioCfg.Layout = "overlay"
+				}
+			},
+		},
+	}
+	if layer.Style == "none" {
+		return out
+	}
+	if layer.Style == "shader" {
 		out = append(out, studioField{
 			label: "Shader", kind: stChoice,
 			value: func(a *App) string {
 				for _, sp := range studioShaderPresets {
-					if sp.expr == a.studioCfg.Shader || (strings.TrimSpace(a.studioCfg.Shader) == "" && sp.label == studioShaderPresets[0].label) {
+					if sp.expr == layer.Shader || (strings.TrimSpace(layer.Shader) == "" && sp.label == studioShaderPresets[0].label) {
 						return sp.label
 					}
 				}
-				return a.studioCfg.Shader
+				return layer.Shader
 			},
 			adjust: func(a *App, dir int) {
 				idx := 0
 				for i, sp := range studioShaderPresets {
-					if sp.expr == a.studioCfg.Shader {
+					if sp.expr == layer.Shader {
 						idx = i
 						break
 					}
 				}
-				a.studioCfg.Shader = studioShaderPresets[(idx+dir+len(studioShaderPresets))%len(studioShaderPresets)].expr
+				layer.Shader = studioShaderPresets[(idx+dir+len(studioShaderPresets))%len(studioShaderPresets)].expr
 			},
-			text: func(a *App) string { return a.studioCfg.Shader },
-			set:  func(a *App, v string) { a.studioCfg.Shader = strings.TrimSpace(v) },
+			text: func(a *App) string { return layer.Shader },
+			set:  func(a *App, v string) { layer.Shader = strings.TrimSpace(v) },
 		})
 	}
-	if a.studioUsesAny("bars", "mirror", "blocks", "dots", "ascii", "shader") {
+	switch layer.Style {
+	case "bars", "blocks", "dots", "ascii", "shader":
 		out = append(out, studioField{
 			label: "Glyph ramp", kind: stChoice,
 			value: func(a *App) string {
 				for _, gp := range studioGlyphPresets {
-					if gp.glyphs == a.studioCfg.Glyphs {
+					if gp.glyphs == layer.Glyphs {
 						return gp.label + "  " + gp.glyphs
 					}
 				}
-				return a.studioCfg.Glyphs
+				return layer.Glyphs
 			},
 			adjust: func(a *App, dir int) {
 				idx := 0
 				for i, gp := range studioGlyphPresets {
-					if gp.glyphs == a.studioCfg.Glyphs {
+					if gp.glyphs == layer.Glyphs {
 						idx = i
 						break
 					}
 				}
-				a.studioCfg.Glyphs = studioGlyphPresets[(idx+dir+len(studioGlyphPresets))%len(studioGlyphPresets)].glyphs
+				layer.Glyphs = studioGlyphPresets[(idx+dir+len(studioGlyphPresets))%len(studioGlyphPresets)].glyphs
 			},
-			text: func(a *App) string { return a.studioCfg.Glyphs },
+			text: func(a *App) string { return layer.Glyphs },
 			set: func(a *App, v string) {
 				if len([]rune(v)) >= 2 {
-					a.studioCfg.Glyphs = v
+					layer.Glyphs = v
 				}
 			},
 		})
@@ -347,7 +350,7 @@ func (a *App) studioFields() []studioField {
 	out = append(out, studioField{
 		label: "Colors", kind: stChoice,
 		value: func(a *App) string {
-			joined := strings.Join(a.studioCfg.Colors, ",")
+			joined := strings.Join(layer.Colors, ",")
 			for _, cp := range studioColorPresets {
 				if strings.Join(cp.colors, ",") == joined {
 					return cp.label
@@ -356,7 +359,7 @@ func (a *App) studioFields() []studioField {
 			return joined
 		},
 		adjust: func(a *App, dir int) {
-			joined, idx := strings.Join(a.studioCfg.Colors, ","), 0
+			joined, idx := strings.Join(layer.Colors, ","), 0
 			for i, cp := range studioColorPresets {
 				if strings.Join(cp.colors, ",") == joined {
 					idx = i
@@ -365,12 +368,12 @@ func (a *App) studioFields() []studioField {
 			}
 			next := studioColorPresets[(idx+dir+len(studioColorPresets))%len(studioColorPresets)]
 			if next.colors == nil {
-				a.studioCfg.Colors = nil
+				layer.Colors = nil
 			} else {
-				a.studioCfg.Colors = append([]string(nil), next.colors...)
+				layer.Colors = append([]string(nil), next.colors...)
 			}
 		},
-		text: func(a *App) string { return strings.Join(a.studioCfg.Colors, ", ") },
+		text: func(a *App) string { return strings.Join(layer.Colors, ", ") },
 		set: func(a *App, v string) {
 			var list []string
 			for _, p := range strings.Split(v, ",") {
@@ -378,63 +381,106 @@ func (a *App) studioFields() []studioField {
 					list = append(list, s)
 				}
 			}
-			a.studioCfg.Colors = list
+			layer.Colors = list
 		},
 	})
-	if a.studioUsesAny("bars", "mirror", "blocks", "dots", "ascii", "shader", "wave", "braille") {
-		out = append(out, boolF("Mirror", func(a *App) *bool { return &a.studioCfg.Mirror }))
-		out = append(out, boolF("Invert", func(a *App) *bool { return &a.studioCfg.Invert }))
+	if layer.Style != "stars" {
+		out = append(out,
+			studioField{
+				label: "Mirror", kind: stBool,
+				value: func(a *App) string {
+					if layer.Mirror {
+						return "ON"
+					}
+					return "OFF"
+				},
+				adjust: func(a *App, _ int) { layer.Mirror = !layer.Mirror },
+			},
+			studioField{
+				label: "Invert", kind: stBool,
+				value: func(a *App) string {
+					if layer.Invert {
+						return "ON"
+					}
+					return "OFF"
+				},
+				adjust: func(a *App, _ int) { layer.Invert = !layer.Invert },
+			},
+		)
 	}
-	if a.studioUsesAny("bars", "blocks") && !a.studioCfg.Mirror {
-		out = append(out, boolF("Peak cap", func(a *App) *bool { return &a.studioCfg.PeakCap }))
+	if (layer.Style == "bars" || layer.Style == "blocks") && !layer.Mirror {
+		out = append(out, studioField{
+			label: "Peak cap", kind: stBool,
+			value: func(a *App) string {
+				if layer.PeakCap {
+					return "ON"
+				}
+				return "OFF"
+			},
+			adjust: func(a *App, _ int) { layer.PeakCap = !layer.PeakCap },
+		})
 	}
-	if a.studioUsesAny("bars", "mirror", "blocks", "dots") {
-		out = append(out, intF("Bar width", func(a *App) *int { return &a.studioCfg.BarWidth }, 1, 6))
-		out = append(out, intF("Bar gap", func(a *App) *int { return &a.studioCfg.Gap }, 0, 4))
+	if layer.Style == "bars" || layer.Style == "blocks" || layer.Style == "dots" {
+		out = append(out,
+			studioField{
+				label: "Bar width", kind: stInt,
+				value: func(a *App) string { return fmt.Sprintf("%d", layer.BarWidth) },
+				adjust: func(a *App, dir int) {
+					layer.BarWidth = clampInt(layer.BarWidth+dir, 1, 6)
+				},
+			},
+			studioField{
+				label: "Bar gap", kind: stInt,
+				value: func(a *App) string { return fmt.Sprintf("%d", layer.Gap) },
+				adjust: func(a *App, dir int) {
+					layer.Gap = clampInt(layer.Gap+dir, 0, 4)
+				},
+			},
+		)
 	}
-	return append(out,
-		floatF("Speed", func(a *App) *float64 { return &a.studioCfg.Speed }, 0.2, 0.2, 3.0),
-		floatF("Beat boost", func(a *App) *float64 { return &a.studioCfg.BeatBoost }, 0.2, 0.0, 2.5),
-	)
+	return out
 }
 
 func (a *App) randomizeStudio() {
-	style := studioStyles[rand.IntN(len(studioStyles))]
-	a.studioCfg.Style = style
-	switch style {
-	case "ascii":
-		choices := []string{" .:-=+*#%@", " ·:+X#", " .01", ` .\/+*#`}
-		a.studioCfg.Glyphs = choices[rand.IntN(len(choices))]
-	case "blocks":
-		a.studioCfg.Glyphs = " ░▒▓█"
-	case "dots":
-		choices := []string{" ·●", " ·•", " .oO", " .*"}
-		a.studioCfg.Glyphs = choices[rand.IntN(len(choices))]
-	default:
-		choices := []string{" ▁▂▃▄▅▆▇█", " ░▒▓█"}
-		a.studioCfg.Glyphs = choices[rand.IntN(len(choices))]
+	l1, l2 := a.ensureStudioLayers()
+	randLayer := func(l *config.VisLayerConfig, styles []string) {
+		l.Style = styles[rand.IntN(len(styles))]
+		l.Glyphs = defaultGlyphsForStyle(l.Style)
+		if l.Style == "shader" {
+			l.Shader = studioShaderPresets[rand.IntN(len(studioShaderPresets))].expr
+		}
+		cp := studioColorPresets[rand.IntN(len(studioColorPresets))]
+		if cp.colors == nil {
+			l.Colors = nil
+		} else {
+			l.Colors = append([]string(nil), cp.colors...)
+		}
+		l.Mirror = rand.IntN(2) == 1
+		l.Invert = rand.IntN(4) == 0
+		l.PeakCap = rand.IntN(2) == 1
+		l.BarWidth = 1 + rand.IntN(3)
+		l.Gap = rand.IntN(2)
 	}
-	cp := studioColorPresets[rand.IntN(len(studioColorPresets))]
-	if cp.colors == nil {
-		a.studioCfg.Colors = nil
+	randLayer(l1, studioL1Styles)
+	randLayer(l2, studioL2Styles)
+	if l2.Style == "none" {
+		a.studioCfg.Layout = "single"
 	} else {
-		a.studioCfg.Colors = append([]string(nil), cp.colors...)
+		choices := []string{"overlay", "split-v", "split-h"}
+		a.studioCfg.Layout = choices[rand.IntN(len(choices))]
+		a.studioCfg.Split = 30 + rand.IntN(9)*5
 	}
-	a.studioCfg.Mirror = rand.IntN(2) == 1
-	a.studioCfg.Invert = rand.IntN(4) == 0
-	a.studioCfg.PeakCap = rand.IntN(2) == 1
-	a.studioCfg.BarWidth = 1 + rand.IntN(3)
-	a.studioCfg.Gap = rand.IntN(2)
+	a.studioCfg.Swap = rand.IntN(2) == 1
 	a.studioCfg.BeatBoost = float64(4+rand.IntN(14)) / 10.0
-	a.statusNotice = "randomized: " + a.studioCfg.Style
+	a.statusNotice = fmt.Sprintf("random: %s + %s (%s)", l1.Style, l2.Style, a.studioCfg.Layout)
 }
 
 func (a *App) saveStudioVisualizer() {
+	l1, _ := a.ensureStudioLayers()
 	dir := a.customVisDir
 	if dir == "" {
 		if d, err := config.CustomVisDir(); err == nil {
-			dir = d
-			a.customVisDir = d
+			dir, a.customVisDir = d, d
 		}
 	}
 	if dir == "" {
@@ -442,8 +488,10 @@ func (a *App) saveStudioVisualizer() {
 		return
 	}
 	a.studioCfg.Slug = config.SanitizeVisSlug(a.studioCfg.Name)
+	a.studioCfg.Style = l1.Style
+	a.studioCfg.Layers = nil
 	if strings.TrimSpace(a.studioCfg.Description) == "" || strings.HasPrefix(a.studioCfg.Description, "custom ") {
-		a.studioCfg.Description = "custom " + a.studioCfg.Style + " visualizer"
+		a.studioCfg.Description = "custom " + a.studioCfg.Layout + " visualizer"
 	}
 	path, err := config.SaveCustomVisualizer(dir, a.studioCfg)
 	if err != nil {
@@ -477,6 +525,9 @@ func copyTextToClipboard(text string) bool {
 
 func (a *App) handleVisStudioKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	fields := a.studioFields()
+	if a.studioCursor >= len(fields) {
+		a.studioCursor = max(0, len(fields)-1)
+	}
 	if a.studioEditing {
 		switch msg.String() {
 		case "esc":
@@ -487,10 +538,11 @@ func (a *App) handleVisStudioKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.studioInput = ""
 		case "enter":
 			if a.studioCursor == -1 {
-				// Importing a cielvis1:... share code.
 				if cv, err := config.DecodeShareCode(a.studioInput); err != nil {
 					a.statusNotice = err.Error()
 				} else {
+					l1, l2, layout := cv.EffectiveLayers()
+					cv.Layer1, cv.Layer2, cv.Layout = &l1, &l2, layout
 					a.studioCfg = cv
 					a.statusNotice = "imported: " + cv.Name
 				}
@@ -517,6 +569,18 @@ func (a *App) handleVisStudioKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.vis.Mode = a.studioPrevMode
 		a.vis.CustomIdx = a.studioPrevCustomIdx
 		a.overlay = OverlayNone
+	case "tab":
+		a.studioTab = (a.studioTab + 1) % len(studioTabNames)
+		a.studioCursor = 0
+	case "shift+tab":
+		a.studioTab = (a.studioTab - 1 + len(studioTabNames)) % len(studioTabNames)
+		a.studioCursor = 0
+	case "1":
+		a.studioTab, a.studioCursor = 0, 0
+	case "2":
+		a.studioTab, a.studioCursor = 1, 0
+	case "3":
+		a.studioTab, a.studioCursor = 2, 0
 	case "s":
 		a.saveStudioVisualizer()
 	case "r":
@@ -562,88 +626,4 @@ func (a *App) handleVisStudioKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return a, nil
-}
-
-func (a *App) renderVisStudio(w, h int) string {
-	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
-	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
-	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
-	line := lipgloss.NewStyle().Foreground(a.theme.Border)
-
-	fields := a.studioFields()
-	if a.studioCursor >= len(fields) {
-		a.studioCursor = max(0, len(fields)-1)
-	}
-	right := fmt.Sprintf("%d/%d", max(1, a.studioCursor+1), len(fields))
-	title := "Visualizer Studio · " + a.studioCfg.Name
-	if a.frame.RMS < 0.015 && a.frame.Bass < 0.015 {
-		title += " · demo preview"
-	}
-	header := sectionHeader(title, right, w, accent, muted, line)
-	if a.studioEditing && a.studioCursor == -1 {
-		return header + "\n" + accent.Render("Import Share Code (cielvis1:...): ") + fg.Render(truncate(a.studioInput, max(8, w-38))+"█")
-	}
-
-	leftW := w
-	rightW := 0
-	split := w >= 78
-	if split {
-		rightW = clampInt(w/3, 24, 34)
-		leftW = w - rightW - 3
-	}
-
-	avail := max(1, h-1)
-	start := 0
-	if a.studioCursor >= avail {
-		start = a.studioCursor - avail + 1
-	}
-	leftLines := make([]string, 0, avail)
-	for i := start; i < len(fields) && len(leftLines) < avail; i++ {
-		f := fields[i]
-		lbl := padRight(truncate(f.label, 14), 14)
-		valAvail := max(8, leftW-18)
-		val := f.value(a)
-		if a.studioEditing && i == a.studioCursor {
-			val = a.studioInput + "█"
-		} else if f.kind != stText {
-			val = "< " + truncate(val, max(4, valAvail-4)) + " >"
-		} else {
-			val = truncate(val, valAvail)
-		}
-		row := lbl + "  " + val
-		if i == a.studioCursor {
-			leftLines = append(leftLines, accent.Render("▸ "+truncate(row, max(8, leftW-2))))
-		} else {
-			leftLines = append(leftLines, fg.Render("  "+truncate(row, max(8, leftW-2))))
-		}
-	}
-
-	if !split {
-		lines := append([]string{header}, leftLines...)
-		for len(lines) < h {
-			lines = append(lines, "")
-		}
-		return strings.Join(lines[:h], "\n")
-	}
-
-	// Right column: live gradient bar + active ASCII ramp + save target.
-	styles := customGradientStyles(min(18, max(8, rightW-4)), a.studioCfg.Colors, a.theme)
-	var grad strings.Builder
-	for _, st := range styles {
-		grad.WriteString(st.Render("█"))
-	}
-	slug := config.SanitizeVisSlug(a.studioCfg.Name)
-	target := "~/.config/ciel/visualizers/" + slug + ".toml"
-	rightLines := []string{
-		sectionHeader("Palette", "", rightW, fg.Bold(true), muted, line),
-		grad.String(),
-		"",
-		muted.Render("STYLE  ") + fg.Render(a.studioCfg.Style),
-		muted.Render("GLYPHS ") + fg.Render(truncate(a.studioCfg.Glyphs, max(6, rightW-7))),
-		muted.Render("FILE   ") + muted.Render(truncate(target, max(6, rightW-7))),
-		"",
-		muted.Render("r random · s save · Esc revert"),
-		muted.Render("c copy share · i import code"),
-	}
-	return header + "\n" + joinColumns(strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"), leftW, rightW, avail)
 }

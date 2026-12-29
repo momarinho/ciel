@@ -92,11 +92,113 @@ func customGradientStyles(height int, colors []string, t Theme) []lipgloss.Style
 	return out
 }
 
+func (v *Visualizer) renderCustomLayer(layer config.VisLayerConfig, speed, beatBoost float64, f audio.Frame, w, h int, t Theme) string {
+	if w < 1 || h < 1 || layer.Style == "none" {
+		return ""
+	}
+	sub := config.CustomVisConfig{
+		Style:     layer.Style,
+		Glyphs:    layer.Glyphs,
+		Colors:    layer.Colors,
+		Shader:    layer.Shader,
+		Mirror:    layer.Mirror,
+		Invert:    layer.Invert,
+		PeakCap:   layer.PeakCap,
+		BarWidth:  layer.BarWidth,
+		Gap:       layer.Gap,
+		Speed:     speed,
+		BeatBoost: beatBoost,
+	}
+	return v.renderCustomSingle(sub, f, w, h, t)
+}
+
 func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
-	if len(cv.Layers) > 0 {
+	if w < 1 || h < 1 {
+		return ""
+	}
+	// Preserve legacy multi-layer stacks (3+ layers) when no explicit Layer1/Layer2 exists.
+	if cv.Layer1 == nil && cv.Layer2 == nil && len(cv.Layers) > 2 {
 		return v.renderCustomLayered(cv, f, w, h, t)
 	}
-	return v.renderCustomSingle(cv, f, w, h, t)
+	l1, l2, layout := cv.EffectiveLayers()
+	if cv.Swap && l2.Style != "none" {
+		l1, l2 = l2, l1
+	}
+	if layout == "single" || l2.Style == "none" {
+		return v.renderCustomLayer(l1, cv.Speed, cv.BeatBoost, f, w, h, t)
+	}
+
+	splitPct := cv.Split
+	if splitPct < 20 || splitPct > 80 {
+		splitPct = 50
+	}
+
+	switch layout {
+	case "split-v":
+		w1 := clampInt((w*splitPct)/100, 4, max(4, w-4))
+		w2 := max(1, w-w1)
+		leftRows := strings.Split(v.renderCustomLayer(l1, cv.Speed, cv.BeatBoost, f, w1, h, t), "\n")
+		rightRows := strings.Split(v.renderCustomLayer(l2, cv.Speed, cv.BeatBoost, f, w2, h, t), "\n")
+		out := make([]string, h)
+		for r := 0; r < h; r++ {
+			lr, rr := "", ""
+			if r < len(leftRows) {
+				lr = leftRows[r]
+			}
+			if r < len(rightRows) {
+				rr = rightRows[r]
+			}
+			out[r] = strings.Join(parseStyledCells(lr, w1), "") + strings.Join(parseStyledCells(rr, w2), "")
+		}
+		return strings.Join(out, "\n")
+
+	case "split-h":
+		h1 := clampInt((h*splitPct)/100, 1, max(1, h-1))
+		h2 := max(1, h-h1)
+		top := strings.Split(v.renderCustomLayer(l1, cv.Speed, cv.BeatBoost, f, w, h1, t), "\n")
+		bot := strings.Split(v.renderCustomLayer(l2, cv.Speed, cv.BeatBoost, f, w, h2, t), "\n")
+		out := make([]string, 0, h)
+		for r := 0; r < h1; r++ {
+			if r < len(top) {
+				out = append(out, top[r])
+			} else {
+				out = append(out, strings.Repeat(" ", w))
+			}
+		}
+		for r := 0; r < h2; r++ {
+			if r < len(bot) {
+				out = append(out, bot[r])
+			} else {
+				out = append(out, strings.Repeat(" ", w))
+			}
+		}
+		return strings.Join(out[:h], "\n")
+
+	default: // "overlay" — L2 drawn transparently over L1
+		base := make([][]string, h)
+		for r := 0; r < h; r++ {
+			base[r] = make([]string, w)
+			for c := 0; c < w; c++ {
+				base[r][c] = " "
+			}
+		}
+		for _, layer := range []config.VisLayerConfig{l1, l2} {
+			rows := strings.Split(v.renderCustomLayer(layer, cv.Speed, cv.BeatBoost, f, w, h, t), "\n")
+			for r := 0; r < h && r < len(rows); r++ {
+				cells := parseStyledCells(rows[r], w)
+				for c := 0; c < w && c < len(cells); c++ {
+					if cells[c] != " " && cells[c] != "" {
+						base[r][c] = cells[c]
+					}
+				}
+			}
+		}
+		out := make([]string, h)
+		for r := 0; r < h; r++ {
+			out[r] = strings.Join(base[r], "")
+		}
+		return strings.Join(out, "\n")
+	}
 }
 
 func (v *Visualizer) renderCustomSingle(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
