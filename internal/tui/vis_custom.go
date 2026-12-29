@@ -16,7 +16,6 @@ func initCustomVisualizers(vis *Visualizer, cfgMode string, startVis VisMode) (d
 	if err != nil {
 		return "", 0, time.Time{}
 	}
-	_ = config.WriteExampleVisualizer(d)
 	if presets, err := config.LoadCustomVisualizers(d); err == nil {
 		vis.CustomPresets = presets
 	}
@@ -299,6 +298,7 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 	if custom := []rune(cv.Glyphs); len(custom) >= 2 {
 		ramp = custom
 	}
+	isBlocksRamp := string(ramp) == " ▁▂▃▄▅▆▇█"
 	styles := customGradientStyles(h, cv.Colors, t)
 	gapStr := strings.Repeat(" ", cv.Gap)
 	peakChar := strings.Repeat("▔", cv.BarWidth)
@@ -312,13 +312,19 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 	for row := 0; row < h; row++ {
 		var b strings.Builder
 		effRow := row
-		if cv.Invert {
+		if cv.Invert && !isMirror {
 			effRow = h - 1 - row
 		}
+		inverted := cv.Invert && !isMirror
 		colorIdx := h - 1 - effRow
+		rowDist := 0.0
 		if isMirror {
-			dist := math.Abs(float64(effRow)+0.5-mid) / max(0.5, mid)
-			colorIdx = clampInt(int(dist*float64(h-1)+0.5), 0, h-1)
+			inverted = float64(row)+0.5 > mid
+			rowDist = math.Abs(float64(row)+0.5-mid) - 0.5
+			if rowDist < 0 {
+				rowDist = 0
+			}
+			colorIdx = clampInt(int((rowDist/max(0.5, mid))*float64(h-1)+0.5), 0, h-1)
 		}
 		st := styles[colorIdx]
 
@@ -329,11 +335,7 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 			var cell float64
 			isPeak := false
 			if isMirror {
-				dist := math.Abs(float64(effRow)+0.5-mid) / max(0.5, mid)
-				barSpan := levels[i]
-				if barSpan >= dist {
-					cell = clampUnit((barSpan - dist) * float64(h))
-				}
+				cell = clampUnit(levels[i]*mid - rowDist)
 			} else {
 				barH := levels[i] * float64(h)
 				rowBase := float64(h - 1 - effRow)
@@ -352,6 +354,9 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 			gIdx := clampInt(int(cell*float64(len(ramp)-1)+0.5), 0, len(ramp)-1)
 			if gIdx == 0 {
 				b.WriteString(strings.Repeat(" ", cv.BarWidth))
+			} else if inverted && isBlocksRamp && gIdx < len(ramp)-1 {
+				comp := ramp[len(ramp)-1-gIdx]
+				b.WriteString(st.Reverse(true).Render(strings.Repeat(string(comp), cv.BarWidth)))
 			} else {
 				b.WriteString(st.Render(strings.Repeat(string(ramp[gIdx]), cv.BarWidth)))
 			}
