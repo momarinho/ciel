@@ -418,6 +418,15 @@ func (v *Visualizer) renderCustomShader(cv config.CustomVisConfig, f audio.Frame
 				val = 0
 			}
 			val = clampUnit(val)
+			if val <= cv.Threshold {
+				b.WriteByte(' ')
+				continue
+			}
+			contrast := cv.Contrast
+			if contrast <= 0 {
+				contrast = 1.0
+			}
+			val = clampUnit(math.Pow(val, 1.0/contrast))
 			gIdx := clampInt(int(val*float64(len(ramp)-1)+0.5), 0, len(ramp)-1)
 			if gIdx == 0 || val < 0.04 {
 				b.WriteByte(' ')

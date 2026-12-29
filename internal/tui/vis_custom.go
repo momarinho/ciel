@@ -116,6 +116,17 @@ func (v *Visualizer) renderCustomLayer(layer config.VisLayerConfig, speed, beatB
 		Speed:     effSpeed,
 		BeatBoost: beatBoost,
 		Density:   layer.Density,
+		BarCount:  layer.BarCount,
+		BarFill:   layer.BarFill,
+		RowGap:    layer.RowGap,
+		Thickness: layer.Thickness,
+		FillArea:  layer.FillArea,
+		ShowAxis:  layer.ShowAxis,
+		Contrast:  layer.Contrast,
+		Threshold: layer.Threshold,
+		WaveAmt:   layer.WaveAmt,
+		StarSet:   layer.StarSet,
+		Warp:      layer.Warp,
 	}
 	return v.renderCustomSingle(sub, effFrame, w, h, t)
 }
@@ -251,6 +262,20 @@ func (v *Visualizer) renderCustomStars(cv config.CustomVisConfig, f audio.Frame,
 		}
 	}
 	glyphs := []string{".", "·", "*", "+"}
+	switch cv.StarSet {
+	case "crosses":
+		glyphs = []string{".", "+", "x", "X"}
+	case "sparks":
+		glyphs = []string{".", "°", "*", "✦"}
+	case "pixels":
+		glyphs = []string{"·", "▪", "■", "█"}
+	case "ascii":
+		glyphs = []string{".", "-", "=", "*"}
+	}
+	warp := cv.Warp
+	if warp <= 0 {
+		warp = 1.0
+	}
 	speedMul := 0.3 + f.RMS*cv.BeatBoost*1.4
 	density := cv.Density
 	if density <= 0 {
@@ -265,8 +290,8 @@ func (v *Visualizer) renderCustomStars(cv config.CustomVisConfig, f audio.Frame,
 		if z < 0.05 {
 			z += 1.0
 		}
-		sx := int((s.x/z*0.5 + 0.5) * float64(w-1))
-		sy := int((s.y/z*0.5 + 0.5) * float64(h-1))
+		sx := int((s.x/z*0.5*warp + 0.5) * float64(w-1))
+		sy := int((s.y/z*0.5*warp + 0.5) * float64(h-1))
 		if sx < 0 || sx >= w || sy < 0 || sy >= h {
 			continue
 		}
@@ -381,8 +406,12 @@ func (v *Visualizer) renderCustomASCII(cv config.CustomVisConfig, f audio.Frame,
 				waveDensity = 1.0
 			}
 			waveOffset := 0.0
-			if level > 0.03 || f.RMS > 0.02 {
-				waveOffset = math.Sin(float64(x)*0.18*waveDensity+v.phase*cv.Speed*1.6) * 0.14 * (0.25 + f.RMS)
+			if (level > 0.03 || f.RMS > 0.02) && cv.WaveAmt > 0 {
+				waveOffset = math.Sin(float64(x)*0.18*waveDensity+v.phase*cv.Speed*1.6) * 0.14 * cv.WaveAmt * (0.25 + f.RMS)
+			}
+			contrast := cv.Contrast
+			if contrast <= 0 {
+				contrast = 1.0
 			}
 			var density float64
 			if cv.Mirror {
@@ -392,6 +421,11 @@ func (v *Visualizer) renderCustomASCII(cv config.CustomVisConfig, f audio.Frame,
 				rowRatio := float64(h-1-effRow) / float64(max(1, h-1))
 				density = clampUnit((level+waveOffset)*1.2 - rowRatio*0.9)
 			}
+			if density <= cv.Threshold {
+				b.WriteByte(' ')
+				continue
+			}
+			density = clampUnit(math.Pow(density, 1.0/contrast))
 			gIdx := clampInt(int(density*float64(len(ramp)-1)+0.5), 0, len(ramp)-1)
 			if gIdx == 0 || density < 0.04 {
 				b.WriteByte(' ')
@@ -411,6 +445,10 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 		step = 1
 	}
 	nBars := max(1, (w+cv.Gap)/step)
+	if cv.BarCount >= 4 {
+		nBars = min(cv.BarCount, max(1, (w+cv.Gap)/step))
+	}
+	leftPad := max(0, (w-(nBars*step-cv.Gap))/2)
 	levels := make([]float64, nBars)
 	peaks := make([]float64, nBars)
 	boost := 1.0 + f.Bass*cv.BeatBoost*0.4
@@ -445,6 +483,9 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 	lines := make([]string, h)
 	for row := 0; row < h; row++ {
 		var b strings.Builder
+		if leftPad > 0 {
+			b.WriteString(strings.Repeat(" ", leftPad))
+		}
 		effRow := row
 		if cv.Invert && !isMirror {
 			effRow = h - 1 - row
@@ -485,6 +526,14 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 				b.WriteString(styles[h-1].Render(peakChar))
 				continue
 			}
+			if cv.BarFill == "led" {
+				if cell < 0.18 {
+					b.WriteString(strings.Repeat(" ", cv.BarWidth))
+				} else {
+					b.WriteString(st.Render(strings.Repeat("▆", cv.BarWidth)))
+				}
+				continue
+			}
 			gIdx := clampInt(int(cell*float64(len(ramp)-1)+0.5), 0, len(ramp)-1)
 			if gIdx == 0 {
 				b.WriteString(strings.Repeat(" ", cv.BarWidth))
@@ -498,113 +547,4 @@ func (v *Visualizer) renderCustomBars(cv config.CustomVisConfig, f audio.Frame, 
 		lines[row] = b.String()
 	}
 	return strings.Join(lines, "\n")
-}
-
-func (v *Visualizer) renderCustomDots(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
-	styles := customGradientStyles(h, cv.Colors, t)
-	lines := make([]string, h)
-	dot := '●'
-	if custom := []rune(cv.Glyphs); len(custom) >= 2 {
-		dot = custom[len(custom)-1]
-	}
-	step := max(1, cv.BarWidth+cv.Gap)
-	mid := float64(h) / 2.0
-	boost := 1.0 + f.Bass*cv.BeatBoost*0.4
-
-	for row := 0; row < h; row++ {
-		var b strings.Builder
-		effRow := row
-		if cv.Invert {
-			effRow = h - 1 - row
-		}
-		thresh := float64(h-1-effRow) / float64(max(1, h-1))
-		colorIdx := h - 1 - effRow
-		if cv.Mirror {
-			thresh = math.Abs(float64(effRow)+0.5-mid) / max(0.5, mid)
-			colorIdx = clampInt(int(thresh*float64(h-1)+0.5), 0, h-1)
-		}
-		st := styles[colorIdx]
-		for x := 0; x < w; x++ {
-			if x%step >= cv.BarWidth {
-				b.WriteByte(' ')
-				continue
-			}
-			level := 0.0
-			if len(f.Bars) > 0 {
-				idx := (x * len(f.Bars)) / max(1, w)
-				level = clampUnit(f.Bars[min(idx, len(f.Bars)-1)] * boost)
-			}
-			if level >= thresh && level > 0.05 {
-				b.WriteString(st.Render(string(dot)))
-			} else {
-				b.WriteByte(' ')
-			}
-		}
-		lines[row] = b.String()
-	}
-	return strings.Join(lines, "\n")
-}
-
-func (v *Visualizer) renderCustomWave(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
-	pw, ph := w*2, h*4
-	canvas := newPixelCanvas(pw, ph)
-	stops := make([]rgb, 0, len(cv.Colors))
-	for _, c := range cv.Colors {
-		if parsed, ok := parseColorRGB(lipgloss.Color(strings.TrimSpace(c))); ok {
-			stops = append(stops, parsed)
-		}
-	}
-	cLow := rgb{56, 189, 248}
-	cHigh := rgb{251, 191, 36}
-	if p, ok := parseColorRGB(t.Accent); ok {
-		cLow = p
-	}
-	if p, ok := parseColorRGB(t.Peak); ok {
-		cHigh = p
-	}
-	if len(stops) >= 2 {
-		cLow = stops[0]
-		cHigh = stops[len(stops)-1]
-	} else if len(stops) == 1 {
-		cLow = stops[0]
-		cHigh = stops[0]
-	}
-
-	wave := f.Wave
-	if len(wave) == 0 {
-		wave = make([]float64, max(16, pw))
-		for i := range wave {
-			wave[i] = math.Sin(float64(i)*0.09+v.phase*cv.Speed) * 0.12
-		}
-	}
-	midY := float64(ph) * 0.5
-	amp := float64(ph) * 0.42 * (1.0 + f.Bass*cv.BeatBoost*0.3)
-	density := cv.Density
-	if density <= 0 {
-		density = 1.0
-	}
-	prevY := int(midY)
-	for x := 0; x < pw; x++ {
-		idx := int(float64(x)*density*float64(len(wave))/float64(max(1, pw))) % max(1, len(wave))
-		sample := clampFloat(wave[idx], -1, 1)
-		y := clampInt(int(midY-sample*amp), 0, ph-1)
-		col := lerpRGB(cLow, cHigh, math.Abs(sample))
-		if x == 0 {
-			canvas.set(x, y, col, 1.0, true)
-		} else {
-			y0, y1 := prevY, y
-			if y0 > y1 {
-				y0, y1 = y1, y0
-			}
-			for yy := y0; yy <= y1; yy++ {
-				canvas.set(x, yy, col, 1.0, true)
-			}
-		}
-		if cv.Mirror {
-			my := clampInt(ph-1-y, 0, ph-1)
-			canvas.set(x, my, lerpRGB(cHigh, cLow, math.Abs(sample)), 0.7, true)
-		}
-		prevY = y
-	}
-	return canvas.renderBraille(0.1)
 }

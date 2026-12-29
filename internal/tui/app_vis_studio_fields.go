@@ -324,6 +324,27 @@ func (a *App) layerFields(layer *config.VisLayerConfig, allowNone bool) []studio
 	if layer.Style == "bars" || layer.Style == "blocks" || layer.Style == "dots" {
 		out = append(out,
 			studioField{
+				label: "Bar count", kind: stInt,
+				value: func(a *App) string {
+					if layer.BarCount == 0 {
+						return "auto"
+					}
+					return fmt.Sprintf("%d", layer.BarCount)
+				},
+				adjust: func(a *App, dir int) {
+					v := layer.BarCount + dir*4
+					if v < 4 && dir < 0 {
+						v = 0
+					} else if v < 4 && dir > 0 {
+						v = 4
+					}
+					if v > 96 {
+						v = 96
+					}
+					layer.BarCount = v
+				},
+			},
+			studioField{
 				label: "Bar width", kind: stInt,
 				value: func(a *App) string { return fmt.Sprintf("%d", layer.BarWidth) },
 				adjust: func(a *App, dir int) {
@@ -335,6 +356,112 @@ func (a *App) layerFields(layer *config.VisLayerConfig, allowNone bool) []studio
 				value: func(a *App) string { return fmt.Sprintf("%d", layer.Gap) },
 				adjust: func(a *App, dir int) {
 					layer.Gap = clampInt(layer.Gap+dir, 0, 4)
+				},
+			},
+		)
+	}
+	if layer.Style == "bars" || layer.Style == "blocks" {
+		out = append(out, studioField{
+			label: "Bar fill", kind: stChoice,
+			value: func(a *App) string { return layer.BarFill },
+			adjust: func(a *App, _ int) {
+				if layer.BarFill == "led" {
+					layer.BarFill = "smooth"
+				} else {
+					layer.BarFill = "led"
+				}
+			},
+		})
+	}
+	if layer.Style == "dots" {
+		out = append(out, studioField{
+			label: "Row gap", kind: stInt,
+			value: func(a *App) string { return fmt.Sprintf("%d", layer.RowGap) },
+			adjust: func(a *App, dir int) {
+				layer.RowGap = clampInt(layer.RowGap+dir, 1, 2)
+			},
+		})
+	}
+	if layer.Style == "wave" || layer.Style == "braille" {
+		out = append(out,
+			studioField{
+				label: "Thickness", kind: stInt,
+				value: func(a *App) string { return fmt.Sprintf("%dpx", layer.Thickness) },
+				adjust: func(a *App, dir int) {
+					layer.Thickness = clampInt(layer.Thickness+dir, 1, 4)
+				},
+			},
+			studioField{
+				label: "Fill area", kind: stBool,
+				value: func(a *App) string {
+					if layer.FillArea {
+						return "ON"
+					}
+					return "OFF"
+				},
+				adjust: func(a *App, _ int) { layer.FillArea = !layer.FillArea },
+			},
+			studioField{
+				label: "Show axis", kind: stBool,
+				value: func(a *App) string {
+					if layer.ShowAxis {
+						return "ON"
+					}
+					return "OFF"
+				},
+				adjust: func(a *App, _ int) { layer.ShowAxis = !layer.ShowAxis },
+			},
+		)
+	}
+	if layer.Style == "ascii" || layer.Style == "shader" {
+		out = append(out,
+			studioField{
+				label: "Contrast", kind: stFloat,
+				value: func(a *App) string { return fmt.Sprintf("%.1fx", layer.Contrast) },
+				adjust: func(a *App, dir int) {
+					layer.Contrast = clampFloat(layer.Contrast+float64(dir)*0.1, 0.5, 2.5)
+				},
+			},
+			studioField{
+				label: "Threshold", kind: stFloat,
+				value: func(a *App) string { return fmt.Sprintf("%.2f", layer.Threshold) },
+				adjust: func(a *App, dir int) {
+					layer.Threshold = clampFloat(layer.Threshold+float64(dir)*0.05, 0.0, 0.6)
+				},
+			},
+		)
+	}
+	if layer.Style == "ascii" {
+		out = append(out, studioField{
+			label: "Wave bend", kind: stFloat,
+			value: func(a *App) string { return fmt.Sprintf("%.1fx", layer.WaveAmt) },
+			adjust: func(a *App, dir int) {
+				layer.WaveAmt = clampFloat(layer.WaveAmt+float64(dir)*0.2, 0.0, 2.0)
+			},
+		})
+	}
+	if layer.Style == "stars" {
+		starSets := []string{"dots", "crosses", "sparks", "pixels", "ascii"}
+		out = append(out,
+			studioField{
+				label: "Star style", kind: stChoice,
+				value: func(a *App) string { return layer.StarSet },
+				adjust: func(a *App, dir int) {
+					idx := 0
+					for i, s := range starSets {
+						if s == layer.StarSet {
+							idx = i
+							break
+						}
+					}
+					layer.StarSet = starSets[(idx+dir+len(starSets))%len(starSets)]
+				},
+			},
+			studioField{
+				label: "Warp zoom", kind: stFloat,
+				value: func(a *App) string { return fmt.Sprintf("%.1fx", layer.Warp) },
+				adjust: func(a *App, dir int) {
+					layer.Warp = clampFloat(layer.Warp+float64(dir)*0.2, 0.2, 3.0)
 				},
 			},
 		)

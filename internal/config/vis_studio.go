@@ -18,21 +18,32 @@ import (
 
 // VisLayerConfig defines one independent layer inside a CustomVisConfig.
 type VisLayerConfig struct {
-	Style    string   `toml:"style"`               // none | bars | wave | dots | blocks | braille | ascii | shader | stars
-	Glyphs   string   `toml:"glyphs,omitempty"`    // custom glyph ramp (low -> high)
-	Colors   []string `toml:"colors,omitempty"`    // optional hex color gradient (low -> peak)
-	Shader   string   `toml:"shader,omitempty"`    // formula when style == "shader"
-	Mirror   bool     `toml:"mirror,omitempty"`    // vertical/center mirroring
-	Invert   bool     `toml:"invert,omitempty"`    // flip upside down
-	Reverse  bool     `toml:"reverse,omitempty"`   // mirror spectrum horizontally (high -> low)
-	PeakCap  bool     `toml:"peak_cap,omitempty"`  // peak caps on bars/blocks
-	FreqBand string   `toml:"freq_band,omitempty"` // full | bass | mid | high
-	Scale    float64  `toml:"scale,omitempty"`     // 0.3..2.5 amplitude multiplier
-	Opacity  float64  `toml:"opacity,omitempty"`   // 0.2..1.0 color brightness multiplier
-	Density  float64  `toml:"density,omitempty"`   // 0.2..2.0 star/wave/shader density
-	Speed    float64  `toml:"speed,omitempty"`     // 0.2..3.0 per-layer speed multiplier
-	BarWidth int      `toml:"bar_width,omitempty"`
-	Gap      int      `toml:"gap,omitempty"`
+	Style     string   `toml:"style"`               // none | bars | wave | dots | blocks | braille | ascii | shader | stars
+	Glyphs    string   `toml:"glyphs,omitempty"`    // custom glyph ramp (low -> high)
+	Colors    []string `toml:"colors,omitempty"`    // optional hex color gradient (low -> peak)
+	Shader    string   `toml:"shader,omitempty"`    // formula when style == "shader"
+	Mirror    bool     `toml:"mirror,omitempty"`    // vertical/center mirroring
+	Invert    bool     `toml:"invert,omitempty"`    // flip upside down
+	Reverse   bool     `toml:"reverse,omitempty"`   // mirror spectrum horizontally (high -> low)
+	PeakCap   bool     `toml:"peak_cap,omitempty"`  // peak caps on bars/blocks
+	FreqBand  string   `toml:"freq_band,omitempty"` // full | bass | mid | high
+	Scale     float64  `toml:"scale,omitempty"`     // 0.3..2.5 amplitude multiplier
+	Opacity   float64  `toml:"opacity,omitempty"`   // 0.2..1.0 color brightness multiplier
+	Density   float64  `toml:"density,omitempty"`   // 0.2..2.0 star/wave/shader density
+	Speed     float64  `toml:"speed,omitempty"`     // 0.2..3.0 per-layer speed multiplier
+	BarWidth  int      `toml:"bar_width,omitempty"`
+	Gap       int      `toml:"gap,omitempty"`
+	BarCount  int      `toml:"bar_count,omitempty"` // 0 = auto, 4..96
+	BarFill   string   `toml:"bar_fill,omitempty"`  // smooth | led
+	RowGap    int      `toml:"row_gap,omitempty"`   // 1..2 vertical step for dots
+	Thickness int      `toml:"thickness,omitempty"` // 1..4 for wave/braille
+	FillArea  bool     `toml:"fill_area,omitempty"` // fill wave to centerline
+	ShowAxis  bool     `toml:"show_axis,omitempty"` // draw center baseline on wave
+	Contrast  float64  `toml:"contrast,omitempty"`  // 0.5..2.5 for ascii/shader
+	Threshold float64  `toml:"threshold,omitempty"` // 0.0..0.6 cutoff for ascii/shader
+	WaveAmt   float64  `toml:"wave_amt,omitempty"`  // 0.0..2.0 wave bend on ascii
+	StarSet   string   `toml:"star_set,omitempty"`  // dots | crosses | sparks | pixels | ascii
+	Warp      float64  `toml:"warp,omitempty"`      // 0.2..3.0 perspective warp on stars
 }
 
 func normalizeLayerStyle(raw string, allowNone bool) string {
@@ -101,6 +112,53 @@ func (l *VisLayerConfig) Normalize(allowNone bool) {
 	} else if l.Speed < 0.2 {
 		l.Speed = 0.2
 	}
+	if l.BarCount < 0 {
+		l.BarCount = 0
+	} else if l.BarCount > 96 {
+		l.BarCount = 96
+	}
+	switch strings.ToLower(strings.TrimSpace(l.BarFill)) {
+	case "led", "smooth":
+		l.BarFill = strings.ToLower(strings.TrimSpace(l.BarFill))
+	default:
+		l.BarFill = "smooth"
+	}
+	if l.RowGap < 1 || l.RowGap > 2 {
+		l.RowGap = 1
+	}
+	if l.Thickness < 1 || l.Thickness > 4 {
+		l.Thickness = 1
+	}
+	if l.Contrast <= 0 {
+		l.Contrast = 1.0
+	} else if l.Contrast > 2.5 {
+		l.Contrast = 2.5
+	} else if l.Contrast < 0.5 {
+		l.Contrast = 0.5
+	}
+	if l.Threshold < 0 {
+		l.Threshold = 0
+	} else if l.Threshold > 0.6 {
+		l.Threshold = 0.6
+	}
+	if l.WaveAmt < 0 {
+		l.WaveAmt = 0
+	} else if l.WaveAmt > 2.0 {
+		l.WaveAmt = 2.0
+	}
+	switch strings.ToLower(strings.TrimSpace(l.StarSet)) {
+	case "dots", "crosses", "sparks", "pixels", "ascii":
+		l.StarSet = strings.ToLower(strings.TrimSpace(l.StarSet))
+	default:
+		l.StarSet = "dots"
+	}
+	if l.Warp <= 0 {
+		l.Warp = 1.0
+	} else if l.Warp > 3.0 {
+		l.Warp = 3.0
+	} else if l.Warp < 0.2 {
+		l.Warp = 0.2
+	}
 }
 
 // CustomVisConfig defines a declarative, hot-reloadable visualizer loaded from
@@ -123,6 +181,17 @@ type CustomVisConfig struct {
 	Speed       float64         `toml:"speed"`
 	BeatBoost   float64         `toml:"beat_boost"`
 	Density     float64         `toml:"density,omitempty"`
+	BarCount    int             `toml:"bar_count,omitempty"`
+	BarFill     string          `toml:"bar_fill,omitempty"`
+	RowGap      int             `toml:"row_gap,omitempty"`
+	Thickness   int             `toml:"thickness,omitempty"`
+	FillArea    bool            `toml:"fill_area,omitempty"`
+	ShowAxis    bool            `toml:"show_axis,omitempty"`
+	Contrast    float64         `toml:"contrast,omitempty"`
+	Threshold   float64         `toml:"threshold,omitempty"`
+	WaveAmt     float64         `toml:"wave_amt,omitempty"`
+	StarSet     string          `toml:"star_set,omitempty"`
+	Warp        float64         `toml:"warp,omitempty"`
 	Layout      string          `toml:"layout,omitempty"`  // single | overlay | split-v | split-h
 	Split       int             `toml:"split,omitempty"`   // 20..80 (% for Layer 1)
 	Swap        bool            `toml:"swap,omitempty"`    // swap Layer 1 <-> Layer 2
