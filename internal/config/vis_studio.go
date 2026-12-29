@@ -18,13 +18,19 @@ import (
 
 // VisLayerConfig defines one independent layer inside a CustomVisConfig.
 type VisLayerConfig struct {
-	Style    string   `toml:"style"`              // none | bars | wave | dots | blocks | braille | ascii | shader | stars
-	Glyphs   string   `toml:"glyphs,omitempty"`   // custom glyph ramp (low -> high)
-	Colors   []string `toml:"colors,omitempty"`   // optional hex color gradient (low -> peak)
-	Shader   string   `toml:"shader,omitempty"`   // formula when style == "shader"
-	Mirror   bool     `toml:"mirror,omitempty"`   // vertical/center mirroring
-	Invert   bool     `toml:"invert,omitempty"`   // flip upside down
-	PeakCap  bool     `toml:"peak_cap,omitempty"` // peak caps on bars/blocks
+	Style    string   `toml:"style"`               // none | bars | wave | dots | blocks | braille | ascii | shader | stars
+	Glyphs   string   `toml:"glyphs,omitempty"`    // custom glyph ramp (low -> high)
+	Colors   []string `toml:"colors,omitempty"`    // optional hex color gradient (low -> peak)
+	Shader   string   `toml:"shader,omitempty"`    // formula when style == "shader"
+	Mirror   bool     `toml:"mirror,omitempty"`    // vertical/center mirroring
+	Invert   bool     `toml:"invert,omitempty"`    // flip upside down
+	Reverse  bool     `toml:"reverse,omitempty"`   // mirror spectrum horizontally (high -> low)
+	PeakCap  bool     `toml:"peak_cap,omitempty"`  // peak caps on bars/blocks
+	FreqBand string   `toml:"freq_band,omitempty"` // full | bass | mid | high
+	Scale    float64  `toml:"scale,omitempty"`     // 0.3..2.5 amplitude multiplier
+	Opacity  float64  `toml:"opacity,omitempty"`   // 0.2..1.0 color brightness multiplier
+	Density  float64  `toml:"density,omitempty"`   // 0.2..2.0 star/wave/shader density
+	Speed    float64  `toml:"speed,omitempty"`     // 0.2..3.0 per-layer speed multiplier
 	BarWidth int      `toml:"bar_width,omitempty"`
 	Gap      int      `toml:"gap,omitempty"`
 }
@@ -61,6 +67,40 @@ func (l *VisLayerConfig) Normalize(allowNone bool) {
 	if l.Gap < 0 || l.Gap > 4 {
 		l.Gap = 1
 	}
+	switch strings.ToLower(strings.TrimSpace(l.FreqBand)) {
+	case "full", "bass", "mid", "high":
+		l.FreqBand = strings.ToLower(strings.TrimSpace(l.FreqBand))
+	default:
+		l.FreqBand = "full"
+	}
+	if l.Scale <= 0 {
+		l.Scale = 1.0
+	} else if l.Scale > 2.5 {
+		l.Scale = 2.5
+	} else if l.Scale < 0.3 {
+		l.Scale = 0.3
+	}
+	if l.Opacity <= 0 {
+		l.Opacity = 1.0
+	} else if l.Opacity > 1.0 {
+		l.Opacity = 1.0
+	} else if l.Opacity < 0.2 {
+		l.Opacity = 0.2
+	}
+	if l.Density <= 0 {
+		l.Density = 1.0
+	} else if l.Density > 2.0 {
+		l.Density = 2.0
+	} else if l.Density < 0.2 {
+		l.Density = 0.2
+	}
+	if l.Speed <= 0 {
+		l.Speed = 1.0
+	} else if l.Speed > 3.0 {
+		l.Speed = 3.0
+	} else if l.Speed < 0.2 {
+		l.Speed = 0.2
+	}
 }
 
 // CustomVisConfig defines a declarative, hot-reloadable visualizer loaded from
@@ -82,9 +122,11 @@ type CustomVisConfig struct {
 	Gap         int             `toml:"gap"`
 	Speed       float64         `toml:"speed"`
 	BeatBoost   float64         `toml:"beat_boost"`
-	Layout      string          `toml:"layout,omitempty"` // single | overlay | split-v | split-h
-	Split       int             `toml:"split,omitempty"`  // 20..80 (% for Layer 1)
-	Swap        bool            `toml:"swap,omitempty"`   // swap Layer 1 <-> Layer 2
+	Density     float64         `toml:"density,omitempty"`
+	Layout      string          `toml:"layout,omitempty"`  // single | overlay | split-v | split-h
+	Split       int             `toml:"split,omitempty"`   // 20..80 (% for Layer 1)
+	Swap        bool            `toml:"swap,omitempty"`    // swap Layer 1 <-> Layer 2
+	Divider     bool            `toml:"divider,omitempty"` // draw subtle seam line on split layouts
 	Layer1      *VisLayerConfig `toml:"layer1,omitempty"`
 	Layer2      *VisLayerConfig `toml:"layer2,omitempty"`
 

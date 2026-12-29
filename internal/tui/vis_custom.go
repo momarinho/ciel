@@ -96,20 +96,28 @@ func (v *Visualizer) renderCustomLayer(layer config.VisLayerConfig, speed, beatB
 	if w < 1 || h < 1 || layer.Style == "none" {
 		return ""
 	}
+	layer.Normalize(true)
+	effFrame := prepareLayerFrame(f, layer)
+	effColors := applyLayerOpacity(layer.Colors, layer.Opacity, t)
+	effSpeed := speed * layer.Speed
+	if effSpeed <= 0 {
+		effSpeed = speed
+	}
 	sub := config.CustomVisConfig{
 		Style:     layer.Style,
 		Glyphs:    layer.Glyphs,
-		Colors:    layer.Colors,
+		Colors:    effColors,
 		Shader:    layer.Shader,
 		Mirror:    layer.Mirror,
 		Invert:    layer.Invert,
 		PeakCap:   layer.PeakCap,
 		BarWidth:  layer.BarWidth,
 		Gap:       layer.Gap,
-		Speed:     speed,
+		Speed:     effSpeed,
 		BeatBoost: beatBoost,
+		Density:   layer.Density,
 	}
-	return v.renderCustomSingle(sub, f, w, h, t)
+	return v.renderCustomSingle(sub, effFrame, w, h, t)
 }
 
 func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h int, t Theme) string {
@@ -135,10 +143,18 @@ func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h
 
 	switch layout {
 	case "split-v":
-		w1 := clampInt((w*splitPct)/100, 4, max(4, w-4))
-		w2 := max(1, w-w1)
+		divW := 0
+		if cv.Divider && w >= 12 {
+			divW = 1
+		}
+		w1 := clampInt((w*splitPct)/100, 4, max(4, w-4-divW))
+		w2 := max(1, w-w1-divW)
 		leftRows := strings.Split(v.renderCustomLayer(l1, cv.Speed, cv.BeatBoost, f, w1, h, t), "\n")
 		rightRows := strings.Split(v.renderCustomLayer(l2, cv.Speed, cv.BeatBoost, f, w2, h, t), "\n")
+		seam := ""
+		if divW == 1 {
+			seam = lipgloss.NewStyle().Foreground(t.Border).Render("│")
+		}
 		out := make([]string, h)
 		for r := 0; r < h; r++ {
 			lr, rr := "", ""
@@ -148,13 +164,17 @@ func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h
 			if r < len(rightRows) {
 				rr = rightRows[r]
 			}
-			out[r] = strings.Join(parseStyledCells(lr, w1), "") + strings.Join(parseStyledCells(rr, w2), "")
+			out[r] = strings.Join(parseStyledCells(lr, w1), "") + seam + strings.Join(parseStyledCells(rr, w2), "")
 		}
 		return strings.Join(out, "\n")
 
 	case "split-h":
-		h1 := clampInt((h*splitPct)/100, 1, max(1, h-1))
-		h2 := max(1, h-h1)
+		divH := 0
+		if cv.Divider && h >= 5 {
+			divH = 1
+		}
+		h1 := clampInt((h*splitPct)/100, 1, max(1, h-1-divH))
+		h2 := max(1, h-h1-divH)
 		top := strings.Split(v.renderCustomLayer(l1, cv.Speed, cv.BeatBoost, f, w, h1, t), "\n")
 		bot := strings.Split(v.renderCustomLayer(l2, cv.Speed, cv.BeatBoost, f, w, h2, t), "\n")
 		out := make([]string, 0, h)
@@ -164,6 +184,9 @@ func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h
 			} else {
 				out = append(out, strings.Repeat(" ", w))
 			}
+		}
+		if divH == 1 {
+			out = append(out, lipgloss.NewStyle().Foreground(t.Border).Render(strings.Repeat("─", w)))
 		}
 		for r := 0; r < h2; r++ {
 			if r < len(bot) {
@@ -229,8 +252,13 @@ func (v *Visualizer) renderCustomStars(cv config.CustomVisConfig, f audio.Frame,
 	}
 	glyphs := []string{".", "·", "*", "+"}
 	speedMul := 0.3 + f.RMS*cv.BeatBoost*1.4
+	density := cv.Density
+	if density <= 0 {
+		density = 1.0
+	}
+	maxStars := clampInt(int(float64(w*h/6+24)*density), 8, len(v.stars))
 	for i, s := range v.stars {
-		if i >= w*h/6+24 {
+		if i >= maxStars {
 			break
 		}
 		z := s.z - math.Mod(v.phase*cv.Speed*0.08*speedMul+float64(i)*0.017, 1.0)
@@ -348,9 +376,13 @@ func (v *Visualizer) renderCustomASCII(cv config.CustomVisConfig, f audio.Frame,
 				level = clampUnit(f.Bars[min(idx, len(f.Bars)-1)] * boost)
 			}
 			// Add gentle wave interference only when audio is present (stays clean in silence).
+			waveDensity := cv.Density
+			if waveDensity <= 0 {
+				waveDensity = 1.0
+			}
 			waveOffset := 0.0
 			if level > 0.03 || f.RMS > 0.02 {
-				waveOffset = math.Sin(float64(x)*0.18+v.phase*cv.Speed*1.6) * 0.14 * (0.25 + f.RMS)
+				waveOffset = math.Sin(float64(x)*0.18*waveDensity+v.phase*cv.Speed*1.6) * 0.14 * (0.25 + f.RMS)
 			}
 			var density float64
 			if cv.Mirror {
@@ -547,10 +579,14 @@ func (v *Visualizer) renderCustomWave(cv config.CustomVisConfig, f audio.Frame, 
 	}
 	midY := float64(ph) * 0.5
 	amp := float64(ph) * 0.42 * (1.0 + f.Bass*cv.BeatBoost*0.3)
+	density := cv.Density
+	if density <= 0 {
+		density = 1.0
+	}
 	prevY := int(midY)
 	for x := 0; x < pw; x++ {
-		idx := (x * len(wave)) / max(1, pw)
-		sample := clampFloat(wave[min(idx, len(wave)-1)], -1, 1)
+		idx := int(float64(x)*density*float64(len(wave))/float64(max(1, pw))) % max(1, len(wave))
+		sample := clampFloat(wave[idx], -1, 1)
 		y := clampInt(int(midY-sample*amp), 0, ph-1)
 		col := lerpRGB(cLow, cHigh, math.Abs(sample))
 		if x == 0 {

@@ -106,10 +106,11 @@ func TestTwoSlotSplitAndOverlayLayouts(t *testing.T) {
 			Layout:    layout,
 			Split:     40,
 			Swap:      layout == "split-v",
+			Divider:   layout != "overlay",
 			Speed:     1.0,
 			BeatBoost: 0.8,
-			Layer1:    &config.VisLayerConfig{Style: "stars", Colors: []string{"#05d9e8", "#7aa2f7"}, BarWidth: 2, Gap: 1},
-			Layer2:    &config.VisLayerConfig{Style: "bars", Mirror: true, Colors: []string{"#ff7edb", "#ff2a6d"}, BarWidth: 2, Gap: 1},
+			Layer1:    &config.VisLayerConfig{Style: "stars", FreqBand: "bass", Density: 1.4, Opacity: 0.7, Speed: 0.6, Colors: []string{"#05d9e8", "#7aa2f7"}, BarWidth: 2, Gap: 1},
+			Layer2:    &config.VisLayerConfig{Style: "bars", FreqBand: "high", Reverse: true, Scale: 1.3, Mirror: true, Colors: []string{"#ff7edb", "#ff2a6d"}, BarWidth: 2, Gap: 1},
 		}
 		out := v.renderCustom(cfg, frame, 48, 8, Themes[2])
 		if strings.TrimSpace(out) == "" || len(strings.Split(out, "\n")) != 8 {

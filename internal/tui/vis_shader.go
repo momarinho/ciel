@@ -380,6 +380,10 @@ func (v *Visualizer) renderCustomShader(cv config.CustomVisConfig, f audio.Frame
 		RMS:    f.RMS,
 	}
 
+	density := cv.Density
+	if density <= 0 {
+		density = 1.0
+	}
 	lines := make([]string, h)
 	for row := 0; row < h; row++ {
 		var b strings.Builder
@@ -388,7 +392,7 @@ func (v *Visualizer) renderCustomShader(cv config.CustomVisConfig, f audio.Frame
 			effRow = h - 1 - row
 		}
 		vNorm := float64(effRow) / float64(max(1, h-1))
-		y := vNorm*2.0 - 1.0
+		y := (vNorm*2.0 - 1.0) * density
 		if cv.Mirror {
 			y = math.Abs(y)
 		}
@@ -397,7 +401,7 @@ func (v *Visualizer) renderCustomShader(cv config.CustomVisConfig, f audio.Frame
 		for col := 0; col < w; col++ {
 			uNorm := float64(col) / float64(max(1, w-1))
 			env.U = uNorm
-			env.X = uNorm*2.0 - 1.0
+			env.X = (uNorm*2.0 - 1.0) * density
 			env.Bar = 0
 			if len(f.Bars) > 0 {
 				bi := clampInt(int(uNorm*float64(len(f.Bars)-1)+0.5), 0, len(f.Bars)-1)
