@@ -1,12 +1,160 @@
 package tui
 
 import (
+	"fmt"
 	"math"
+	"strconv"
+	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 )
+
+type trailCell struct {
+	ch    rune
+	col   rgb
+	hasFG bool
+	life  float64
+}
+
+func extractCellInfo(tok string, fallback rgb) (ch rune, col rgb, hasFG bool) {
+	if tok == "" || tok == " " {
+		return ' ', fallback, false
+	}
+	col = fallback
+	if idx := strings.Index(tok, "\x1b[38;2;"); idx >= 0 {
+		rest := tok[idx+7:]
+		if mIdx := strings.IndexByte(rest, 'm'); mIdx > 0 {
+			parts := strings.Split(rest[:mIdx], ";")
+			if len(parts) >= 3 {
+				rv, e1 := strconv.Atoi(parts[0])
+				gv, e2 := strconv.Atoi(parts[1])
+				bv, e3 := strconv.Atoi(parts[2])
+				if e1 == nil && e2 == nil && e3 == nil {
+					col = rgb{uint8(clampInt(rv, 0, 255)), uint8(clampInt(gv, 0, 255)), uint8(clampInt(bv, 0, 255))}
+					hasFG = true
+				}
+			}
+		}
+	}
+	// Find the last visible rune outside ANSI escapes.
+	inEsc := false
+	ch = ' '
+	for _, r := range tok {
+		if r == '\x1b' {
+			inEsc = true
+			continue
+		}
+		if inEsc {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+				inEsc = false
+			}
+			continue
+		}
+		ch = r
+	}
+	return ch, col, hasFG
+}
+
+func formatRGBCell(ch rune, col rgb) string {
+	return fmt.Sprintf("\x1b[38;2;%d;%d;%dm%c\x1b[0m", col.r, col.g, col.b, ch)
+}
+
+// blendCellTokens merges a background and foreground styled cell using over | add | xor.
+func blendCellTokens(bgTok, fgTok, mode string, fallback rgb) string {
+	bgEmpty := bgTok == "" || bgTok == " "
+	fgEmpty := fgTok == "" || fgTok == " "
+	switch mode {
+	case "xor":
+		if !bgEmpty && !fgEmpty {
+			return " "
+		}
+		if !fgEmpty {
+			return fgTok
+		}
+		return bgTok
+	case "add":
+		if bgEmpty {
+			return fgTok
+		}
+		if fgEmpty {
+			return bgTok
+		}
+		_, bc, _ := extractCellInfo(bgTok, fallback)
+		fcRune, fc, _ := extractCellInfo(fgTok, fallback)
+		sum := rgb{
+			r: uint8(min(255, int(bc.r)+int(fc.r))),
+			g: uint8(min(255, int(bc.g)+int(fc.g))),
+			b: uint8(min(255, int(bc.b)+int(fc.b))),
+		}
+		return formatRGBCell(fcRune, sum)
+	default: // "over"
+		if !fgEmpty {
+			return fgTok
+		}
+		return bgTok
+	}
+}
+
+// applyTrailFeedback blends the current frame onto the Visualizer's decaying RGB trail buffer.
+func (v *Visualizer) applyTrailFeedback(rendered string, w, h int, trail float64, t Theme) string {
+	if trail <= 0.01 || w < 1 || h < 1 {
+		v.trailBuf = nil
+		return rendered
+	}
+	if v.trailW != w || v.trailH != h || len(v.trailBuf) != w*h {
+		v.trailW = w
+		v.trailH = h
+		v.trailBuf = make([]trailCell, w*h)
+	}
+	fallback := rgb{160, 200, 255}
+	if p, ok := parseColorRGB(t.Accent); ok {
+		fallback = p
+	}
+	rows := strings.Split(rendered, "\n")
+	out := make([]string, h)
+	for r := 0; r < h; r++ {
+		line := ""
+		if r < len(rows) {
+			line = rows[r]
+		}
+		cells := parseStyledCells(line, w)
+		var b strings.Builder
+		for c := 0; c < w; c++ {
+			idx := r*w + c
+			prev := &v.trailBuf[idx]
+			tok := ""
+			if c < len(cells) {
+				tok = cells[c]
+			}
+			if tok != "" && tok != " " {
+				ch, col, hasFG := extractCellInfo(tok, fallback)
+				prev.ch = ch
+				prev.col = col
+				prev.hasFG = hasFG
+				prev.life = 1.0
+				b.WriteString(tok)
+				continue
+			}
+			prev.life *= trail
+			if prev.life < 0.14 || prev.ch == 0 || prev.ch == ' ' {
+				prev.life = 0
+				prev.ch = ' '
+				b.WriteByte(' ')
+				continue
+			}
+			faded := rgb{
+				r: uint8(math.Round(float64(prev.col.r) * prev.life)),
+				g: uint8(math.Round(float64(prev.col.g) * prev.life)),
+				b: uint8(math.Round(float64(prev.col.b) * prev.life)),
+			}
+			b.WriteString(formatRGBCell(prev.ch, faded))
+		}
+		out[r] = b.String()
+	}
+	return strings.Join(out, "\n")
+}
 
 // prepareLayerFrame slices the FFT spectrum by FreqBand, optionally reverses
 // frequency order horizontally, and scales amplitude by layer.Scale.

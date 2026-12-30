@@ -144,7 +144,8 @@ func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h
 		l1, l2 = l2, l1
 	}
 	if layout == "single" || l2.Style == "none" {
-		return v.renderCustomLayer(l1, cv.Speed, cv.BeatBoost, f, w, h, t)
+		out := v.renderCustomLayer(l1, cv.Speed, cv.BeatBoost, f, w, h, t)
+		return v.applyTrailFeedback(out, w, h, cv.Trail, t)
 	}
 
 	splitPct := cv.Split
@@ -177,7 +178,7 @@ func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h
 			}
 			out[r] = strings.Join(parseStyledCells(lr, w1), "") + seam + strings.Join(parseStyledCells(rr, w2), "")
 		}
-		return strings.Join(out, "\n")
+		return v.applyTrailFeedback(strings.Join(out, "\n"), w, h, cv.Trail, t)
 
 	case "split-h":
 		divH := 0
@@ -206,32 +207,37 @@ func (v *Visualizer) renderCustom(cv config.CustomVisConfig, f audio.Frame, w, h
 				out = append(out, strings.Repeat(" ", w))
 			}
 		}
-		return strings.Join(out[:h], "\n")
+		return v.applyTrailFeedback(strings.Join(out[:h], "\n"), w, h, cv.Trail, t)
 
-	default: // "overlay" — L2 drawn transparently over L1
-		base := make([][]string, h)
-		for r := 0; r < h; r++ {
-			base[r] = make([]string, w)
-			for c := 0; c < w; c++ {
-				base[r][c] = " "
-			}
+	default: // "overlay" — blend L2 over L1 using over | add | xor
+		fallback := rgb{160, 200, 255}
+		if p, ok := parseColorRGB(t.Accent); ok {
+			fallback = p
 		}
-		for _, layer := range []config.VisLayerConfig{l1, l2} {
-			rows := strings.Split(v.renderCustomLayer(layer, cv.Speed, cv.BeatBoost, f, w, h, t), "\n")
-			for r := 0; r < h && r < len(rows); r++ {
-				cells := parseStyledCells(rows[r], w)
-				for c := 0; c < w && c < len(cells); c++ {
-					if cells[c] != " " && cells[c] != "" {
-						base[r][c] = cells[c]
-					}
-				}
-			}
+		blendMode := cv.Blend
+		if blendMode == "" {
+			blendMode = "over"
 		}
+		rows1 := strings.Split(v.renderCustomLayer(l1, cv.Speed, cv.BeatBoost, f, w, h, t), "\n")
+		rows2 := strings.Split(v.renderCustomLayer(l2, cv.Speed, cv.BeatBoost, f, w, h, t), "\n")
 		out := make([]string, h)
 		for r := 0; r < h; r++ {
-			out[r] = strings.Join(base[r], "")
+			s1, s2 := "", ""
+			if r < len(rows1) {
+				s1 = rows1[r]
+			}
+			if r < len(rows2) {
+				s2 = rows2[r]
+			}
+			c1 := parseStyledCells(s1, w)
+			c2 := parseStyledCells(s2, w)
+			var b strings.Builder
+			for c := 0; c < w; c++ {
+				b.WriteString(blendCellTokens(c1[c], c2[c], blendMode, fallback))
+			}
+			out[r] = b.String()
 		}
-		return strings.Join(out, "\n")
+		return v.applyTrailFeedback(strings.Join(out, "\n"), w, h, cv.Trail, t)
 	}
 }
 

@@ -193,6 +193,8 @@ type CustomVisConfig struct {
 	StarSet     string          `toml:"star_set,omitempty"`
 	Warp        float64         `toml:"warp,omitempty"`
 	Layout      string          `toml:"layout,omitempty"`  // single | overlay | split-v | split-h
+	Blend       string          `toml:"blend,omitempty"`   // over | add | xor (when layout == "overlay")
+	Trail       float64         `toml:"trail,omitempty"`   // 0.0..0.9 MilkDrop-style decaying frame feedback
 	Split       int             `toml:"split,omitempty"`   // 20..80 (% for Layer 1)
 	Swap        bool            `toml:"swap,omitempty"`    // swap Layer 1 <-> Layer 2
 	Divider     bool            `toml:"divider,omitempty"` // draw subtle seam line on split layouts
@@ -323,6 +325,17 @@ func (c *CustomVisConfig) Normalize(filename string) {
 	}
 	if c.Split < 20 || c.Split > 80 {
 		c.Split = 50
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Blend)) {
+	case "over", "add", "xor":
+		c.Blend = strings.ToLower(strings.TrimSpace(c.Blend))
+	default:
+		c.Blend = "over"
+	}
+	if c.Trail < 0 {
+		c.Trail = 0
+	} else if c.Trail > 0.9 {
+		c.Trail = 0.9
 	}
 	if c.Layer1 != nil {
 		c.Layer1.Normalize(false)

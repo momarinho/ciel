@@ -68,6 +68,28 @@ func (a *App) generalFields(l2 *config.VisLayerConfig) []studioField {
 			},
 		)
 	}
+	if a.studioCfg.Layout == "overlay" && l2.Style != "none" {
+		blendModes := []string{"over", "add", "xor"}
+		out = append(out, studioField{
+			label: "Blend mode", kind: stChoice,
+			value: func(a *App) string {
+				if a.studioCfg.Blend == "" {
+					return "over"
+				}
+				return a.studioCfg.Blend
+			},
+			adjust: func(a *App, dir int) {
+				idx := 0
+				for i, bm := range blendModes {
+					if bm == a.studioCfg.Blend {
+						idx = i
+						break
+					}
+				}
+				a.studioCfg.Blend = blendModes[(idx+dir+len(blendModes))%len(blendModes)]
+			},
+		})
+	}
 	if l2.Style != "none" && a.studioCfg.Layout != "single" {
 		out = append(out, studioField{
 			label: "Swap L1↔L2", kind: stBool,
@@ -93,6 +115,24 @@ func (a *App) generalFields(l2 *config.VisLayerConfig) []studioField {
 			value: func(a *App) string { return fmt.Sprintf("%.1fx", a.studioCfg.BeatBoost) },
 			adjust: func(a *App, dir int) {
 				a.studioCfg.BeatBoost = clampFloat(a.studioCfg.BeatBoost+float64(dir)*0.2, 0.0, 2.5)
+			},
+		},
+		studioField{
+			label: "Trails", kind: stFloat,
+			value: func(a *App) string {
+				if a.studioCfg.Trail <= 0.01 {
+					return "OFF"
+				}
+				return fmt.Sprintf("%d%%", int(a.studioCfg.Trail*100+0.5))
+			},
+			adjust: func(a *App, dir int) {
+				v := a.studioCfg.Trail + float64(dir)*0.1
+				if v < 0 {
+					v = 0
+				} else if v > 0.9 {
+					v = 0.9
+				}
+				a.studioCfg.Trail = v
 			},
 		},
 	)

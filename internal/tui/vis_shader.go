@@ -14,6 +14,8 @@ import (
 type ShaderEnv struct {
 	X, Y   float64 // [-1, 1] centered coords
 	U, V   float64 // [0, 1] normalized coords
+	R      float64 // radial distance dist(x, y)
+	Angle  float64 // polar angle atan2(y, x) [-pi, pi]
 	T      float64 // phase/time
 	Bar    float64 // FFT magnitude at U [0, 1]
 	Wave   float64 // waveform sample at U [-1, 1]
@@ -21,6 +23,7 @@ type ShaderEnv struct {
 	Mid    float64 // [0, 1]
 	Treble float64 // [0, 1]
 	RMS    float64 // [0, 1]
+	Beat   float64 // crisp bass-kick envelope [0, 1]
 }
 
 type shaderExpr interface {
@@ -43,6 +46,10 @@ func (e sVar) eval(env *ShaderEnv) float64 {
 		return env.U
 	case "v":
 		return env.V
+	case "r":
+		return env.R
+	case "angle", "a":
+		return env.Angle
 	case "t":
 		return env.T
 	case "bar":
@@ -57,6 +64,8 @@ func (e sVar) eval(env *ShaderEnv) float64 {
 		return env.Treble
 	case "rms":
 		return env.RMS
+	case "beat":
+		return env.Beat
 	case "pi":
 		return math.Pi
 	default:
@@ -99,6 +108,23 @@ type sCall struct {
 	args []shaderExpr
 }
 
+func shaderHash(ix, iy int) float64 {
+	n := math.Sin(float64(ix)*127.1+float64(iy)*311.7) * 43758.5453123
+	return n - math.Floor(n)
+}
+
+func shaderNoise2D(x, y float64) float64 {
+	ix, iy := math.Floor(x), math.Floor(y)
+	fx, fy := x-ix, y-iy
+	ux := fx * fx * (3.0 - 2.0*fx)
+	uy := fy * fy * (3.0 - 2.0*fy)
+	a := shaderHash(int(ix), int(iy))
+	b := shaderHash(int(ix)+1, int(iy))
+	c := shaderHash(int(ix), int(iy)+1)
+	d := shaderHash(int(ix)+1, int(iy)+1)
+	return (a+(b-a)*ux)*(1.0-uy) + (c+(d-c)*ux)*uy
+}
+
 func (e sCall) eval(env *ShaderEnv) float64 {
 	arg := func(i int) float64 {
 		if i < len(e.args) {
@@ -137,6 +163,17 @@ func (e sCall) eval(env *ShaderEnv) float64 {
 		return math.Hypot(arg(0), arg(1))
 	case "atan2":
 		return math.Atan2(arg(0), arg(1))
+	case "smoothstep":
+		e0, e1, xv := arg(0), arg(1), arg(2)
+		if math.Abs(e1-e0) < 1e-9 {
+			return 0
+		}
+		t := clampUnit((xv - e0) / (e1 - e0))
+		return t * t * (3.0 - 2.0*t)
+	case "mix":
+		return arg(0)*(1.0-arg(2)) + arg(1)*arg(2)
+	case "noise":
+		return shaderNoise2D(arg(0), arg(1))
 	default:
 		return 0
 	}
@@ -331,8 +368,11 @@ var studioShaderPresets = []struct {
 	label string
 	expr  string
 }{
-	{label: "Ripple", expr: "sin(dist(x,y)*9 - t*4) * (0.45 + bass)"},
-	{label: "Tunnel", expr: "sin(1/(dist(x,y)+0.18)*3 - t*5) * (0.4 + rms)"},
+	{label: "Ripple", expr: "sin(r*9 - t*4) * (0.45 + beat*0.55)"},
+	{label: "Kaleido", expr: "sin(angle*6 + r*8 - t*3) * (0.45 + beat*0.55)"},
+	{label: "Beat Ring", expr: "1 - abs(r - 0.52 - beat*0.32) * 5.5"},
+	{label: "Cloud Noise", expr: "smoothstep(0.18, 0.82, noise(x*3 + t*0.8, y*3 - bass*1.8))"},
+	{label: "Tunnel", expr: "sin(1/(r+0.18)*3 - t*5) * (0.4 + rms)"},
 	{label: "Plasma", expr: "(sin(x*5 + t*2) + sin(y*4 - t*1.5) + bar) * 0.45"},
 	{label: "EQ Field", expr: "bar - abs(y) + sin(x*8 + t*3) * bass * 0.35"},
 	{label: "Wave Halo", expr: "1 - abs(abs(y) - abs(wave)*0.9 - bass*0.25)*4"},
@@ -378,6 +418,7 @@ func (v *Visualizer) renderCustomShader(cv config.CustomVisConfig, f audio.Frame
 		Mid:    midE,
 		Treble: hiE,
 		RMS:    f.RMS,
+		Beat:   clampUnit(math.Pow(f.Bass, 1.4) * (0.5 + cv.BeatBoost*0.5)),
 	}
 
 	density := cv.Density
@@ -402,6 +443,8 @@ func (v *Visualizer) renderCustomShader(cv config.CustomVisConfig, f audio.Frame
 			uNorm := float64(col) / float64(max(1, w-1))
 			env.U = uNorm
 			env.X = (uNorm*2.0 - 1.0) * density
+			env.R = math.Hypot(env.X, env.Y)
+			env.Angle = math.Atan2(env.Y, env.X)
 			env.Bar = 0
 			if len(f.Bars) > 0 {
 				bi := clampInt(int(uNorm*float64(len(f.Bars)-1)+0.5), 0, len(f.Bars)-1)

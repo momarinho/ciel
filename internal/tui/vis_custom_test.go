@@ -151,3 +151,34 @@ func TestShaderCompileAndLayeredRender(t *testing.T) {
 		t.Fatalf("unexpected layered render output")
 	}
 }
+
+func TestStudioV1ShaderNoiseBlendAndTrails(t *testing.T) {
+	// Polar, beat, smoothstep, mix, and 2D value noise all parse and evaluate cleanly.
+	expr, err := CompileShader("mix(smoothstep(0.1, 0.9, noise(x*2, y*2)), sin(angle*4 + r*6 - t), beat)")
+	if err != nil {
+		t.Fatalf("CompileShader v1 failed: %v", err)
+	}
+	_ = expr.eval(&ShaderEnv{X: 0.3, Y: -0.4, R: 0.5, Angle: -0.9, T: 1.2, Beat: 0.7})
+
+	// Test add / xor cell blending.
+	bg := formatRGBCell('░', rgb{100, 50, 200})
+	fg := formatRGBCell('█', rgb{100, 200, 80})
+	added := blendCellTokens(bg, fg, "add", rgb{0, 0, 0})
+	if !strings.Contains(added, "200;250;255") {
+		t.Fatalf("expected RGB sum clamped to 200;250;255 in add blend, got %q", added)
+	}
+	if xored := blendCellTokens(bg, fg, "xor", rgb{0, 0, 0}); xored != " " {
+		t.Fatalf("expected xor of two non-empty cells to be blank space, got %q", xored)
+	}
+
+	// Test MilkDrop-style decaying trail buffer persists lit cells onto a blank frame.
+	v := NewVisualizer(VisCava)
+	lit := v.applyTrailFeedback(fg, 4, 2, 0.7, Themes[2])
+	if !strings.Contains(lit, "█") {
+		t.Fatalf("expected first frame to preserve lit glyph")
+	}
+	after := v.applyTrailFeedback("", 4, 2, 0.7, Themes[2])
+	if !strings.Contains(after, "█") {
+		t.Fatalf("expected decaying trail to persist glyph on blank frame, got %q", after)
+	}
+}

@@ -109,7 +109,11 @@ func (a *App) renderVisStudio(w, h int) string {
 		case "split-h":
 			layoutDesc = fmt.Sprintf("%s %d%% / %s %d%%", l1Name, a.studioCfg.Split, l2Name, 100-a.studioCfg.Split)
 		default:
-			layoutDesc = fmt.Sprintf("%s over %s", l2Name, l1Name)
+			bm := a.studioCfg.Blend
+			if bm == "" {
+				bm = "over"
+			}
+			layoutDesc = fmt.Sprintf("%s %s %s", l2Name, bm, l1Name)
 		}
 	}
 

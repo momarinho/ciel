@@ -105,6 +105,10 @@ type Visualizer struct {
 	kittyKey   string
 	kittyTick  int
 	kittySlot  uint32
+
+	// MilkDrop-style decaying RGB trail buffer for Studio presets.
+	trailW, trailH int
+	trailBuf       []trailCell
 }
 
 func NewVisualizer(mode VisMode) *Visualizer {
