@@ -22,15 +22,13 @@ Show
 Enter
 Sleep 2.5s
 
-# 2. Switch themes with swatch previews
+# 2. Switch themes with swatch previews (land on catppuccin - crisp dark palette)
 Type "t"
 Sleep 800ms
 Down
-Sleep 600ms
-Down
-Sleep 600ms
+Sleep 700ms
 Enter
-Sleep 1.0s
+Sleep 1.2s
 
 # 3. Open 10-band EQ & reveal auto-hiding preset list ('p')
 Type "e"
@@ -58,16 +56,8 @@ Sleep 600ms
 
 # 5. Fullscreen visualizer ('V') closing shot
 Type "V"
-Sleep 2.0s
+Sleep 2.2s
 Type "v"
 Sleep 1.8s
 Type "v"
-Sleep 2.2s
-Type "V"
-Sleep 600ms
-
-# Quit cleanly (double 'q' for quit confirmation)
-Type "q"
-Sleep 300ms
-Type "q"
-Sleep 400ms
+Sleep 2.5s
