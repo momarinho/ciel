@@ -63,6 +63,14 @@ func TestPlayerHandlerSeekPositionAndActions(t *testing.T) {
 	if action != ActionPlayPause {
 		t.Fatalf("expected PlayPause action, got %v", action)
 	}
+	p.Play()
+	if action != ActionPlay {
+		t.Fatalf("expected Play action, got %v", action)
+	}
+	p.Pause()
+	if action != ActionPause {
+		t.Fatalf("expected Pause action, got %v", action)
+	}
 	p.Stop()
 	if action != ActionStop {
 		t.Fatalf("expected Stop action, got %v", action)

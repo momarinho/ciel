@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,6 +64,7 @@ type Player struct {
 
 	// Gapless / crossfade pre-buffered next track state.
 	crossfadeSec   int
+	youtubeCookies string
 	preloadSource  string
 	preloadSpeed   float64
 	preloadRing    *RingBuffer
@@ -137,6 +139,14 @@ func (p *Player) SetCrossfade(sec int) {
 	p.mu.Unlock()
 }
 
+// SetYouTubeCookies configures the browser profile passed to yt-dlp for
+// YouTube playback and pre-buffering.
+func (p *Player) SetYouTubeCookies(browser string) {
+	p.mu.Lock()
+	p.youtubeCookies = strings.TrimSpace(browser)
+	p.mu.Unlock()
+}
+
 // Preload starts decoding the upcoming track into a bounded PCM buffer for gapless handoff.
 func (p *Player) Preload(source string) error {
 	p.mu.Lock()
@@ -152,7 +162,7 @@ func (p *Player) Preload(source string) error {
 	p.clearPreloadLocked()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	dec, err := StartDecoder(ctx, source, 0, p.speed)
+	dec, err := StartDecoder(ctx, source, 0, p.speed, p.youtubeCookies)
 	if err != nil {
 		cancel()
 		return err
@@ -391,7 +401,7 @@ func (p *Player) startLocked(source string, startSec int, speed float64) error {
 		p.clearPreloadLocked()
 		var err error
 		ctx, cancel = context.WithCancel(context.Background())
-		dec, err = StartDecoder(ctx, source, startSec, speed)
+		dec, err = StartDecoder(ctx, source, startSec, speed, p.youtubeCookies)
 		if err != nil {
 			cancel()
 			return err

@@ -98,7 +98,7 @@ func TestDecoderCleanCancellation(t *testing.T) {
 	_ = cmd
 
 	// Use StartDecoder with a short synthetic test if ffmpeg supports lavfi.
-	dec, err := StartDecoder(ctx, "/dev/zero", 0, 1.0)
+	dec, err := StartDecoder(ctx, "/dev/zero", 0, 1.0, "")
 	if err != nil {
 		t.Fatalf("StartDecoder: %v", err)
 	}
@@ -124,6 +124,19 @@ func TestBuildFFmpegPipeArgs(t *testing.T) {
 	}
 	if !slices.Contains(args, "atempo=1.25") {
 		t.Fatalf("expected atempo=1.25 in pipe args: %v", args)
+	}
+}
+
+func TestBuildYouTubeArgsCookies(t *testing.T) {
+	plain := buildYouTubeArgs("https://youtu.be/abc", "")
+	if slices.Contains(plain, "--cookies-from-browser") {
+		t.Fatalf("unexpected cookies flag without configured browser: %v", plain)
+	}
+
+	withCookies := buildYouTubeArgs("https://youtu.be/abc", " firefox ")
+	idx := slices.Index(withCookies, "--cookies-from-browser")
+	if idx < 0 || idx+1 >= len(withCookies) || withCookies[idx+1] != "firefox" {
+		t.Fatalf("expected --cookies-from-browser firefox, got %v", withCookies)
 	}
 }
 

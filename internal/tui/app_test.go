@@ -2098,3 +2098,31 @@ func TestQuitConfirmationAndCancel(t *testing.T) {
 		t.Fatalf("expected Ctrl+C to quit immediately")
 	}
 }
+
+func TestAppMPRISPlayPauseSemantics(t *testing.T) {
+	mp := newMockPlayer()
+	app := NewApp(Options{Config: config.Default(), Player: mp})
+
+	mp.status.State = audio.StatePaused
+	app.Update(MPRISMsg{Action: mpris.ActionPause})
+	if mp.status.State != audio.StatePaused {
+		t.Fatalf("Pause while paused should be a no-op, got %v", mp.status.State)
+	}
+
+	mp.status.State = audio.StatePlaying
+	app.Update(MPRISMsg{Action: mpris.ActionPlay})
+	if mp.status.State != audio.StatePlaying {
+		t.Fatalf("Play while playing should be a no-op, got %v", mp.status.State)
+	}
+
+	mp.status.State = audio.StatePaused
+	app.Update(MPRISMsg{Action: mpris.ActionPlay})
+	if mp.status.State != audio.StatePlaying {
+		t.Fatalf("Play while paused should resume, got %v", mp.status.State)
+	}
+
+	app.Update(MPRISMsg{Action: mpris.ActionPause})
+	if mp.status.State != audio.StatePaused {
+		t.Fatalf("Pause while playing should pause, got %v", mp.status.State)
+	}
+}

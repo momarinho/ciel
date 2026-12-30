@@ -94,9 +94,9 @@ func buildFFmpegPipeArgs(seekSec int, speed float64) []string {
 	return args
 }
 
-func StartDecoder(ctx context.Context, source string, seekSec int, speed float64) (*Decoder, error) {
+func StartDecoder(ctx context.Context, source string, seekSec int, speed float64, cookiesFrom string) (*Decoder, error) {
 	if isYouTubeURL(source) {
-		return startPipedDecoder(ctx, source, seekSec, speed)
+		return startPipedDecoder(ctx, source, seekSec, speed, cookiesFrom)
 	}
 
 	args := buildFFmpegArgs(source, seekSec, speed)
@@ -119,14 +119,24 @@ func StartDecoder(ctx context.Context, source string, seekSec int, speed float64
 	return d, nil
 }
 
-func startPipedDecoder(ctx context.Context, source string, seekSec int, speed float64) (*Decoder, error) {
-	feeder := exec.Command("yt-dlp",
-		"--no-warnings",
+// buildYouTubeArgs builds the yt-dlp invocation used for playback. When a
+// browser is configured, playback uses the same cookie session as playlist
+// import; cookie-gated streams are intentionally not retried without cookies.
+func buildYouTubeArgs(source, cookiesFrom string) []string {
+	args := []string{"--no-warnings"}
+	if browser := strings.TrimSpace(cookiesFrom); browser != "" {
+		args = append(args, "--cookies-from-browser", browser)
+	}
+	return append(args,
 		"-f", "bestaudio[ext=m4a]/bestaudio/best",
 		"--no-playlist",
 		"-o", "-",
 		source,
 	)
+}
+
+func startPipedDecoder(ctx context.Context, source string, seekSec int, speed float64, cookiesFrom string) (*Decoder, error) {
+	feeder := exec.Command("yt-dlp", buildYouTubeArgs(source, cookiesFrom)...)
 	feeder.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	feedOut, err := feeder.StdoutPipe()

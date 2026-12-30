@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)](sidecar/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A **zero-CGo 60 FPS terminal audio DSP engine** and **local-first Applied AI workstation** written in Go with an optional process-isolated Python sidecar. Unifies local libraries, YouTube playlists/tech talks, RSS podcasts, online radio, and Navidrome/Subsonic servers behind real-time FFT visualizers, hybrid RAG (`FTS5` BM25 + `sqlite-vec` → RRF), deterministic SQLite guardrails, and live observability.
+A **zero-CGo 60 FPS terminal audio DSP engine** and **local-first Applied AI workstation** written in Go with an optional process-isolated Python sidecar. Unifies local libraries, YouTube playlists/tech talks, RSS podcasts, online radio, and Navidrome/Subsonic servers behind real-time FFT visualizers, hybrid RAG (`FTS5` BM25 + `sqlite-vec` → RRF), deterministic guardrails grounded in SQLite, and live observability.
 
 ![Ciel terminal audio player demo](docs/demo.gif)
 
@@ -13,7 +13,7 @@ A **zero-CGo 60 FPS terminal audio DSP engine** and **local-first Applied AI wor
 
 ## Applied AI & Observability Showcase
 
-Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidecar isolated behind HTTP + SSE so search, transcription, and agentic tool-calling never stall the audio core:
+Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidecar isolated behind HTTP + SSE so search, transcription, and agentic action planning never stall the audio core:
 
 | **Cockpit Layout (`o`) — RAG Coverage & Sparkline** | **Hybrid RAG Search (`Ctrl+F`) — RRF Fusion** |
 | :---: | :---: |
@@ -27,7 +27,7 @@ Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidec
 
 ## Engineering Highlights
 
-- **Zero-CGo Audio Pipeline (`internal/audio/`):** Thread-safe ring buffer (`81.7 ns/op`, `0 allocs`), 60 FPS stereo radix-2 FFT (`52.8 µs/op`, `0.32%` of frame budget), 10-band biquad EQ (`0 allocs`, 234× real-time), ReplayGain (`track`/`album` with RMS AGC fallback), gapless pre-buffering, and equal-power crossfade.
+- **Zero-CGo Audio Pipeline (`internal/audio/`):** Thread-safe ring buffer (`~82 ns/op`, `0 allocs`), 60 FPS stereo radix-2 FFT (`~53–55 µs/op`, `0.32%` of frame budget), 10-band biquad EQ (`~100 µs/op`, `0 allocs`, `~231×` real-time), ReplayGain (`track`/`album`) with RMS AGC fallback (`rms` mode), gapless pre-buffering, and equal-power crossfade.
 - **Modular TUI (`internal/tui/`):** Built with Bubble Tea & Lipgloss; borderless, responsive 2-column wide layout (aligned queue + live `Settings`/`EQ`/`Up Next` or `RAG`/`TELEMETRY` sidebar) with full-width `━●─` scrub bar, smooth title marquee, and every production Go file across `cmd/` and `internal/` under **650 lines**.
 - **Graceful Offline Degradation:** Full playback, visualizers, radio, EQ, playlists, MPRIS, and IPC keep running at 60 FPS even when the Python AI sidecar or Ollama is offline.
 - **Credential Hygiene & Stream Recovery:** Subsonic tokens are resolved only in memory at playback time (SQLite and `.m3u` exports store canonical `subsonic://` URIs); YouTube stream URLs use TTL caching with automatic stall recovery and retry.
@@ -35,7 +35,7 @@ Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidec
 
 ## Architecture
 
-> **Deep dive on design trade-offs:** see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (zero-CGo vs native bindings, sidecar isolation, RRF `k=60`, SQLite guardrails, and credential hygiene).
+> **Deep dive on design trade-offs:** see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (zero-CGo vs native bindings, sidecar isolation, RRF `k=60`, SQLite-grounded guardrails, and credential hygiene).
 
 ```mermaid
 flowchart TB
@@ -50,7 +50,7 @@ flowchart TB
   subgraph Py["Optional Python AI Sidecar (FastAPI + uv)"]
     Ingest["Ingestion Worker<br/>LRCLIB · VTT · faster-whisper (int8)"]
     RAG["Hybrid RAG<br/>FTS5 (BM25) + sqlite-vec → RRF (k=60)"]
-    Copilot["Agentic Copilot<br/>Pydantic tools · 1-shot repair · Guardrails"]
+    Copilot["Agentic Copilot<br/>Pydantic-validated JSON actions · 1-shot repair · Guardrails"]
   end
 
   DB[("SQLite WAL<br/>~/.local/share/ciel/library.db")]
@@ -64,16 +64,16 @@ flowchart TB
 
 - **Standalone Resilience:** The Go player stays at 60 FPS and 100% functional even if the Python sidecar or Ollama is offline.
 - **7 Built-in Visualizers + Community Mini-Studio (`w` picker, `v` cycle, `V` fullscreen, `i` HUD toggle, `c` live config):** **`Arc-en-Ciel`** (3D wireframe city flyover in Braille with `glass`/`wireframe`/`neon` towers and `canyon`/`cruise`/`orbit` cameras), **`Bebop`** (smooth Braille waves modulated by live FFT), **`Cava`** (full stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, **`Driver's High`** (retro circular sun, occluding mountains/EQ skyline, and perspective highway), `Podcast Scope`, and **`Rooftop`** (high-contrast monochrome rooftop scene with audio-reactive sky clouds, animated smoke, and optional local `image_path` — supporting `auto` and `braille`). Drop any declarative `*.toml` preset into `~/.config/ciel/visualizers/` (`bars`, `mirror`, `wave`, `dots`, `blocks`, `braille` with custom glyph ramps & hex gradients) to **hot-reload** community visualizers live in `w` without recompiling.
-- **10-Band Real-Time Equalizer (`e`), Normalization & Crossfade:** Pure-Go biquad EQ bank with **15 presets** (including `power-metal`, `metal`, `rock`, `jazz`, `classical`, `hip-hop`, `acoustic`, `podcast`, `v-shape`, `lofi-warm`, `bass-boost`) and an auto-hiding selectable preset list (`p`), optional ReplayGain-style normalization (`track`/`album`/`rms` with RMS fallback), gapless pre-buffering, and optional 0–5s equal-power crossfade.
-- **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP/`.m3u`/`.m3u8`/`.pls` import/export (URL or local file), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p` — create, rename, save queue, bulk-add, reorder, import/export, delete with confirmation; imported YouTube playlists are saved automatically as separate playlists), Favorites (`f`), and `Recent` history tabs.
+- **10-Band Real-Time Equalizer (`e`), Normalization & Crossfade:** Pure-Go biquad EQ bank with **15 presets** (including `power-metal`, `metal`, `rock`, `jazz`, `classical`, `hip-hop`, `acoustic`, `podcast`, `v-shape`, `lofi-warm`, `bass-boost`) and an auto-hiding selectable preset list (`p`), optional ReplayGain normalization (`track`/`album`) with RMS AGC fallback (`rms` mode), gapless pre-buffering, and optional 0–5s equal-power crossfade.
+- **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP and `.m3u`/`.m3u8`/`.pls` import (URL or local file; export writes `.m3u`), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p` — create, rename, save queue, bulk-add, reorder, import, `.m3u` export, delete with confirmation; imported YouTube playlists are saved automatically as separate playlists), Favorites (`f`), and `Recent` history tabs.
 - **Built-in + External Themes (`t`, `T`):** 32 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
 - **Auto System-Audio Monitor (`auto_monitor = true`):** Opens right into live PC audio (`● PC AUDIO`) so the visualizer reacts to system output when idle or paused, switching seamlessly to track audio on play.
-- **Dynamic Controls, Mouse & Full MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and full MPRIS (`Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
+- **Dynamic Controls, Mouse & MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and MPRIS playback controls (`Play`, `Pause`, `PlayPause`, `Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
 - **Source Tabs & Playlists (`Tab`, `p`, `f`):** `All`, `Local`, and `Music` always visible, while optional tabs (`YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`) appear automatically once populated (configurable via `default_tab`). Inside `[YouTube]`, imported playlists are browsed separately (`Enter` to open, `Esc` to return, `/` to filter) alongside ungrouped tracks and `All YouTube`.
 - **Compact & Cockpit Layouts (`o`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
 - **Hybrid RAG Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
 - **Pure-Go Auto-Synced Karaoke Lyrics & Captions (`l`):** Automatically fetches timestamped lyrics from **LRCLIB** (music) or **YouTube VTT captions** via `yt-dlp` and caches them in SQLite — zero Python dependency required. Highlights the active line centered in `l` (`Enter` seeks to that line, `r` refreshes, `Tab` toggles RAG transcript chunks), and shows the current lyric line live in the fullscreen HUD (`V`).
-- **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with jumpable `[MM:SS]` citations) through deterministic SQLite guardrails, with live observability in `d` and Cockpit.
+- **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with jumpable `[MM:SS]` citations) through deterministic Python guardrails grounded in the SQLite catalog, with live observability in `d` and Cockpit.
 - **Self-Hosted Server Sync (`--subsonic-sync`, `y`, or `[sync] on_start`):** Idempotently mirrors Navidrome/Subsonic playlists into SQLite, reports per-playlist errors, and resolves authenticated stream URLs at playback time without persisting tokens.
 - **Settings, Sync & Plugin Events (`,`, `y`):** In-TUI settings for providers, scrobble, normalization, crossfade, plugins, and sync-on-start; plugins receive `on_track_change`, `on_play`, `on_pause`, and `on_stop`.
 
@@ -311,9 +311,9 @@ Measured via `go test -bench=. -benchmem -benchtime=1s ./internal/audio/...` on 
 
 | Benchmark | Latency / Throughput | Memory / Op | 60 FPS Budget (`16.67 ms`) |
 | :--- | ---: | ---: | ---: |
-| `BenchmarkAnalyzeStereoFFT` (48 bars, Monstercat) | `52.8 µs/op` | `8,448 B` / `9 allocs` | **0.32%** |
-| `BenchmarkBiquadEQ10Band` (4 KB stereo s16le PCM) | `99.1 µs/op` (`41.3 MB/s`) | **`0 B` / `0 allocs`** | **0.59%** (~234× real-time) |
-| `BenchmarkRingBufferWriteRead` (4 KB cycle) | `81.7 ns/op` (`50.2 GB/s`) | **`0 B` / `0 allocs`** | < 0.01% |
+| `BenchmarkAnalyzeStereoFFT` (48 bars, Monstercat) | `~54 µs/op` | `8,448 B` / `9 allocs` | **0.32%** |
+| `BenchmarkBiquadEQ10Band` (4 KB stereo s16le PCM) | `~100 µs/op` (`~40.9 MB/s`) | **`0 B` / `0 allocs`** | **0.60%** (~231× real-time) |
+| `BenchmarkRingBufferWriteRead` (4 KB cycle) | `~82 ns/op` (`~50 GB/s`) | **`0 B` / `0 allocs`** | < 0.01% |
 | `BenchmarkSampleTapWriteAndSnapshot` | `1.41 µs/op` (`1.46 GB/s`) | **`0 B` / `0 allocs`** | < 0.01% |
 
 ### Automated Applied AI Evals & Test Matrix
@@ -327,7 +327,7 @@ Measured via `go test -bench=. -benchmem -benchtime=1s ./internal/audio/...` on 
 | **Retrieval (Vector `sqlite-vec`)** | Recall@5 / MRR | `1.000` / `1.000` |
 | **Retrieval (Hybrid RRF, k=60)** | Recall@5 / MRR / Top-1 TS | `1.000` / `0.958` / `0.917` |
 | **Deterministic Guardrails** | Adversarial Rejection / Valid Accept | `12/12 (100%)` / `3/3 (100%)` |
-| **Agent Tool-Calling & Repair** | Schema Valid / DB-Grounded / Tier Match | `10/10` / `10/10` / `10/10` |
+| **Agent Action Schema & Repair** | Schema Valid / DB-Grounded / Tier Match | `10/10` / `10/10` / `10/10` |
 
 ## Development & Troubleshooting
 

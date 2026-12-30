@@ -385,6 +385,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.Action {
 		case mpris.ActionPlayPause:
 			a.togglePlayPause()
+		case mpris.ActionPlay:
+			if a.opts.Player != nil && a.opts.Player.Status().State == audio.StatePaused {
+				a.togglePlayPause()
+			}
+		case mpris.ActionPause:
+			if a.opts.Player != nil && a.opts.Player.Status().State == audio.StatePlaying {
+				a.togglePlayPause()
+			}
 		case mpris.ActionNext:
 			if cmd := a.playNextTrack(); cmd != nil {
 				cmds = append(cmds, cmd)

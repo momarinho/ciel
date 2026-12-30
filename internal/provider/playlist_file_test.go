@@ -41,6 +41,40 @@ func TestExportAndImportLocalM3U(t *testing.T) {
 	}
 }
 
+func TestExportAndImportSubsonicM3U(t *testing.T) {
+	dir := t.TempDir()
+	plPath := filepath.Join(dir, "subsonic.m3u")
+
+	src := []db.MediaItem{
+		{
+			ID:          "sub_42",
+			SourceType:  "subsonic",
+			SourceURI:   "subsonic://song/42",
+			MediaKind:   "music",
+			Title:       "Blue",
+			Artist:      "Miles",
+			DurationSec: 300,
+		},
+	}
+	if err := ExportM3U(plPath, src); err != nil {
+		t.Fatalf("ExportM3U: %v", err)
+	}
+
+	got, err := ImportPlaylistFile(plPath)
+	if err != nil {
+		t.Fatalf("ImportPlaylistFile: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(got))
+	}
+	if got[0].SourceType != "subsonic" || got[0].SourceURI != "subsonic://song/42" {
+		t.Fatalf("subsonic source not preserved: %+v", got[0])
+	}
+	if got[0].ID != "sub_42" {
+		t.Fatalf("expected sync-compatible ID sub_42, got %q", got[0].ID)
+	}
+}
+
 func TestExportM3URedactsRemoteCredentials(t *testing.T) {
 	dir := t.TempDir()
 	plPath := filepath.Join(dir, "remote.m3u")

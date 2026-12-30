@@ -21,6 +21,8 @@ type Action int
 
 const (
 	ActionPlayPause Action = iota
+	ActionPlay
+	ActionPause
 	ActionNext
 	ActionPrev
 	ActionStop
@@ -71,8 +73,8 @@ type playerHandler struct {
 type seekOffset int64
 
 func (p playerHandler) PlayPause() *dbus.Error { p.emit(ActionPlayPause); return nil }
-func (p playerHandler) Play() *dbus.Error      { p.emit(ActionPlayPause); return nil }
-func (p playerHandler) Pause() *dbus.Error     { p.emit(ActionPlayPause); return nil }
+func (p playerHandler) Play() *dbus.Error      { p.emit(ActionPlay); return nil }
+func (p playerHandler) Pause() *dbus.Error     { p.emit(ActionPause); return nil }
 func (p playerHandler) Next() *dbus.Error      { p.emit(ActionNext); return nil }
 func (p playerHandler) Previous() *dbus.Error  { p.emit(ActionPrev); return nil }
 func (p playerHandler) Stop() *dbus.Error      { p.emit(ActionStop); return nil }

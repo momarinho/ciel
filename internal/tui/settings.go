@@ -400,6 +400,9 @@ func (a *App) saveSettings() tea.Cmd {
 			Limiter:  a.cfg.Audio.Normalize.Limiter,
 		})
 		a.opts.Player.SetCrossfade(a.cfg.Audio.CrossfadeSec)
+		if yt, ok := a.opts.Player.(interface{ SetYouTubeCookies(string) }); ok {
+			yt.SetYouTubeCookies(a.cfg.YouTube.CookiesFrom)
+		}
 		if am, ok := a.opts.Player.(interface{ SetAutoMonitor(bool) }); ok {
 			am.SetAutoMonitor(a.cfg.Player.AutoMonitor)
 		}

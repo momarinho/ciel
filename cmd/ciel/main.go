@@ -236,6 +236,7 @@ func main() {
 		Limiter:  cfg.Audio.Normalize.Limiter,
 	})
 	player.SetCrossfade(cfg.Audio.CrossfadeSec)
+	player.SetYouTubeCookies(cfg.YouTube.CookiesFrom)
 	defer player.Stop()
 
 	// MPRIS is best-effort; skip silently if D-Bus session bus is absent.

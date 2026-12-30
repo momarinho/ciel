@@ -42,6 +42,22 @@ func ImportPlaylistFile(filePath string) ([]db.MediaItem, error) {
 	for i := range items {
 		uri := strings.TrimSpace(items[i].SourceURI)
 		lower := strings.ToLower(uri)
+		if strings.HasPrefix(lower, "subsonic://") {
+			items[i].SourceURI = uri
+			items[i].SourceType = "subsonic"
+			// Catalog rows created by Subsonic sync use "sub_"+songID. Preserve
+			// that form so imported URIs resolve to the same item.
+			if id, ok := canonicalID(uri, subsonicURIPrefix); ok {
+				items[i].ID = "sub_" + id
+			} else {
+				items[i].ID = DeterministicID("sub", uri)
+			}
+			if items[i].Artist == "Radio" {
+				items[i].Artist = ""
+			}
+			items[i].TagsJSON = `["playlist"]`
+			continue
+		}
 		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 			if !filepath.IsAbs(uri) {
 				uri = filepath.Join(baseDir, uri)
