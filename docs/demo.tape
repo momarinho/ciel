@@ -52,6 +52,8 @@ Sleep 1.5s
 Escape
 Sleep 0.6s
 
-# Quit cleanly.
+# Quit cleanly (double 'q' for quit confirmation).
+Type "q"
+Sleep 300ms
 Type "q"
 Sleep 400ms
