@@ -186,6 +186,75 @@ func (v *Visualizer) NextMode() {
 	}
 }
 
+var miniVisModes = []VisMode{VisCava, VisBebop, VisPodcastScope}
+
+func miniVisSlugs() []string {
+	slugs := make([]string, len(miniVisModes))
+	for i, m := range miniVisModes {
+		slugs[i] = m.Slug()
+	}
+	return slugs
+}
+
+// MiniVisMode returns the active visualizer constrained to mini-friendly modes.
+// Full-viewport scenes (Arc-en-Ciel, Hyperspace, Driver's High, Rooftop) fall back
+// to Cava in mini mode without overwriting the user's full-screen selection.
+func (v *Visualizer) MiniVisMode() VisMode {
+	if v.ActiveCustom() == nil {
+		for _, m := range miniVisModes {
+			if v.Mode == m {
+				return m
+			}
+		}
+	}
+	return VisCava
+}
+
+func (v *Visualizer) MiniVisSlug() string {
+	return v.MiniVisMode().Slug()
+}
+
+func (v *Visualizer) NextMiniMode() VisMode {
+	cur := v.MiniVisMode()
+	next := miniVisModes[0]
+	for i, m := range miniVisModes {
+		if m == cur {
+			next = miniVisModes[(i+1)%len(miniVisModes)]
+			break
+		}
+	}
+	v.CustomIdx = -1
+	v.Mode = next
+	return next
+}
+
+func (v *Visualizer) SetMiniModeSlug(slug string) bool {
+	want := strings.ToLower(strings.TrimSpace(slug))
+	for _, m := range miniVisModes {
+		if m.Slug() == want || strings.ToLower(m.String()) == want {
+			v.CustomIdx = -1
+			v.Mode = m
+			return true
+		}
+	}
+	return false
+}
+
+func (v *Visualizer) RenderMini(frame audio.Frame, width, height int, theme Theme) string {
+	if width < 8 || height < 2 {
+		return ""
+	}
+	v.phase += 0.008 + frame.RMS*0.22
+	switch v.MiniVisMode() {
+	case VisBebop:
+		return v.renderBebop(frame, width, height, theme)
+	case VisPodcastScope:
+		return v.renderScope(frame, width, height, theme)
+	default:
+		return v.renderCava(frame, width, height, theme)
+	}
+}
+
 func (v *Visualizer) Render(frame audio.Frame, width, height int, theme Theme) string {
 	if width < 8 || height < 2 {
 		return ""

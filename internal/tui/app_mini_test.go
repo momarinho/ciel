@@ -59,6 +59,26 @@ func TestMiniModeRenderAndToggle(t *testing.T) {
 		t.Fatalf("expected tiny mini view to render CIEL header")
 	}
 
+	// Verify `v` in mini mode cycles strictly through mini-friendly visualizers (cava -> bebop -> scope -> cava).
+	app.vis.Mode = VisRooftop
+	if got := app.vis.MiniVisSlug(); got != "cava" {
+		t.Fatalf("expected full-screen Rooftop mode to fall back to cava in mini, got %q", got)
+	}
+	if vOut := app.View(); !strings.Contains(vOut, "[cava]") {
+		t.Fatalf("expected mini header to display [cava], got:\n%s", vOut)
+	}
+	wantCycle := []string{"bebop", "scope", "cava"}
+	for _, want := range wantCycle {
+		updated, _ := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+		app = updated.(*App)
+		if got := app.vis.MiniVisSlug(); got != want {
+			t.Fatalf("expected mini vis cycle to land on %q, got %q", want, got)
+		}
+		if vOut := app.View(); !strings.Contains(vOut, "["+want+"]") {
+			t.Fatalf("expected mini header to display [%s]", want)
+		}
+	}
+
 	// Verify `Z` toggles mini mode off and back on.
 	updated, _ := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Z'}})
 	app = updated.(*App)

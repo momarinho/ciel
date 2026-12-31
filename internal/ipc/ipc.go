@@ -51,6 +51,8 @@ type StatusInfo struct {
 	EQEnabled   bool        `json:"eq_enabled,omitempty"`
 	EQPreset    string      `json:"eq_preset,omitempty"`
 	EQPresets   []string    `json:"eq_presets,omitempty"`
+	VisMode     string      `json:"vis_mode,omitempty"`
+	VisModes    []string    `json:"vis_modes,omitempty"`
 	UpNext      []QueueItem `json:"up_next,omitempty"`
 	FFT         []float64   `json:"fft,omitempty"`
 }

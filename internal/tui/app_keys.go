@@ -319,7 +319,12 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "+", "=":
 		a.adjustVolume(0.05)
 	case "v":
-		a.vis.NextMode()
+		if a.mini {
+			a.vis.NextMiniMode()
+			a.publishIPCStatus()
+		} else {
+			a.vis.NextMode()
+		}
 	case "w":
 		a.openVisPicker()
 	case "W":

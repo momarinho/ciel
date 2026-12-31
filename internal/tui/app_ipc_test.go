@@ -70,6 +70,23 @@ func TestHandleIPCExtendedCommands(t *testing.T) {
 	if len(published.EQPresets) == 0 || len(published.UpNext) != 2 || published.UpNext[0].ID != "m2" {
 		t.Fatalf("unexpected EQPresets/UpNext: presets=%d upNext=%+v", len(published.EQPresets), published.UpNext)
 	}
+	if len(published.VisModes) != 3 || published.VisMode == "" {
+		t.Fatalf("unexpected VisMode/VisModes: mode=%q modes=%+v", published.VisMode, published.VisModes)
+	}
+
+	// Visualizer switching restricted to mini-friendly modes.
+	app.handleIPCCommand(ipc.Request{Cmd: "vis", Arg: "scope"})
+	if published.VisMode != "scope" {
+		t.Fatalf("expected vis mode scope, got %q", published.VisMode)
+	}
+	app.handleIPCCommand(ipc.Request{Cmd: "vis", Arg: "rooftop"})
+	if published.VisMode != "scope" {
+		t.Fatalf("expected non-mini vis mode rooftop to be ignored, got %q", published.VisMode)
+	}
+	app.handleIPCCommand(ipc.Request{Cmd: "vis", Arg: "next"})
+	if published.VisMode != "cava" {
+		t.Fatalf("expected vis next after scope to wrap to cava, got %q", published.VisMode)
+	}
 
 	// FFT publishing is strictly gated on HasFFTSubscriber.
 	app.frame = audio.Frame{Bars: []float64{0.1, 0.5, 0.8, 0.3}}

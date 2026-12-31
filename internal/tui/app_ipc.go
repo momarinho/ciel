@@ -76,6 +76,13 @@ func (a *App) handleIPCCommand(req ipc.Request) tea.Cmd {
 		a.applyIPCEQ(arg)
 	case "jump":
 		return a.applyIPCJump(arg)
+	case "vis", "visualizer":
+		if arg == "" || strings.EqualFold(arg, "next") {
+			a.vis.NextMiniMode()
+		} else {
+			a.vis.SetMiniModeSlug(arg)
+		}
+		a.publishIPCStatus()
 	}
 	return nil
 }
@@ -194,6 +201,8 @@ func (a *App) publishIPCStatus() {
 		EQEnabled: a.eqModal.Enabled,
 		EQPreset:  a.eqModal.Preset,
 		EQPresets: eqPresetNames(),
+		VisMode:   a.vis.MiniVisSlug(),
+		VisModes:  miniVisSlugs(),
 	}
 	if a.opts.Player != nil {
 		st := a.opts.Player.Status()

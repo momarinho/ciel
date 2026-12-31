@@ -63,7 +63,7 @@ func (a *App) renderMini(w, h int) string {
 		timeStr = miniFmtTime(posSec) + " / LIVE"
 	}
 
-	// Row 1: Brand + state + source + favorite | time
+	// Row 1: Brand + state + source + favorite + active mini vis | time
 	leftParts := []string{accent.Render("CIEL"), fg.Render(stateStr)}
 	if sourceTag != "" {
 		leftParts = append(leftParts, muted.Render(sourceTag))
@@ -71,6 +71,7 @@ func (a *App) renderMini(w, h int) string {
 	if favGlyph != "" {
 		leftParts = append(leftParts, danger.Render(favGlyph))
 	}
+	leftParts = append(leftParts, muted.Render("["+a.vis.MiniVisSlug()+"]"))
 	leftTop := strings.Join(leftParts, " ")
 	rightTop := muted.Render(timeStr)
 	padTop := max(1, innerW-lipgloss.Width(leftTop)-lipgloss.Width(rightTop))
@@ -135,7 +136,7 @@ func (a *App) renderMini(w, h int) string {
 	} else if a.statusNotice != "" {
 		rowFooter = accent.Render(truncate(a.statusNotice, innerW))
 	} else {
-		rowFooter = muted.Render(truncate("space play · n/N skip · ←/→ seek · f fav · e eq · [/] spd · Z full · q quit", innerW))
+		rowFooter = muted.Render(truncate("space play · n/N skip · ←/→ seek · v vis · f fav · e eq · [/] spd · Z full · q quit", innerW))
 	}
 
 	// Calculate space for visualizer & Up Next lines:
@@ -150,7 +151,7 @@ func (a *App) renderMini(w, h int) string {
 		visH = max(1, extra)
 	}
 
-	visBlock := a.vis.Render(a.frame, innerW, visH, a.theme)
+	visBlock := a.vis.RenderMini(a.frame, innerW, visH, a.theme)
 	seekBlock := a.renderSeekBar(innerW)
 
 	lines := []string{rowTop, trackLine, visBlock, seekBlock, rowPills}
