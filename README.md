@@ -137,6 +137,8 @@ make release VERSION=0.2.0
 | `--add <url>` | `""` | Import a YouTube playlist/video, RSS podcast, `.m3u`/`.m3u8`/`.pls` file/URL, or direct audio stream URL on startup |
 | `--monitor` | `false` | Start in PipeWire/PulseAudio system audio monitor mode |
 | `--fullscreen` | `false` | Start in unobstructed fullscreen visualizer mode |
+| `--mini` | `false` | Compact mini-player client (`Z` toggles from main TUI; auto-spawns `ciel daemon` if needed) |
+| `--standalone` | `false` | Run without attaching to or spawning `ciel daemon` |
 | `--vis <mode>` | `""` (uses `config.toml`) | Initial visualizer (`arc-en-ciel`, `bebop`, `cava`, `hyperspace`, `drivers-high`, `scope`, `rooftop`; `rooftop` supports `auto` — native 1:1 Kitty Graphics on Ghostty/Kitty/WezTerm with `braille` fallback — or `braille` in `c`, plus optional local `image_path`) |
 | `--theme <name>` | `""` | Override theme from `config.toml` |
 | `--version` | `false` | Print version, commit and build date |
@@ -170,21 +172,40 @@ make release VERSION=0.2.0
 | `a` / `d` | AI Copilot / Telemetry & Guardrails |
 | `q` / `Ctrl+C` | Quit |
 
-### Remote Control CLI (`ciel ctl`)
+### Headless Daemon & Remote Clients (`ciel daemon` / `ciel ctl`)
 
-Control a running Ciel instance over Unix socket IPC (`$XDG_RUNTIME_DIR/ciel.sock`):
+Run Ciel headless in the background so playback, EQ, queue, MPRIS, and visualizers stay live across terminal closes and desktop shells:
 
 ```bash
-./bin/ciel ctl status
-./bin/ciel ctl playpause
-./bin/ciel ctl next
-./bin/ciel ctl prev
-./bin/ciel ctl mute
-./bin/ciel ctl shuffle
-./bin/ciel ctl repeat
-./bin/ciel ctl seek 90
-./bin/ciel ctl vol 70
+ciel daemon                # run headless audio daemon (foreground)
+ciel daemon status         # check whether $XDG_RUNTIME_DIR/ciel.sock is active
+ciel daemon stop           # gracefully persist state and stop the daemon
+ciel --mini                # attach compact mini-player (auto-spawns daemon if stopped)
 ```
+
+In attached client mode, `q`/`Esc` **detaches** leaving playback running, while `Shift+Q` stops the daemon. An optional user unit ships at `packaging/ciel-daemon.service`.
+
+Control any running Ciel instance or daemon over Unix socket IPC (`$XDG_RUNTIME_DIR/ciel.sock`, mode `0600`):
+
+```bash
+ciel ctl status
+ciel ctl playpause
+ciel ctl next
+ciel ctl prev
+ciel ctl mute
+ciel ctl shuffle
+ciel ctl repeat
+ciel ctl fav
+ciel ctl seek 90
+ciel ctl vol 70
+ciel ctl speed 1.25
+ciel ctl eq lofi-warm      # or: on | off | toggle
+ciel ctl vis scope         # mini-friendly cycle: cava | bebop | scope | next
+ciel ctl jump 0            # jump by Up Next index or media ID
+ciel ctl shutdown          # cleanly stop daemon
+```
+
+IPC v3 also supports opt-in real-time `include_fft` (`fft_bands`), `include_wave` (`wave_samples`), `bass`/`mid`/`high`/`rms`/`vis_phase`, and persistent NDJSON push streaming via `{"cmd":"subscribe"}` (all strictly gated on active subscribers for zero idle overhead).
 
 ### Overlays
 

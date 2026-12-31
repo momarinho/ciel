@@ -268,6 +268,10 @@ func (a *App) saveCurrentResumePos() {
 	a.lastSaveAt = time.Now()
 }
 
+func (a *App) Shutdown() {
+	a.shutdown()
+}
+
 func (a *App) shutdown() {
 	a.persistPlayerState()
 	a.saveCurrentResumePos()

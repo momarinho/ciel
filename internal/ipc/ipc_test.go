@@ -88,3 +88,25 @@ func TestResampleFFT(t *testing.T) {
 		t.Fatalf("expected default %d", DefaultFFTBands)
 	}
 }
+
+func TestResampleWave(t *testing.T) {
+	if got := ResampleWave(nil, 32); got != nil {
+		t.Fatalf("expected nil for empty wave, got %v", got)
+	}
+	got := ResampleWave([]float64{-1.5, 0.0, 0.5, math.NaN(), 1.7}, 16)
+	if len(got) != MinWaveSamples {
+		t.Fatalf("expected %d samples, got %d", MinWaveSamples, len(got))
+	}
+	if got[0] != -1 || got[len(got)-1] != 1 {
+		t.Fatalf("expected polarity preserved and clamped to [-1, 1], got first=%v last=%v", got[0], got[len(got)-1])
+	}
+	if len(ResampleWave([]float64{0.1, -0.1}, 2)) != MinWaveSamples {
+		t.Fatalf("expected min wave clamp %d", MinWaveSamples)
+	}
+	if len(ResampleWave([]float64{0.1, -0.1}, 999)) != MaxWaveSamples {
+		t.Fatalf("expected max wave clamp %d", MaxWaveSamples)
+	}
+	if len(ResampleWave([]float64{0.1, -0.1}, 0)) != DefaultWaveSamples {
+		t.Fatalf("expected default wave samples %d", DefaultWaveSamples)
+	}
+}

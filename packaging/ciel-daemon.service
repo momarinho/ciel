@@ -1,0 +1,12 @@
+[Unit]
+Description=Ciel headless audio daemon
+After=pipewire.service sound.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ciel daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -171,8 +171,13 @@ func (a *App) applyIPCJump(arg string) tea.Cmd {
 	return a.jumpToMediaAt(arg, 0)
 }
 
+// StepHeadless advances analyzer/state timers once without scheduling Bubble Tea's UI tick loop.
+func (a *App) StepHeadless() {
+	_, _ = a.Update(tickMsg(time.Now()))
+}
+
 func (a *App) maybePublishFFT() {
-	if a.opts.OnFFT == nil || len(a.frame.Bars) == 0 {
+	if (a.opts.OnFFT == nil && a.opts.OnAudio == nil) || (len(a.frame.Bars) == 0 && len(a.frame.Wave) == 0) {
 		return
 	}
 	if a.opts.HasFFTSubscriber != nil && !a.opts.HasFFTSubscriber() {
@@ -184,7 +189,27 @@ func (a *App) maybePublishFFT() {
 		return
 	}
 	a.lastFFTPublish = now
-	a.opts.OnFFT(ipc.ResampleFFT(a.frame.Bars, 24))
+	if a.opts.OnFFT != nil && len(a.frame.Bars) > 0 {
+		a.opts.OnFFT(ipc.ResampleFFT(a.frame.Bars, 28))
+	}
+	if a.opts.OnAudio != nil {
+		a.vis.phase += 0.008 + a.frame.RMS*0.22
+		snap := ipc.AudioSnapshot{
+			Bars:  ipc.ResampleFFT(a.frame.Bars, 28),
+			Wave:  ipc.ResampleWave(a.frame.Wave, 64),
+			Bass:  ipc.RoundUnit(a.frame.Bass),
+			Mid:   ipc.RoundUnit(a.frame.Mid),
+			High:  ipc.RoundUnit(a.frame.High),
+			RMS:   ipc.RoundUnit(a.frame.RMS),
+			Phase: a.vis.phase,
+		}
+		a.opts.OnAudio(snap)
+	}
+}
+
+// PublishIPCStatus pushes the current player/queue/visualizer snapshot to IPC subscribers.
+func (a *App) PublishIPCStatus() {
+	a.publishIPCStatus()
 }
 
 func (a *App) publishIPCStatus() {

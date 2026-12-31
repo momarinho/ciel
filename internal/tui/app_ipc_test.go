@@ -12,6 +12,8 @@ func TestHandleIPCExtendedCommands(t *testing.T) {
 	mp := &mockPlayer{status: audio.Status{State: audio.StatePlaying, Volume: 0.7, Speed: 1.0}}
 	var published ipc.StatusInfo
 	var fftCalls int
+	var audioSnap ipc.AudioSnapshot
+	var audioCalls int
 	fftSubscribed := false
 
 	app := NewApp(Options{
@@ -21,6 +23,7 @@ func TestHandleIPCExtendedCommands(t *testing.T) {
 		},
 		HasFFTSubscriber: func() bool { return fftSubscribed },
 		OnFFT:            func(bars []float64) { fftCalls++ },
+		OnAudio:          func(snap ipc.AudioSnapshot) { audioCalls++; audioSnap = snap },
 	})
 	app.items = []db.MediaItem{
 		{ID: "m1", Title: "Track 1", Artist: "Artist 1", SourceType: "local", DurationSec: 120},
@@ -88,16 +91,23 @@ func TestHandleIPCExtendedCommands(t *testing.T) {
 		t.Fatalf("expected vis next after scope to wrap to cava, got %q", published.VisMode)
 	}
 
-	// FFT publishing is strictly gated on HasFFTSubscriber.
-	app.frame = audio.Frame{Bars: []float64{0.1, 0.5, 0.8, 0.3}}
+	// FFT & audio snapshot publishing is strictly gated on HasFFTSubscriber.
+	app.frame = audio.Frame{
+		Bars: []float64{0.1, 0.5, 0.8, 0.3},
+		Wave: []float64{-0.8, -0.2, 0.4, 0.9, 0.1},
+		Bass: 0.72, Mid: 0.45, High: 0.31, RMS: 0.52,
+	}
 	app.maybePublishFFT()
-	if fftCalls != 0 {
-		t.Fatalf("expected 0 FFT publishes with no subscriber, got %d", fftCalls)
+	if fftCalls != 0 || audioCalls != 0 {
+		t.Fatalf("expected 0 publishes with no subscriber, got fft=%d audio=%d", fftCalls, audioCalls)
 	}
 	fftSubscribed = true
 	app.maybePublishFFT()
-	if fftCalls != 1 {
-		t.Fatalf("expected 1 FFT publish when subscribed, got %d", fftCalls)
+	if fftCalls != 1 || audioCalls != 1 {
+		t.Fatalf("expected 1 publish when subscribed, got fft=%d audio=%d", fftCalls, audioCalls)
+	}
+	if len(audioSnap.Wave) == 0 || audioSnap.Bass != 0.72 || audioSnap.Mid != 0.45 || audioSnap.High != 0.31 || audioSnap.RMS != 0.52 {
+		t.Fatalf("unexpected audio snapshot: %+v", audioSnap)
 	}
 
 	// Jump by Up Next index (0 -> m2).

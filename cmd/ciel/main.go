@@ -6,13 +6,17 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
+	"github.com/momarinho/ciel/internal/daemon"
 	"github.com/momarinho/ciel/internal/db"
 	"github.com/momarinho/ciel/internal/ipc"
 	"github.com/momarinho/ciel/internal/mpris"
@@ -30,7 +34,7 @@ func versionLine() string {
 
 func parseCtlArgs(args []string) (string, string, error) {
 	if len(args) == 0 {
-		return "", "", fmt.Errorf("usage: ciel ctl <status|playpause|next|prev|stop|mute|shuffle|repeat|seek <sec>|vol <0-100>>")
+		return "", "", fmt.Errorf("usage: ciel ctl <status|playpause|next|prev|stop|mute|shuffle|repeat|fav|seek <sec>|vol <0-100>|speed <val>|eq <preset|on|off>|vis <cava|bebop|scope|next>|jump <idx|id>|shutdown>")
 	}
 	arg := ""
 	if len(args) >= 2 {
@@ -44,6 +48,42 @@ func syncRequested(flagValue, onStart bool) bool {
 }
 
 func main() {
+	// Fast-path headless daemon subcommand: `ciel daemon [start|stop|status]`
+	daemonMode := false
+	if len(os.Args) >= 2 && os.Args[1] == "daemon" {
+		sub := "start"
+		if len(os.Args) >= 3 {
+			sub = strings.ToLower(strings.TrimSpace(os.Args[2]))
+		}
+		switch sub {
+		case "status":
+			if ipc.Probe("") {
+				fmt.Println("ciel daemon is running")
+				return
+			}
+			fmt.Println("ciel daemon is stopped")
+			os.Exit(1)
+		case "stop":
+			resp, err := ipc.Send("", ipc.Request{Cmd: "shutdown"})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "ciel daemon stop error: %v\n", err)
+				os.Exit(1)
+			}
+			if !resp.OK {
+				fmt.Fprintf(os.Stderr, "ciel daemon stop failed: %s\n", resp.Error)
+				os.Exit(1)
+			}
+			fmt.Println("ciel daemon stopped")
+			return
+		case "start":
+			daemonMode = true
+			os.Args = append([]string{os.Args[0]}, os.Args[3:]...)
+		default:
+			fmt.Fprintf(os.Stderr, "usage: ciel daemon [start|stop|status]\n")
+			os.Exit(1)
+		}
+	}
+
 	// Fast-path CLI remote control: `ciel ctl <cmd> [arg]`
 	if len(os.Args) >= 2 && os.Args[1] == "ctl" {
 		ctlCmd, arg, ctlErr := parseCtlArgs(os.Args[2:])
@@ -100,6 +140,7 @@ func main() {
 	monitorFlag := flag.Bool("monitor", false, "start in system audio monitor mode (cava-style)")
 	fullscreenFlag := flag.Bool("fullscreen", false, "start in fullscreen visualizer mode")
 	miniFlag := flag.Bool("mini", false, "start in compact standalone mini-player mode")
+	standaloneFlag := flag.Bool("standalone", false, "run without attaching to or spawning ciel daemon")
 	visFlag := flag.String("vis", "", "visualizer mode (arc-en-ciel, bebop, cava, hyperspace, drivers-high, scope, rooftop)")
 	themeFlag := flag.String("theme", "", "override theme name")
 	scanFlag := flag.Bool("scan", false, "scan configured local music_dirs on startup")
@@ -122,6 +163,34 @@ func main() {
 	}
 	if *themeFlag != "" {
 		cfg.Player.Theme = *themeFlag
+	}
+
+	themesDir, _ := config.ThemesDir()
+
+	// Client attach path: keep audio in a single daemon/host process so shell + TUI stay synced.
+	if !daemonMode && !*standaloneFlag {
+		shouldAttach := false
+		if *miniFlag {
+			if !ipc.Probe("") {
+				if err := daemon.SpawnBackground(""); err != nil {
+					log.Printf("auto-spawn daemon failed (%v); falling back to standalone mini", err)
+				} else {
+					shouldAttach = true
+				}
+			} else {
+				shouldAttach = true
+			}
+		} else if ipc.Probe("") {
+			shouldAttach = true
+		}
+		if shouldAttach {
+			client := tui.NewClientModel("", cfg, themesDir, *miniFlag)
+			p := tea.NewProgram(client, tea.WithAltScreen())
+			if _, err := p.Run(); err != nil {
+				fmt.Printf("ciel client error: %v\n", err)
+			}
+			return
+		}
 	}
 
 	dbPath, err := config.DBPath()
@@ -290,11 +359,54 @@ func main() {
 		startVisName = *visFlag
 	}
 
-	themesDir, _ := config.ThemesDir()
+	appOpts := tui.Options{
+		ConfigPath:      cfgPath,
+		Config:          cfg,
+		Store:           store,
+		Player:          player,
+		Resolver:        resolver,
+		Local:           localProv,
+		RSS:             rssProv,
+		Radio:           radioProv,
+		Subsonic:        subsonicProv,
+		MPRIS:           mprisSrv,
+		Scrobbler:       scrobbler,
+		Plugins:         pluginMgr,
+		Sidecar:         sidecarAPI,
+		Events:          events,
+		ThemesDir:       themesDir,
+		StartMonitor:    *monitorFlag,
+		StartFullscreen: *fullscreenFlag,
+		StartMini:       *miniFlag,
+		StartVis:        tui.ParseVisMode(startVisName),
+	}
+
+	if daemonMode {
+		sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := daemon.Run(sigCtx, daemon.Options{AppOptions: appOpts, Events: events}); err != nil {
+			log.Fatalf("ciel daemon error: %v", err)
+		}
+		return
+	}
 
 	var lastStatus atomic.Pointer[ipc.StatusInfo]
-	var lastFFT atomic.Pointer[[]float64]
+	var lastAudio atomic.Pointer[ipc.AudioSnapshot]
 	var lastFFTReq atomic.Int64
+	var activeSubs atomic.Int64
+	notifyMu := sync.Mutex{}
+	notifyChans := make(map[chan struct{}]struct{})
+	broadcast := func() {
+		notifyMu.Lock()
+		for ch := range notifyChans {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		}
+		notifyMu.Unlock()
+	}
+
 	initStatus := ipc.StatusInfo{State: "stopped", Volume: cfg.Player.Volume, Shuffle: cfg.Player.Shuffle, Repeat: cfg.Player.Repeat}
 	lastStatus.Store(&initStatus)
 
@@ -304,55 +416,89 @@ func main() {
 			return nil
 		}
 		c := *base
-		if req.IncludeFFT {
+		if req.IncludeFFT || req.IncludeWave {
 			lastFFTReq.Store(time.Now().UnixNano())
-			if raw := lastFFT.Load(); raw != nil && c.State == "playing" {
-				c.FFT = ipc.ResampleFFT(*raw, req.FFTBands)
+			if snap := lastAudio.Load(); snap != nil && c.State == "playing" {
+				if req.IncludeFFT && len(snap.Bars) > 0 {
+					c.FFT = ipc.ResampleFFT(snap.Bars, req.FFTBands)
+				}
+				if req.IncludeWave && len(snap.Wave) > 0 {
+					c.Wave = ipc.ResampleWave(snap.Wave, req.WaveSamples)
+				}
+				c.Bass = snap.Bass
+				c.Mid = snap.Mid
+				c.High = snap.High
+				c.RMS = snap.RMS
+				c.VisPhase = snap.Phase
 			}
 		}
 		return &c
 	}
 
-	ipcSrv, _ := ipc.StartServer("", func(req ipc.Request) ipc.Response {
-		if req.Cmd == "status" {
+	ipcSrv, _ := ipc.StartServerWithStream(
+		"",
+		func(req ipc.Request) ipc.Response {
+			if req.Cmd == "status" {
+				return ipc.Response{OK: true, Status: buildStatus(req)}
+			}
+			emit(tui.IPCCommandMsg{Req: req})
 			return ipc.Response{OK: true, Status: buildStatus(req)}
-		}
-		emit(tui.IPCCommandMsg{Req: req})
-		return ipc.Response{OK: true, Status: buildStatus(req)}
-	})
+		},
+		func(req ipc.Request, send func(ipc.Response) error, done <-chan struct{}) {
+			activeSubs.Add(1)
+			defer activeSubs.Add(-1)
+			sig := make(chan struct{}, 1)
+			notifyMu.Lock()
+			notifyChans[sig] = struct{}{}
+			notifyMu.Unlock()
+			defer func() {
+				notifyMu.Lock()
+				delete(notifyChans, sig)
+				notifyMu.Unlock()
+			}()
+			if err := send(ipc.Response{OK: true, Status: buildStatus(req)}); err != nil {
+				return
+			}
+			for {
+				select {
+				case <-done:
+					return
+				case <-sig:
+					if err := send(ipc.Response{OK: true, Status: buildStatus(req)}); err != nil {
+						return
+					}
+				}
+			}
+		},
+	)
 	defer ipcSrv.Close()
 
-	app := tui.NewApp(tui.Options{
-		ConfigPath: cfgPath,
-		Config:     cfg,
-		Store:      store,
-		Player:     player,
-		Resolver:   resolver,
-		Local:      localProv,
-		RSS:        rssProv,
-		Radio:      radioProv,
-		Subsonic:   subsonicProv,
-		MPRIS:      mprisSrv,
-		Scrobbler:  scrobbler,
-		Plugins:    pluginMgr,
-		Sidecar:    sidecarAPI,
-		Events:     events,
-		ThemesDir:  themesDir,
-		OnStatus:   func(info ipc.StatusInfo) { c := info; lastStatus.Store(&c) },
-		HasFFTSubscriber: func() bool {
-			ts := lastFFTReq.Load()
-			return ts > 0 && time.Since(time.Unix(0, ts)) < 3*time.Second
-		},
-		OnFFT: func(bars []float64) {
-			cp := make([]float64, len(bars))
-			copy(cp, bars)
-			lastFFT.Store(&cp)
-		},
-		StartMonitor:    *monitorFlag,
-		StartFullscreen: *fullscreenFlag,
-		StartMini:       *miniFlag,
-		StartVis:        tui.ParseVisMode(startVisName),
-	})
+	appOpts.OnStatus = func(info ipc.StatusInfo) {
+		c := info
+		lastStatus.Store(&c)
+		broadcast()
+	}
+	appOpts.HasFFTSubscriber = func() bool {
+		if activeSubs.Load() > 0 {
+			return true
+		}
+		ts := lastFFTReq.Load()
+		return ts > 0 && time.Since(time.Unix(0, ts)) < 3*time.Second
+	}
+	appOpts.OnAudio = func(snap ipc.AudioSnapshot) {
+		cp := snap
+		if len(snap.Bars) > 0 {
+			cp.Bars = append([]float64(nil), snap.Bars...)
+		}
+		if len(snap.Wave) > 0 {
+			cp.Wave = append([]float64(nil), snap.Wave...)
+		}
+		lastAudio.Store(&cp)
+		broadcast()
+	}
+
+	app := tui.NewApp(appOpts)
+	app.PublishIPCStatus()
 
 	progOpts := []tea.ProgramOption{tea.WithAltScreen()}
 	if cfg.Player.Mouse {

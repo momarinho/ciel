@@ -91,6 +91,7 @@ type Options struct {
 	OnStatus         func(ipc.StatusInfo)
 	HasFFTSubscriber func() bool
 	OnFFT            func([]float64)
+	OnAudio          func(ipc.AudioSnapshot)
 
 	StartMonitor    bool
 	StartFullscreen bool
