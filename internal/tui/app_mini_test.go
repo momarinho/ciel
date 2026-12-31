@@ -44,6 +44,14 @@ func TestMiniModeRenderAndToggle(t *testing.T) {
 		}
 	}
 
+	// Regression: ANSI escape codes must not trigger premature truncation of EQ label.
+	app.width = 48
+	app.height = 14
+	narrow := app.View()
+	if !strings.Contains(narrow, "EQ lofi-warm") {
+		t.Fatalf("expected 48-col mini view to keep full EQ label, got:\n%s", narrow)
+	}
+
 	// Verify tiny terminal doesn't panic.
 	app.width = 36
 	app.height = 10

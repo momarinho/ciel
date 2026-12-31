@@ -108,19 +108,25 @@ func (a *App) renderMini(w, h int) string {
 	}
 	rptLabel := "RPT " + rpt
 	spdLabel := miniFmtSpeed(speed)
-	pills := []string{
+	var rowPills string
+	eqRendered := muted.Render(eqLabel)
+	if a.eqModal.Enabled {
+		eqRendered = accent.Render(eqLabel)
+	}
+	parts := []string{
 		muted.Render(volLabel),
-		accent.Render(eqLabel),
+		eqRendered,
 		muted.Render(spdLabel),
 		muted.Render(shfLabel),
 		muted.Render(rptLabel),
 	}
-	if a.eqModal.Enabled {
-		pills[1] = accent.Render(eqLabel)
+	sep := muted.Render(" · ")
+	plainJoin := strings.Join([]string{volLabel, eqLabel, spdLabel, shfLabel, rptLabel}, " · ")
+	if lipgloss.Width(plainJoin) <= innerW {
+		rowPills = strings.Join(parts, sep)
 	} else {
-		pills[1] = muted.Render(eqLabel)
+		rowPills = muted.Render(truncate(plainJoin, innerW))
 	}
-	rowPills := truncate(strings.Join(pills, muted.Render(" · ")), innerW)
 
 	// Footer line (or quit confirmation)
 	var rowFooter string
