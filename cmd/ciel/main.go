@@ -167,6 +167,16 @@ func main() {
 
 	themesDir, _ := config.ThemesDir()
 
+	// Limit interactive Ciel TUI windows to one at a time (daemon, ctl, and desktop shell stay free).
+	if !daemonMode {
+		releaseUI, ok := daemon.AcquireUILock("")
+		if !ok {
+			fmt.Fprintln(os.Stderr, "ciel is already open in another window")
+			return
+		}
+		defer releaseUI()
+	}
+
 	// Client attach path: keep audio in a single daemon/host process so shell + TUI stay synced.
 	if !daemonMode && !*standaloneFlag {
 		shouldAttach := false
