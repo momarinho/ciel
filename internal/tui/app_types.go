@@ -73,25 +73,28 @@ const (
 )
 
 type Options struct {
-	ConfigPath string
-	Config     config.Config
-	Store      *db.Store
-	Player     AudioEngine
-	Resolver   *provider.Resolver
-	Local      *provider.LocalProvider
-	RSS        *provider.RSSProvider
-	Radio      *provider.RadioProvider
-	Subsonic   *provider.SubsonicProvider
-	MPRIS      *mpris.Server
-	Scrobbler  *scrobble.Scrobbler
-	Plugins    *plugin.Manager
-	Sidecar    SidecarAPI
-	Events     chan tea.Msg
-	ThemesDir  string
-	OnStatus   func(ipc.StatusInfo)
+	ConfigPath       string
+	Config           config.Config
+	Store            *db.Store
+	Player           AudioEngine
+	Resolver         *provider.Resolver
+	Local            *provider.LocalProvider
+	RSS              *provider.RSSProvider
+	Radio            *provider.RadioProvider
+	Subsonic         *provider.SubsonicProvider
+	MPRIS            *mpris.Server
+	Scrobbler        *scrobble.Scrobbler
+	Plugins          *plugin.Manager
+	Sidecar          SidecarAPI
+	Events           chan tea.Msg
+	ThemesDir        string
+	OnStatus         func(ipc.StatusInfo)
+	HasFFTSubscriber func() bool
+	OnFFT            func([]float64)
 
 	StartMonitor    bool
 	StartFullscreen bool
+	StartMini       bool
 	StartVis        VisMode
 }
 

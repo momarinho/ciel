@@ -26,17 +26,19 @@ type App struct {
 	layout            LayoutMode
 	overlay           OverlayMode
 	fullscreen        bool
+	mini              bool
 	fullscreenHideHUD bool
 
-	vis        *Visualizer
-	analyzer   *audio.Analyzer
-	sampleBuf  []float64
-	sampleBufL []float64
-	sampleBufR []float64
-	frame      audio.Frame
-	fps        int
-	width      int
-	height     int
+	vis            *Visualizer
+	analyzer       *audio.Analyzer
+	sampleBuf      []float64
+	sampleBufL     []float64
+	sampleBufR     []float64
+	frame          audio.Frame
+	lastFFTPublish int64
+	fps            int
+	width          int
+	height         int
 
 	library            []db.MediaItem
 	items              []db.MediaItem
@@ -193,6 +195,7 @@ func NewApp(opts Options) *App {
 		prevTheme:         theme,
 		layout:            startLayout,
 		fullscreen:        opts.StartFullscreen,
+		mini:              opts.StartMini,
 		fullscreenHideHUD: !opts.Config.Player.FullscreenHUD,
 		vis:               vis,
 		customVisDir:      customVisDir,
@@ -277,6 +280,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					bars = max(24, (visW)/2)
 				}
 				a.frame = a.analyzer.AnalyzeStereo(a.sampleBufL, a.sampleBufR, bars)
+				a.maybePublishFFT()
 			}
 			a.maybeSaveResumePos()
 		}

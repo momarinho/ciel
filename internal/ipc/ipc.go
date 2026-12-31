@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -11,21 +12,94 @@ import (
 	"time"
 )
 
+const (
+	DefaultFFTBands = 12
+	MinFFTBands     = 4
+	MaxFFTBands     = 64
+)
+
 type Request struct {
-	Cmd string `json:"cmd"`
-	Arg string `json:"arg,omitempty"`
+	Cmd        string `json:"cmd"`
+	Arg        string `json:"arg,omitempty"`
+	IncludeFFT bool   `json:"include_fft,omitempty"`
+	FFTBands   int    `json:"fft_bands,omitempty"`
+}
+
+type QueueItem struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Artist     string `json:"artist,omitempty"`
+	SourceType string `json:"source_type,omitempty"`
+	Duration   int    `json:"duration_sec,omitempty"`
 }
 
 type StatusInfo struct {
-	State       string  `json:"state"`
-	Title       string  `json:"title"`
-	Artist      string  `json:"artist"`
-	SourceType  string  `json:"source_type"`
-	PositionSec int     `json:"position_sec"`
-	DurationSec int     `json:"duration_sec"`
-	Volume      float64 `json:"volume"`
-	Shuffle     bool    `json:"shuffle"`
-	Repeat      string  `json:"repeat"`
+	State       string      `json:"state"`
+	ID          string      `json:"id,omitempty"`
+	Title       string      `json:"title"`
+	Artist      string      `json:"artist"`
+	SourceType  string      `json:"source_type"`
+	PositionSec int         `json:"position_sec"`
+	DurationSec int         `json:"duration_sec"`
+	Volume      float64     `json:"volume"`
+	Speed       float64     `json:"speed,omitempty"`
+	Muted       bool        `json:"muted,omitempty"`
+	Shuffle     bool        `json:"shuffle"`
+	Repeat      string      `json:"repeat"`
+	Favorite    bool        `json:"favorite,omitempty"`
+	ArtPath     string      `json:"art_path,omitempty"`
+	EQEnabled   bool        `json:"eq_enabled,omitempty"`
+	EQPreset    string      `json:"eq_preset,omitempty"`
+	EQPresets   []string    `json:"eq_presets,omitempty"`
+	UpNext      []QueueItem `json:"up_next,omitempty"`
+	FFT         []float64   `json:"fft,omitempty"`
+}
+
+// ResampleFFT downsamples/averages analyzer spectrum bars into `bands`
+// normalized values in [0, 1] rounded to 3 decimals for compact IPC payloads.
+func ResampleFFT(src []float64, bands int) []float64 {
+	if len(src) == 0 {
+		return nil
+	}
+	if bands <= 0 {
+		bands = DefaultFFTBands
+	}
+	if bands < MinFFTBands {
+		bands = MinFFTBands
+	}
+	if bands > MaxFFTBands {
+		bands = MaxFFTBands
+	}
+	out := make([]float64, bands)
+	n := len(src)
+	for i := 0; i < bands; i++ {
+		start := i * n / bands
+		end := (i + 1) * n / bands
+		if end <= start {
+			end = start + 1
+		}
+		if end > n {
+			end = n
+		}
+		var peak float64
+		for j := start; j < end; j++ {
+			v := src[j]
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			if v > peak {
+				peak = v
+			}
+		}
+		if peak < 0 {
+			peak = 0
+		}
+		if peak > 1 {
+			peak = 1
+		}
+		out[i] = math.Round(peak*1000) / 1000
+	}
+	return out
 }
 
 type Response struct {

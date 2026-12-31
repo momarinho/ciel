@@ -99,6 +99,7 @@ func main() {
 
 	monitorFlag := flag.Bool("monitor", false, "start in system audio monitor mode (cava-style)")
 	fullscreenFlag := flag.Bool("fullscreen", false, "start in fullscreen visualizer mode")
+	miniFlag := flag.Bool("mini", false, "start in compact standalone mini-player mode")
 	visFlag := flag.String("vis", "", "visualizer mode (arc-en-ciel, bebop, cava, hyperspace, drivers-high, scope, rooftop)")
 	themeFlag := flag.String("theme", "", "override theme name")
 	scanFlag := flag.Bool("scan", false, "scan configured local music_dirs on startup")
@@ -292,37 +293,64 @@ func main() {
 	themesDir, _ := config.ThemesDir()
 
 	var lastStatus atomic.Pointer[ipc.StatusInfo]
+	var lastFFT atomic.Pointer[[]float64]
+	var lastFFTReq atomic.Int64
 	initStatus := ipc.StatusInfo{State: "stopped", Volume: cfg.Player.Volume, Shuffle: cfg.Player.Shuffle, Repeat: cfg.Player.Repeat}
 	lastStatus.Store(&initStatus)
 
+	buildStatus := func(req ipc.Request) *ipc.StatusInfo {
+		base := lastStatus.Load()
+		if base == nil {
+			return nil
+		}
+		c := *base
+		if req.IncludeFFT {
+			lastFFTReq.Store(time.Now().UnixNano())
+			if raw := lastFFT.Load(); raw != nil && c.State == "playing" {
+				c.FFT = ipc.ResampleFFT(*raw, req.FFTBands)
+			}
+		}
+		return &c
+	}
+
 	ipcSrv, _ := ipc.StartServer("", func(req ipc.Request) ipc.Response {
 		if req.Cmd == "status" {
-			return ipc.Response{OK: true, Status: lastStatus.Load()}
+			return ipc.Response{OK: true, Status: buildStatus(req)}
 		}
 		emit(tui.IPCCommandMsg{Req: req})
-		return ipc.Response{OK: true, Status: lastStatus.Load()}
+		return ipc.Response{OK: true, Status: buildStatus(req)}
 	})
 	defer ipcSrv.Close()
 
 	app := tui.NewApp(tui.Options{
-		ConfigPath:      cfgPath,
-		Config:          cfg,
-		Store:           store,
-		Player:          player,
-		Resolver:        resolver,
-		Local:           localProv,
-		RSS:             rssProv,
-		Radio:           radioProv,
-		Subsonic:        subsonicProv,
-		MPRIS:           mprisSrv,
-		Scrobbler:       scrobbler,
-		Plugins:         pluginMgr,
-		Sidecar:         sidecarAPI,
-		Events:          events,
-		ThemesDir:       themesDir,
-		OnStatus:        func(info ipc.StatusInfo) { c := info; lastStatus.Store(&c) },
+		ConfigPath: cfgPath,
+		Config:     cfg,
+		Store:      store,
+		Player:     player,
+		Resolver:   resolver,
+		Local:      localProv,
+		RSS:        rssProv,
+		Radio:      radioProv,
+		Subsonic:   subsonicProv,
+		MPRIS:      mprisSrv,
+		Scrobbler:  scrobbler,
+		Plugins:    pluginMgr,
+		Sidecar:    sidecarAPI,
+		Events:     events,
+		ThemesDir:  themesDir,
+		OnStatus:   func(info ipc.StatusInfo) { c := info; lastStatus.Store(&c) },
+		HasFFTSubscriber: func() bool {
+			ts := lastFFTReq.Load()
+			return ts > 0 && time.Since(time.Unix(0, ts)) < 3*time.Second
+		},
+		OnFFT: func(bars []float64) {
+			cp := make([]float64, len(bars))
+			copy(cp, bars)
+			lastFFT.Store(&cp)
+		},
 		StartMonitor:    *monitorFlag,
 		StartFullscreen: *fullscreenFlag,
+		StartMini:       *miniFlag,
 		StartVis:        tui.ParseVisMode(startVisName),
 	})
 

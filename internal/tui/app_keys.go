@@ -360,7 +360,13 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, a.fetchPlaylistsCmd("")
 	case "x", "delete":
 		return a, a.removeSelectedItem()
+	case "Z":
+		a.mini = !a.mini
 	case "esc":
+		if a.mini {
+			a.mini = false
+			return a, nil
+		}
 		if a.queueFilter != "" {
 			a.queueFilter = ""
 			a.cursor = 0

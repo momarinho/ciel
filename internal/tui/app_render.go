@@ -30,6 +30,12 @@ func (a *App) View() string {
 		return a.vis.Render(a.frame, w, h-1, a.theme) + "\n" + a.renderFullscreenHUD(w)
 	}
 
+	// Compact standalone mini-player mode (`ciel --mini` or `z`).
+	// Modals (EQ, Copilot, RAG search, themes) temporarily use the full overlay.
+	if a.mini && a.overlay == OverlayNone {
+		return a.renderMini(w, h)
+	}
+
 	innerW := w - 4 // Clean 2-col horizontal breathing margin (borderless)
 	innerH := h - 1 // 1-line top margin
 

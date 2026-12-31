@@ -1,0 +1,179 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/momarinho/ciel/internal/audio"
+	"github.com/momarinho/ciel/internal/provider"
+)
+
+// renderMini draws a compact, standalone mini-player layout (`ciel --mini` or `z`).
+// Scales down gracefully to small terminals (~36x10) while keeping live FFT bars,
+// seek bar, EQ/speed/shuffle/repeat/volume badges, and Up Next visible.
+func (a *App) renderMini(w, h int) string {
+	w = max(36, w)
+	h = max(8, h)
+	innerW := max(32, w-4)
+
+	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
+	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
+	accent := lipgloss.NewStyle().Foreground(a.theme.Accent).Bold(true)
+	danger := lipgloss.NewStyle().Foreground(a.theme.Peak).Bold(true)
+
+	stateStr := "■"
+	posSec := 0
+	vol := a.cfg.Player.Volume
+	speed := 1.0
+	if a.opts.Player != nil {
+		st := a.opts.Player.Status()
+		posSec = int(st.PositionSec)
+		vol = st.Volume
+		if st.Speed > 0 {
+			speed = st.Speed
+		}
+		switch st.State {
+		case audio.StatePlaying:
+			stateStr = "▶"
+		case audio.StatePaused:
+			stateStr = "❚❚"
+		}
+	}
+
+	title := "Nothing playing"
+	artist := ""
+	sourceTag := ""
+	favGlyph := ""
+	durSec := 0
+	isLive := false
+	if a.playingItem != nil {
+		title = a.playingItem.Title
+		artist = a.playingItem.Artist
+		sourceTag = strings.ToUpper(a.playingItem.SourceType)
+		durSec = a.playingItem.DurationSec
+		isLive = provider.IsLiveRadioItem(*a.playingItem)
+		if a.playingItem.IsFavorite {
+			favGlyph = "♥"
+		}
+	}
+
+	timeStr := fmt.Sprintf("%s / %s", miniFmtTime(posSec), miniFmtTime(durSec))
+	if isLive {
+		timeStr = miniFmtTime(posSec) + " / LIVE"
+	}
+
+	// Row 1: Brand + state + source + favorite | time
+	leftParts := []string{accent.Render("CIEL"), fg.Render(stateStr)}
+	if sourceTag != "" {
+		leftParts = append(leftParts, muted.Render(sourceTag))
+	}
+	if favGlyph != "" {
+		leftParts = append(leftParts, danger.Render(favGlyph))
+	}
+	leftTop := strings.Join(leftParts, " ")
+	rightTop := muted.Render(timeStr)
+	padTop := max(1, innerW-lipgloss.Width(leftTop)-lipgloss.Width(rightTop))
+	rowTop := leftTop + strings.Repeat(" ", padTop) + rightTop
+
+	// Row 2: Title — Artist
+	trackLine := fg.Bold(true).Render(truncate(title, innerW))
+	if artist != "" {
+		avail := innerW - lipgloss.Width(title) - 3
+		if avail >= 8 {
+			trackLine = fg.Bold(true).Render(title) + muted.Render(" — "+truncate(artist, avail))
+		}
+	}
+
+	// Control pills line: VOL · EQ · SPD · SHF · RPT
+	volLabel := fmt.Sprintf("VOL %d%%", int(vol*100+0.5))
+	if a.muted {
+		volLabel = "VOL MUTE"
+	}
+	eqLabel := "EQ off"
+	if a.eqModal.Enabled {
+		preset := a.eqModal.Preset
+		if preset == "" {
+			preset = "custom"
+		}
+		eqLabel = "EQ " + preset
+	}
+	shfLabel := "SHF off"
+	if a.shuffle {
+		shfLabel = "SHF on"
+	}
+	rpt := a.repeat
+	if rpt == "" {
+		rpt = "off"
+	}
+	rptLabel := "RPT " + rpt
+	spdLabel := miniFmtSpeed(speed)
+	pills := []string{
+		muted.Render(volLabel),
+		accent.Render(eqLabel),
+		muted.Render(spdLabel),
+		muted.Render(shfLabel),
+		muted.Render(rptLabel),
+	}
+	if a.eqModal.Enabled {
+		pills[1] = accent.Render(eqLabel)
+	} else {
+		pills[1] = muted.Render(eqLabel)
+	}
+	rowPills := truncate(strings.Join(pills, muted.Render(" · ")), innerW)
+
+	// Footer line (or quit confirmation)
+	var rowFooter string
+	if a.confirmQuit {
+		rowFooter = a.renderQuitPrompt(innerW)
+	} else if a.statusNotice != "" {
+		rowFooter = accent.Render(truncate(a.statusNotice, innerW))
+	} else {
+		rowFooter = muted.Render(truncate("space play · n/N skip · ←/→ seek · f fav · e eq · [/] spd · Z full · q quit", innerW))
+	}
+
+	// Calculate space for visualizer & Up Next lines:
+	// fixed = top(1) + track(1) + seek(1) + pills(1) + footer(1) = 5 lines.
+	extra := max(0, h-5-1) // keep 1-line breathing margin
+	upNextCount := 0
+	if extra >= 5 {
+		upNextCount = min(3, extra-3)
+	}
+	visH := max(2, min(7, extra-upNextCount))
+	if extra < 2 {
+		visH = max(1, extra)
+	}
+
+	visBlock := a.vis.Render(a.frame, innerW, visH, a.theme)
+	seekBlock := a.renderSeekBar(innerW)
+
+	lines := []string{rowTop, trackLine, visBlock, seekBlock, rowPills}
+	if upNextCount > 0 {
+		up := a.upcomingTracks(upNextCount)
+		for _, it := range up {
+			label := it.Title
+			if it.Artist != "" {
+				label = it.Artist + " — " + it.Title
+			}
+			lines = append(lines, muted.Render("▸ "+truncate(label, max(8, innerW-2))))
+		}
+	}
+	lines = append(lines, rowFooter)
+
+	content := strings.Join(lines, "\n")
+	return lipgloss.NewStyle().Padding(0, 2).Render(content)
+}
+
+func miniFmtTime(sec int) string {
+	if sec < 0 {
+		sec = 0
+	}
+	return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
+}
+
+func miniFmtSpeed(speed float64) string {
+	s := fmt.Sprintf("%.2f", speed)
+	s = strings.TrimRight(s, "0")
+	s = strings.TrimRight(s, ".")
+	return s + "x"
+}
