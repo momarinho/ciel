@@ -88,6 +88,26 @@ flowchart TB
   - `CIEL_CLOUD_API_KEY` env var for OpenAI-compatible cloud escalation
   - `notify-send` for the example desktop-notification plugin
 
+### Platform Compatibility Checklist (Roadmap)
+
+Ciel targets **Linux** today. The core engine (audio via `oto/v3`, SQLite via `modernc.org/sqlite`, Bubble Tea TUI, FFT, EQ, lyrics, Studio/shaders, `ffmpeg`/`yt-dlp`, and the Python sidecar) is already pure Go / cross-platform. Remaining OS-specific work before macOS and Windows support:
+
+**macOS (closest — builds mostly with stubs):**
+- [ ] Gate `godbus`/MPRIS (`internal/mpris/`) behind Linux build tags with a no-op stub (optional future native `MPNowPlayingInfoCenter`)
+- [ ] Add `pbcopy` fallback for Studio share codes (`internal/tui/app_vis_studio.go`)
+- [ ] Replace `parec` system-audio monitor (`internal/audio/monitor.go`) with CoreAudio loopback / BlackHole guidance
+- [ ] Add optional `launchd` plist template alongside `packaging/ciel-daemon.service`
+
+**Windows:**
+- [ ] Abstract single-window lock (`syscall.Flock` in `internal/daemon/lock.go`) with `LockFileEx` or socket check
+- [ ] Abstract daemon detach & process-group kill (`Setsid`/`Setpgid`/`Kill(-pid)` in `internal/daemon/daemon.go`, `internal/audio/decoder.go`, `internal/audio/monitor.go`, `internal/sidecar/supervisor.go`)
+- [ ] Gate `syscall.SIGTERM` (`cmd/ciel/main.go`) behind Unix build tags
+- [ ] Verify `AF_UNIX` IPC or add named-pipe / loopback TCP fallback (`internal/ipc/ipc.go`)
+- [ ] Gate `godbus`/MPRIS with a no-op stub (optional future native SMTC)
+- [ ] Add WASAPI loopback backend for system-audio monitor mode
+- [ ] Add `clip` fallback for Studio share codes
+- [ ] Add optional Startup / Task Scheduler guide for `ciel daemon`
+
 ## Quickstart
 
 ```bash
