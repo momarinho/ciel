@@ -63,6 +63,7 @@ type StatusInfo struct {
 	Shuffle     bool        `json:"shuffle"`
 	Repeat      string      `json:"repeat"`
 	Favorite    bool        `json:"favorite,omitempty"`
+	Lyric       string      `json:"lyric,omitempty"`
 	ArtPath     string      `json:"art_path,omitempty"`
 	EQEnabled   bool        `json:"eq_enabled,omitempty"`
 	EQPreset    string      `json:"eq_preset,omitempty"`
@@ -176,6 +177,25 @@ func ResampleWave(src []float64, samples int) []float64 {
 		out[i] = math.Round(v*1000) / 1000
 	}
 	return out
+}
+
+// AttachAudioSnapshot copies coherent FFT/Wave/energy metrics onto c when playback
+// or system-audio monitor mode is active.
+func AttachAudioSnapshot(c *StatusInfo, snap *AudioSnapshot, req Request) {
+	if c == nil || snap == nil || (c.State != "playing" && c.State != "monitor") {
+		return
+	}
+	if req.IncludeFFT && len(snap.Bars) > 0 {
+		c.FFT = ResampleFFT(snap.Bars, req.FFTBands)
+	}
+	if req.IncludeWave && len(snap.Wave) > 0 {
+		c.Wave = ResampleWave(snap.Wave, req.WaveSamples)
+	}
+	c.Bass = snap.Bass
+	c.Mid = snap.Mid
+	c.High = snap.High
+	c.RMS = snap.RMS
+	c.VisPhase = snap.Phase
 }
 
 func RoundUnit(v float64) float64 {

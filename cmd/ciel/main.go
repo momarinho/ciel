@@ -168,6 +168,8 @@ func main() {
 	themesDir, _ := config.ThemesDir()
 
 	// Limit interactive Ciel TUI windows to one at a time (daemon, ctl, and desktop shell stay free).
+	var initialResumeID string
+	var initialResumeSec int
 	if !daemonMode {
 		releaseUI, ok := daemon.AcquireUILock("")
 		if !ok {
@@ -195,11 +197,30 @@ func main() {
 		}
 		if shouldAttach {
 			client := tui.NewClientModel("", cfg, themesDir, *miniFlag)
-			p := tea.NewProgram(client, tea.WithAltScreen())
+			progOpts := []tea.ProgramOption{tea.WithAltScreen()}
+			if cfg.Player.Mouse {
+				progOpts = append(progOpts, tea.WithMouseCellMotion())
+			}
+			p := tea.NewProgram(client, progOpts...)
 			if _, err := p.Run(); err != nil {
 				fmt.Printf("ciel client error: %v\n", err)
 			}
-			return
+			if !client.SwitchToFull {
+				return
+			}
+			handoff := client.LastStatus()
+			_, _ = ipc.Send("", ipc.Request{Cmd: "shutdown"})
+			deadline := time.Now().Add(1500 * time.Millisecond)
+			for ipc.Probe("") && time.Now().Before(deadline) {
+				time.Sleep(30 * time.Millisecond)
+			}
+			*miniFlag = false
+			if handoff.State == "monitor" {
+				*monitorFlag = true
+			} else if handoff.State == "playing" && handoff.ID != "" {
+				initialResumeID = handoff.ID
+				initialResumeSec = handoff.PositionSec
+			}
 		}
 	}
 
@@ -370,25 +391,27 @@ func main() {
 	}
 
 	appOpts := tui.Options{
-		ConfigPath:      cfgPath,
-		Config:          cfg,
-		Store:           store,
-		Player:          player,
-		Resolver:        resolver,
-		Local:           localProv,
-		RSS:             rssProv,
-		Radio:           radioProv,
-		Subsonic:        subsonicProv,
-		MPRIS:           mprisSrv,
-		Scrobbler:       scrobbler,
-		Plugins:         pluginMgr,
-		Sidecar:         sidecarAPI,
-		Events:          events,
-		ThemesDir:       themesDir,
-		StartMonitor:    *monitorFlag,
-		StartFullscreen: *fullscreenFlag,
-		StartMini:       *miniFlag,
-		StartVis:        tui.ParseVisMode(startVisName),
+		ConfigPath:       cfgPath,
+		Config:           cfg,
+		Store:            store,
+		Player:           player,
+		Resolver:         resolver,
+		Local:            localProv,
+		RSS:              rssProv,
+		Radio:            radioProv,
+		Subsonic:         subsonicProv,
+		MPRIS:            mprisSrv,
+		Scrobbler:        scrobbler,
+		Plugins:          pluginMgr,
+		Sidecar:          sidecarAPI,
+		Events:           events,
+		ThemesDir:        themesDir,
+		StartMonitor:     *monitorFlag,
+		StartFullscreen:  *fullscreenFlag,
+		StartMini:        *miniFlag,
+		StartVis:         tui.ParseVisMode(startVisName),
+		InitialResumeID:  initialResumeID,
+		InitialResumeSec: initialResumeSec,
 	}
 
 	if daemonMode {
@@ -428,19 +451,7 @@ func main() {
 		c := *base
 		if req.IncludeFFT || req.IncludeWave {
 			lastFFTReq.Store(time.Now().UnixNano())
-			if snap := lastAudio.Load(); snap != nil && c.State == "playing" {
-				if req.IncludeFFT && len(snap.Bars) > 0 {
-					c.FFT = ipc.ResampleFFT(snap.Bars, req.FFTBands)
-				}
-				if req.IncludeWave && len(snap.Wave) > 0 {
-					c.Wave = ipc.ResampleWave(snap.Wave, req.WaveSamples)
-				}
-				c.Bass = snap.Bass
-				c.Mid = snap.Mid
-				c.High = snap.High
-				c.RMS = snap.RMS
-				c.VisPhase = snap.Phase
-			}
+			ipc.AttachAudioSnapshot(&c, lastAudio.Load(), req)
 		}
 		return &c
 	}

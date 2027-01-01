@@ -9,13 +9,20 @@ import (
 	"github.com/momarinho/ciel/internal/provider"
 )
 
-// renderMini draws a compact, standalone mini-player layout (`ciel --mini` or `z`).
-// Scales down gracefully to small terminals (~36x10) while keeping live FFT bars,
-// seek bar, EQ/speed/shuffle/repeat/volume badges, and Up Next visible.
+type miniPillSpan struct {
+	action string // "mute" | "eq" | "speed" | "shuffle" | "repeat"
+	startX int    // 0-based terminal column inclusive
+	endX   int    // 0-based terminal column exclusive
+}
+
 func (a *App) renderMini(w, h int) string {
-	w = max(36, w)
-	h = max(8, h)
-	innerW := max(32, w-4)
+	if w < 24 {
+		w = 24
+	}
+	if h < 6 {
+		h = 6
+	}
+	innerW := max(16, w-4)
 
 	fg := lipgloss.NewStyle().Foreground(a.theme.Fg)
 	muted := lipgloss.NewStyle().Foreground(a.theme.Muted)
@@ -25,10 +32,12 @@ func (a *App) renderMini(w, h int) string {
 	stateStr := "■"
 	isMonitor := false
 	posSec := 0
+	posSecF := 0.0
 	vol := a.cfg.Player.Volume
 	speed := 1.0
 	if a.opts.Player != nil {
 		st := a.opts.Player.Status()
+		posSecF = st.PositionSec
 		posSec = int(st.PositionSec)
 		vol = st.Volume
 		if st.Speed > 0 {
@@ -119,24 +128,55 @@ func (a *App) renderMini(w, h int) string {
 	}
 	rptLabel := "RPT " + rpt
 	spdLabel := miniFmtSpeed(speed)
-	var rowPills string
 	eqRendered := muted.Render(eqLabel)
 	if a.eqModal.Enabled {
 		eqRendered = accent.Render(eqLabel)
 	}
-	parts := []string{
-		muted.Render(volLabel),
-		eqRendered,
-		muted.Render(spdLabel),
-		muted.Render(shfLabel),
-		muted.Render(rptLabel),
+	pillDefs := []struct {
+		action string
+		label  string
+		styled string
+	}{
+		{"mute", volLabel, muted.Render(volLabel)},
+		{"eq", eqLabel, eqRendered},
+		{"speed", spdLabel, muted.Render(spdLabel)},
+		{"shuffle", shfLabel, muted.Render(shfLabel)},
+		{"repeat", rptLabel, muted.Render(rptLabel)},
+	}
+	parts := make([]string, len(pillDefs))
+	plainLabels := make([]string, len(pillDefs))
+	for i, pd := range pillDefs {
+		parts[i] = pd.styled
+		plainLabels[i] = pd.label
 	}
 	sep := muted.Render(" · ")
-	plainJoin := strings.Join([]string{volLabel, eqLabel, spdLabel, shfLabel, rptLabel}, " · ")
+	plainJoin := strings.Join(plainLabels, " · ")
+	var rowPills string
+	a.miniPillSpans = a.miniPillSpans[:0]
 	if lipgloss.Width(plainJoin) <= innerW {
 		rowPills = strings.Join(parts, sep)
+		col := 2 // matches left Padding(0, 2)
+		for _, pd := range pillDefs {
+			pw := lipgloss.Width(pd.label)
+			a.miniPillSpans = append(a.miniPillSpans, miniPillSpan{
+				action: pd.action,
+				startX: col,
+				endX:   col + pw,
+			})
+			col += pw + 3 // " · "
+		}
 	} else {
 		rowPills = muted.Render(truncate(plainJoin, innerW))
+	}
+
+	// Optional live synced lyric line
+	lyric := ""
+	if !isMonitor {
+		if a.remoteClient {
+			lyric = strings.TrimSpace(a.miniLyric)
+		} else {
+			lyric = strings.TrimSpace(a.activeLyricText(posSecF))
+		}
 	}
 
 	// Footer line (or quit confirmation)
@@ -145,13 +185,19 @@ func (a *App) renderMini(w, h int) string {
 		rowFooter = a.renderQuitPrompt(innerW)
 	} else if a.statusNotice != "" {
 		rowFooter = accent.Render(truncate(a.statusNotice, innerW))
+	} else if a.remoteClient {
+		rowFooter = muted.Render(truncate("space play · n/N · ←/→ · v vis · e eq · Z full · q detach · Q stop", innerW))
 	} else {
-		rowFooter = muted.Render(truncate("space play · n/N skip · ←/→ seek · v vis · f fav · e eq · [/] spd · Z full · q quit", innerW))
+		rowFooter = muted.Render(truncate("space play · n/N · ←/→ · v vis · e eq · [/] spd · Z full · q quit", innerW))
 	}
 
-	// Calculate space for visualizer & Up Next lines:
+	// Calculate space for visualizer, optional lyric & Up Next lines:
 	// fixed = top(1) + track(1) + seek(1) + pills(1) + footer(1) = 5 lines.
 	extra := max(0, h-5-1) // keep 1-line breathing margin
+	showLyric := lyric != "" && extra >= 3
+	if showLyric {
+		extra--
+	}
 	upNextCount := 0
 	if extra >= 5 {
 		upNextCount = min(3, extra-3)
@@ -163,10 +209,20 @@ func (a *App) renderMini(w, h int) string {
 
 	visBlock := a.vis.RenderMini(a.frame, innerW, visH, a.theme)
 	seekBlock := a.renderSeekBar(innerW)
+	visLines := strings.Count(visBlock, "\n") + 1
 
-	lines := []string{rowTop, trackLine, visBlock, seekBlock, rowPills}
+	lines := []string{rowTop, trackLine, visBlock, seekBlock}
+	a.miniSeekY = 2 + visLines
+	if showLyric {
+		lines = append(lines, accent.Render("♪ ")+muted.Render(truncate(lyric, max(8, innerW-2))))
+	}
+	a.miniPillsY = len(lines)
+	lines = append(lines, rowPills)
+	a.miniUpNextY = len(lines)
+	a.miniUpNextCount = upNextCount
 	if upNextCount > 0 {
 		up := a.upcomingTracks(upNextCount)
+		a.miniUpNextCount = len(up)
 		for _, it := range up {
 			label := it.Title
 			if it.Artist != "" {

@@ -40,8 +40,10 @@ func TestClientModelRendersRemoteStateAndDetaches(t *testing.T) {
 		Volume:      0.8,
 		Speed:       1.25,
 		Favorite:    true,
+		Lyric:       "singing in the terminal",
 		EQEnabled:   true,
 		EQPreset:    "lofi-warm",
+		EQPresets:   []string{"flat", "lofi-warm", "rock"},
 		VisMode:     "bebop",
 		FFT:         []float64{0.2, 0.8, 0.5, 0.9},
 		Wave:        []float64{-0.5, 0.2, 0.7, -0.3},
@@ -50,7 +52,7 @@ func TestClientModelRendersRemoteStateAndDetaches(t *testing.T) {
 	})
 
 	view := cm.View()
-	for _, want := range []string{"CIEL", "Attached Track", "[bebop]", "EQ lofi-warm", "1.25x", "Next One", "♥"} {
+	for _, want := range []string{"CIEL", "Attached Track", "[bebop]", "EQ lofi-warm", "1.25x", "Next One", "♥", "♪", "singing in the terminal", "q detach"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected client view to contain %q, got:\n%s", want, view)
 		}
@@ -64,6 +66,52 @@ func TestClientModelRendersRemoteStateAndDetaches(t *testing.T) {
 	_ = cmd()
 	if lastCmd != "vis:next" {
 		t.Fatalf("expected vis:next, got %q", lastCmd)
+	}
+
+	// Right arrow respects default seek_step_sec (10s).
+	lastCmd = ""
+	_, seekCmd := cm.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if seekCmd == nil {
+		t.Fatalf("expected right arrow to return seek command")
+	}
+	_ = seekCmd()
+	if lastCmd != "seek:43" {
+		t.Fatalf("expected seek:43, got %q", lastCmd)
+	}
+
+	// Mouse click on EQ pill cycles preset.
+	lastCmd = ""
+	var eqX int
+	for _, sp := range cm.app.miniPillSpans {
+		if sp.action == "eq" {
+			eqX = sp.startX
+		}
+	}
+	_, eqMouseCmd := cm.Update(tea.MouseMsg{X: eqX, Y: cm.app.miniPillsY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if eqMouseCmd == nil {
+		t.Fatalf("expected EQ pill click to return command")
+	}
+	_ = eqMouseCmd()
+	if lastCmd != "eq:rock" {
+		t.Fatalf("expected eq:rock, got %q", lastCmd)
+	}
+
+	// Mouse click on seek bar sends proportional seek command.
+	lastCmd = ""
+	_, seekMouseCmd := cm.Update(tea.MouseMsg{X: 2, Y: cm.app.miniSeekY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if seekMouseCmd == nil {
+		t.Fatalf("expected seek bar click to return command")
+	}
+	_ = seekMouseCmd()
+	if lastCmd != "seek:0" {
+		t.Fatalf("expected seek:0, got %q", lastCmd)
+	}
+
+	// `Z` triggers handoff to full player without stopping daemon in Update itself.
+	lastCmd = ""
+	_, zCmd := cm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Z'}})
+	if zCmd == nil || !cm.SwitchToFull || lastCmd == "shutdown:" {
+		t.Fatalf("expected Z to set SwitchToFull and quit client cleanly, SwitchToFull=%v lastCmd=%q", cm.SwitchToFull, lastCmd)
 	}
 
 	// `q` detaches cleanly without sending shutdown.

@@ -93,10 +93,12 @@ type Options struct {
 	OnFFT            func([]float64)
 	OnAudio          func(ipc.AudioSnapshot)
 
-	StartMonitor    bool
-	StartFullscreen bool
-	StartMini       bool
-	StartVis        VisMode
+	StartMonitor     bool
+	StartFullscreen  bool
+	StartMini        bool
+	StartVis         VisMode
+	InitialResumeID  string
+	InitialResumeSec int
 }
 
 type TrackEndedMsg struct{}

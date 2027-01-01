@@ -108,14 +108,14 @@ func TestAttachAudioSnapshotStates(t *testing.T) {
 
 	for _, state := range []string{"playing", "monitor"} {
 		st := ipc.StatusInfo{State: state}
-		attachAudioSnapshot(&st, snap, req)
+		ipc.AttachAudioSnapshot(&st, snap, req)
 		if len(st.FFT) == 0 || len(st.Wave) == 0 || st.Bass != 0.7 || st.VisPhase != 1.25 {
 			t.Fatalf("state=%q expected FFT/Wave attached, got %+v", state, st)
 		}
 	}
 
 	paused := ipc.StatusInfo{State: "paused"}
-	attachAudioSnapshot(&paused, snap, req)
+	ipc.AttachAudioSnapshot(&paused, snap, req)
 	if len(paused.FFT) != 0 || len(paused.Wave) != 0 {
 		t.Fatalf("expected paused state to omit FFT/Wave, got %+v", paused)
 	}

@@ -81,7 +81,7 @@ func Run(ctx context.Context, opts Options) error {
 		c := *base
 		if req.IncludeFFT || req.IncludeWave {
 			lastFFTReq.Store(time.Now().UnixNano())
-			attachAudioSnapshot(&c, lastAudio.Load(), req)
+			ipc.AttachAudioSnapshot(&c, lastAudio.Load(), req)
 		}
 		return &c
 	}
@@ -272,21 +272,4 @@ func SpawnBackground(sockPath string) error {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return fmt.Errorf("timed out waiting for ciel daemon on %s", sockPath)
-}
-
-func attachAudioSnapshot(c *ipc.StatusInfo, snap *ipc.AudioSnapshot, req ipc.Request) {
-	if snap == nil || (c.State != "playing" && c.State != "monitor") {
-		return
-	}
-	if req.IncludeFFT && len(snap.Bars) > 0 {
-		c.FFT = ipc.ResampleFFT(snap.Bars, req.FFTBands)
-	}
-	if req.IncludeWave && len(snap.Wave) > 0 {
-		c.Wave = ipc.ResampleWave(snap.Wave, req.WaveSamples)
-	}
-	c.Bass = snap.Bass
-	c.Mid = snap.Mid
-	c.High = snap.High
-	c.RMS = snap.RMS
-	c.VisPhase = snap.Phase
 }

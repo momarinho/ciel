@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,16 +22,20 @@ type RemoteStatusMsg struct {
 // Ciel daemon over Unix socket ($XDG_RUNTIME_DIR/ciel.sock). Closing with `q`
 // detaches without stopping playback; `Q` shuts down the daemon.
 type ClientModel struct {
-	sockPath string
-	app      *App
-	status   ipc.StatusInfo
-	updates  chan RemoteStatusMsg
-	done     chan struct{}
-	closed   bool
-	errText  string
-	attached bool
-	mini     bool
+	sockPath     string
+	app          *App
+	status       ipc.StatusInfo
+	updates      chan RemoteStatusMsg
+	done         chan struct{}
+	closed       bool
+	errText      string
+	attached     bool
+	mini         bool
+	SwitchToFull bool
 }
+
+// LastStatus returns the most recent status snapshot received from the daemon.
+func (c *ClientModel) LastStatus() ipc.StatusInfo { return c.status }
 
 // NewClientModel creates a TUI client bound to sockPath. It never opens audio
 // hardware, SQLite, or MPRIS, allowing unlimited simultaneous clients.
@@ -45,6 +48,7 @@ func NewClientModel(sockPath string, cfg config.Config, themesDir string, startM
 		ThemesDir: themesDir,
 		StartMini: startMini,
 	})
+	app.remoteClient = true
 	// Attach remote audio-status bridge so renderMini reads live daemon state.
 	cm := &ClientModel{
 		sockPath: sockPath,
@@ -221,6 +225,7 @@ func (c *ClientModel) applyStatus(st ipc.StatusInfo) {
 		})
 	}
 	c.app.items = items
+	c.app.miniLyric = st.Lyric
 	c.app.frame = audio.Frame{
 		Bars: st.FFT,
 		Wave: st.Wave,
@@ -245,6 +250,8 @@ func (c *ClientModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.applyStatus(msg.Status)
 		}
 		return c, c.waitUpdate()
+	case tea.MouseMsg:
+		return c, c.handleMouse(msg)
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "q", "esc", "ctrl+c":
@@ -254,16 +261,16 @@ func (c *ClientModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, _ = ipc.Send(c.sockPath, ipc.Request{Cmd: "shutdown"})
 			c.close()
 			return c, tea.Quit
-		case " ", "p":
+		case " ":
 			return c, c.sendCmd("playpause", "")
 		case "n":
 			return c, c.sendCmd("next", "")
 		case "N":
 			return c, c.sendCmd("prev", "")
 		case "left":
-			return c, c.sendCmd("seek", fmt.Sprintf("%d", max(0, c.status.PositionSec-5)))
+			return c, c.sendCmd("seek", fmt.Sprintf("%d", max(0, c.status.PositionSec-c.seekStep())))
 		case "right":
-			return c, c.sendCmd("seek", fmt.Sprintf("%d", c.status.PositionSec+5))
+			return c, c.sendCmd("seek", fmt.Sprintf("%d", c.status.PositionSec+c.seekStep()))
 		case "+", "=":
 			pct := min(100, int(c.status.Volume*100+5.5))
 			return c, c.sendCmd("vol", fmt.Sprintf("%d", pct))
@@ -279,21 +286,7 @@ func (c *ClientModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "f":
 			return c, c.sendCmd("fav", "")
 		case "e":
-			if !c.status.EQEnabled {
-				return c, c.sendCmd("eq", "on")
-			}
-			presets := c.status.EQPresets
-			if len(presets) == 0 {
-				return c, c.sendCmd("eq", "toggle")
-			}
-			next := presets[0]
-			for i, p := range presets {
-				if p == c.status.EQPreset {
-					next = presets[(i+1)%len(presets)]
-					break
-				}
-			}
-			return c, c.sendCmd("eq", next)
+			return c, c.cycleEQCmd()
 		case "E":
 			return c, c.sendCmd("eq", "toggle")
 		case "[":
@@ -303,8 +296,9 @@ func (c *ClientModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "v":
 			return c, c.sendCmd("vis", "next")
 		case "Z":
-			c.mini = !c.mini
-			return c, nil
+			c.SwitchToFull = true
+			c.close()
+			return c, tea.Quit
 		case "t", "T":
 			c.app.theme = nextThemeInList(c.app.themes, c.app.theme.Name)
 			return c, nil
@@ -331,9 +325,76 @@ func (c *ClientModel) View() string {
 		return lipgloss.NewStyle().Padding(1, 2).Foreground(c.app.theme.Peak).Render(c.errText + "\n\nPress q to exit.")
 	}
 	out := c.app.renderMini(w, h)
-	if !c.mini {
-		tag := lipgloss.NewStyle().Foreground(c.app.theme.Muted).Render("attached client · 1-5 jump · q detach · Q stop daemon")
-		out = strings.TrimRight(out, "\n") + "\n" + lipgloss.NewStyle().Padding(0, 2).Render(tag)
-	}
 	return out
+}
+
+func (c *ClientModel) seekStep() int {
+	if c.app.cfg.Player.SeekStepSec > 0 {
+		return c.app.cfg.Player.SeekStepSec
+	}
+	return 10
+}
+
+func (c *ClientModel) cycleEQCmd() tea.Cmd {
+	if !c.status.EQEnabled {
+		return c.sendCmd("eq", "on")
+	}
+	presets := c.status.EQPresets
+	if len(presets) == 0 {
+		return c.sendCmd("eq", "toggle")
+	}
+	next := presets[0]
+	for i, p := range presets {
+		if p == c.status.EQPreset {
+			next = presets[(i+1)%len(presets)]
+			break
+		}
+	}
+	return c.sendCmd("eq", next)
+}
+
+func (c *ClientModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		pct := min(100, int(c.status.Volume*100+5.5))
+		return c.sendCmd("vol", fmt.Sprintf("%d", pct))
+	case tea.MouseButtonWheelDown:
+		pct := max(0, int(c.status.Volume*100-4.5))
+		return c.sendCmd("vol", fmt.Sprintf("%d", pct))
+	case tea.MouseButtonLeft:
+		if msg.Action != tea.MouseActionPress {
+			return nil
+		}
+		if msg.Y == c.app.miniSeekY && c.status.DurationSec > 0 {
+			innerW := max(16, c.app.width-4)
+			rel := max(0, min(innerW-1, msg.X-2))
+			target := int(float64(rel) / float64(max(1, innerW-1)) * float64(c.status.DurationSec))
+			return c.sendCmd("seek", fmt.Sprintf("%d", target))
+		}
+		if msg.Y == c.app.miniPillsY {
+			for _, sp := range c.app.miniPillSpans {
+				if msg.X >= sp.startX && msg.X < sp.endX {
+					switch sp.action {
+					case "mute":
+						return c.sendCmd("mute", "")
+					case "eq":
+						return c.cycleEQCmd()
+					case "speed":
+						return c.sendCmd("speed", "+0.25")
+					case "shuffle":
+						return c.sendCmd("shuffle", "")
+					case "repeat":
+						return c.sendCmd("repeat", "")
+					}
+				}
+			}
+		}
+		if c.app.miniUpNextCount > 0 && msg.Y >= c.app.miniUpNextY && msg.Y < c.app.miniUpNextY+c.app.miniUpNextCount {
+			idx := msg.Y - c.app.miniUpNextY
+			if idx < len(c.status.UpNext) {
+				return c.sendCmd("jump", fmt.Sprintf("%d", idx))
+			}
+		}
+	}
+	return nil
 }

@@ -237,6 +237,9 @@ func (a *App) publishIPCStatus() {
 		if st.Speed > 0 {
 			info.Speed = st.Speed
 		}
+		if st.State != audio.StateMonitor {
+			info.Lyric = a.activeLyricText(st.PositionSec)
+		}
 	}
 	if a.playingItem != nil {
 		info.ID = a.playingItem.ID

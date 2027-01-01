@@ -26,6 +26,15 @@ type App struct {
 	overlay           OverlayMode
 	fullscreen        bool
 	mini              bool
+	remoteClient      bool
+	miniLyric         string
+	miniSeekY         int
+	miniPillsY        int
+	miniUpNextY       int
+	miniUpNextCount   int
+	miniPillSpans     []miniPillSpan
+	pendingResumeID   string
+	pendingResumeSec  int
 	fullscreenHideHUD bool
 
 	vis            *Visualizer
@@ -195,6 +204,8 @@ func NewApp(opts Options) *App {
 		layout:            startLayout,
 		fullscreen:        opts.StartFullscreen,
 		mini:              opts.StartMini,
+		pendingResumeID:   opts.InitialResumeID,
+		pendingResumeSec:  opts.InitialResumeSec,
 		fullscreenHideHUD: !opts.Config.Player.FullscreenHUD,
 		vis:               vis,
 		customVisDir:      customVisDir,
@@ -323,6 +334,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.notice != "" {
 			a.statusNotice = msg.notice
+		}
+		if a.pendingResumeID != "" {
+			id, sec := a.pendingResumeID, a.pendingResumeSec
+			a.pendingResumeID = ""
+			a.pendingResumeSec = 0
+			if cmd := a.jumpToMediaAt(id, sec); cmd != nil {
+				return a, cmd
+			}
 		}
 		return a, nil
 
