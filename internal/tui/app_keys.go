@@ -367,10 +367,11 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, a.removeSelectedItem()
 	case "Z":
 		a.mini = !a.mini
+		return a, a.miniWindowCmd(a.mini)
 	case "esc":
 		if a.mini {
 			a.mini = false
-			return a, nil
+			return a, a.miniWindowCmd(false)
 		}
 		if a.queueFilter != "" {
 			a.queueFilter = ""

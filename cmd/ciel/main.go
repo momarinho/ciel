@@ -196,6 +196,9 @@ func main() {
 			shouldAttach = true
 		}
 		if shouldAttach {
+			if *miniFlag {
+				tui.ApplyMiniWindow(true, cfg.Player.MiniResizeWindow)
+			}
 			client := tui.NewClientModel("", cfg, themesDir, *miniFlag)
 			progOpts := []tea.ProgramOption{tea.WithAltScreen()}
 			if cfg.Player.Mouse {
@@ -206,8 +209,12 @@ func main() {
 				fmt.Printf("ciel client error: %v\n", err)
 			}
 			if !client.SwitchToFull {
+				if *miniFlag {
+					tui.ApplyMiniWindow(false, cfg.Player.MiniResizeWindow)
+				}
 				return
 			}
+			tui.ApplyMiniWindow(false, cfg.Player.MiniResizeWindow)
 			handoff := client.LastStatus()
 			_, _ = ipc.Send("", ipc.Request{Cmd: "shutdown"})
 			deadline := time.Now().Add(1500 * time.Millisecond)
@@ -520,6 +527,10 @@ func main() {
 
 	app := tui.NewApp(appOpts)
 	app.PublishIPCStatus()
+	if *miniFlag {
+		tui.ApplyMiniWindow(true, cfg.Player.MiniResizeWindow)
+	}
+	defer tui.ApplyMiniWindow(false, cfg.Player.MiniResizeWindow)
 
 	progOpts := []tea.ProgramOption{tea.WithAltScreen()}
 	if cfg.Player.Mouse {

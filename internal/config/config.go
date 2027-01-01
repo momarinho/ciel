@@ -118,20 +118,21 @@ type RadioConfig struct {
 }
 
 type PlayerConfig struct {
-	MusicDirs      []string `toml:"music_dirs"`
-	Shuffle        bool     `toml:"shuffle"`
-	Repeat         string   `toml:"repeat"` // off | one | all
-	Theme          string   `toml:"theme"`
-	FPS            int      `toml:"fps"`
-	Volume         float64  `toml:"volume"` // 0.0..1.0
-	Mouse          bool     `toml:"mouse"`
-	AutoMonitor    bool     `toml:"auto_monitor"`     // automatically visualize system audio when idle/paused
-	DefaultTab     string   `toml:"default_tab"`      // all | local | youtube | podcasts | radio | favorites | recent | music
-	AutoResume     string   `toml:"auto_resume"`      // all | spoken | off
-	SeekStepSec    int      `toml:"seek_step_sec"`    // 1..60 (default 10)
-	DefaultLayout  string   `toml:"default_layout"`   // compact | cockpit
-	ShowRightPanel bool     `toml:"show_right_panel"` // show right sidebar in wide compact mode
-	FullscreenHUD  bool     `toml:"fullscreen_hud"`   // show bottom track HUD in V fullscreen
+	MusicDirs        []string `toml:"music_dirs"`
+	Shuffle          bool     `toml:"shuffle"`
+	Repeat           string   `toml:"repeat"` // off | one | all
+	Theme            string   `toml:"theme"`
+	FPS              int      `toml:"fps"`
+	Volume           float64  `toml:"volume"` // 0.0..1.0
+	Mouse            bool     `toml:"mouse"`
+	AutoMonitor      bool     `toml:"auto_monitor"`       // automatically visualize system audio when idle/paused
+	DefaultTab       string   `toml:"default_tab"`        // all | local | youtube | podcasts | radio | favorites | recent | music
+	AutoResume       string   `toml:"auto_resume"`        // all | spoken | off
+	SeekStepSec      int      `toml:"seek_step_sec"`      // 1..60 (default 10)
+	DefaultLayout    string   `toml:"default_layout"`     // compact | cockpit
+	ShowRightPanel   bool     `toml:"show_right_panel"`   // show right sidebar in wide compact mode
+	FullscreenHUD    bool     `toml:"fullscreen_hud"`     // show bottom track HUD in V fullscreen
+	MiniResizeWindow bool     `toml:"mini_resize_window"` // shrink/restore Hyprland window when toggling mini mode (Z)
 }
 
 func (p *PlayerConfig) Normalize() {
@@ -219,20 +220,21 @@ type CloudLLMConfig struct {
 func Default() Config {
 	return Config{
 		Player: PlayerConfig{
-			MusicDirs:      []string{"~/Music"},
-			Shuffle:        false,
-			Repeat:         "off",
-			Theme:          "ciel-dark",
-			FPS:            60,
-			Volume:         1.0,
-			Mouse:          true,
-			AutoMonitor:    true,
-			DefaultTab:     "all",
-			AutoResume:     "all",
-			SeekStepSec:    10,
-			DefaultLayout:  "compact",
-			ShowRightPanel: true,
-			FullscreenHUD:  true,
+			MusicDirs:        []string{"~/Music"},
+			Shuffle:          false,
+			Repeat:           "off",
+			Theme:            "ciel-dark",
+			FPS:              60,
+			Volume:           1.0,
+			Mouse:            true,
+			AutoMonitor:      true,
+			DefaultTab:       "all",
+			AutoResume:       "all",
+			SeekStepSec:      10,
+			DefaultLayout:    "compact",
+			ShowRightPanel:   true,
+			FullscreenHUD:    true,
+			MiniResizeWindow: true,
 		},
 		Audio: AudioConfig{
 			EQ:           DefaultEQ(),
