@@ -172,7 +172,14 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.fullscreenHideHUD = !a.fullscreenHideHUD
 		case "v":
 			a.vis.NextMode()
+		case "w":
+			a.fullscreen = false
+			a.openVisPicker()
+		case "W":
+			a.fullscreen = false
+			a.openVisStudio(nil)
 		case "c":
+			a.fullscreen = false
 			a.openVisConfig()
 		case "m":
 			a.toggleMute()
@@ -213,6 +220,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.eqModal.Open(a.cfg.Audio.EQ.Enabled, a.cfg.Audio.EQ.Preset, a.cfg.Audio.EQ.Bands)
 			a.overlay = OverlayEQ
 		case "t":
+			a.fullscreen = false
 			a.openThemePicker()
 		case "T":
 			a.theme = nextThemeInList(a.themes, a.theme.Name)

@@ -105,8 +105,14 @@ func defaultGlyphsForStyle(style string) string {
 }
 
 func (a *App) openVisStudio(existing *config.CustomVisConfig) {
-	a.studioPrevMode = a.vis.Mode
-	a.studioPrevCustomIdx = a.vis.CustomIdx
+	if a.overlay == OverlayVisPicker {
+		a.studioPrevMode = a.visPickerPrev
+		a.studioPrevCustomIdx = a.visPickerPrevIdx
+	} else {
+		a.studioPrevMode = a.vis.Mode
+		a.studioPrevCustomIdx = a.vis.CustomIdx
+	}
+	a.vis.trailBuf = nil
 	a.studioTab = 0
 	a.studioCursor = 0
 	a.studioEditing = false
@@ -239,6 +245,7 @@ func (a *App) saveStudioVisualizer() {
 	a.customVisCount, a.customVisModTime = config.CustomVisFingerprint(dir)
 	slug := "custom:" + a.studioCfg.Slug
 	a.vis.SetModeSlug(slug)
+	a.vis.trailBuf = nil
 	a.cfg.Visualizer.Mode = slug
 	a.persistPlayerState()
 	a.overlay = OverlayNone
@@ -302,7 +309,12 @@ func (a *App) handleVisStudioKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "W":
 		a.vis.Mode = a.studioPrevMode
-		a.vis.CustomIdx = a.studioPrevCustomIdx
+		if a.studioPrevCustomIdx >= 0 && a.studioPrevCustomIdx < len(a.vis.CustomPresets) {
+			a.vis.CustomIdx = a.studioPrevCustomIdx
+		} else {
+			a.vis.CustomIdx = -1
+		}
+		a.vis.trailBuf = nil
 		a.overlay = OverlayNone
 	case "tab":
 		a.studioTab = (a.studioTab + 1) % len(studioTabNames)

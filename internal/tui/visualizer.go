@@ -152,6 +152,7 @@ func (v *Visualizer) ModeSlug() string {
 }
 
 func (v *Visualizer) SetModeSlug(slug string) {
+	v.trailBuf = nil
 	if strings.HasPrefix(slug, "custom:") {
 		want := strings.TrimPrefix(slug, "custom:")
 		for i, c := range v.CustomPresets {
@@ -172,6 +173,7 @@ func (v *Visualizer) SetCavaConfig(cfg config.VisualizerConfig) {
 }
 
 func (v *Visualizer) NextMode() {
+	v.trailBuf = nil
 	total := int(visModeCount) + len(v.CustomPresets)
 	cur := int(v.Mode)
 	if v.CustomIdx >= 0 && v.CustomIdx < len(v.CustomPresets) {

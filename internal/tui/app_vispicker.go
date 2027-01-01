@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"os"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/momarinho/ciel/internal/config"
 )
 
 type visPickerEntry struct {
@@ -98,6 +100,46 @@ func (a *App) handleVisPickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if !a.visPickerTyping && len(list) > 0 && a.visPickerCursor < len(list) && list[a.visPickerCursor].isCustom {
 			cp := a.vis.CustomPresets[list[a.visPickerCursor].customIdx]
 			a.openVisStudio(&cp)
+			return a, nil
+		}
+	case "d", "x":
+		if !a.visPickerTyping && len(list) > 0 && a.visPickerCursor < len(list) && list[a.visPickerCursor].isCustom {
+			deletedIdx := list[a.visPickerCursor].customIdx
+			cp := a.vis.CustomPresets[deletedIdx]
+			if cp.FilePath != "" {
+				if err := os.Remove(cp.FilePath); err != nil && !os.IsNotExist(err) {
+					a.statusNotice = "delete error: " + err.Error()
+					return a, nil
+				}
+			}
+			if a.customVisDir != "" {
+				if presets, err := config.LoadCustomVisualizers(a.customVisDir); err == nil {
+					a.vis.CustomPresets = presets
+				}
+				a.customVisCount, a.customVisModTime = config.CustomVisFingerprint(a.customVisDir)
+			} else if deletedIdx >= 0 && deletedIdx < len(a.vis.CustomPresets) {
+				a.vis.CustomPresets = append(a.vis.CustomPresets[:deletedIdx], a.vis.CustomPresets[deletedIdx+1:]...)
+			}
+			if a.visPickerPrevIdx == deletedIdx {
+				a.visPickerPrevIdx = -1
+			} else if a.visPickerPrevIdx > deletedIdx {
+				a.visPickerPrevIdx--
+			}
+			if a.cfg.Visualizer.Mode == "custom:"+cp.Slug {
+				a.cfg.Visualizer.Mode = a.vis.Mode.Slug()
+				a.persistPlayerState()
+			}
+			nl := a.filteredVisEntries()
+			if a.visPickerCursor >= len(nl) {
+				a.visPickerCursor = max(0, len(nl)-1)
+			}
+			if len(nl) > 0 {
+				a.applyVisPickerEntry(nl[a.visPickerCursor])
+			} else {
+				a.vis.CustomIdx = -1
+			}
+			a.vis.trailBuf = nil
+			a.statusNotice = "deleted preset: " + cp.Name
 			return a, nil
 		}
 	case "up", "k":

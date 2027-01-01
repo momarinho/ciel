@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -180,5 +182,133 @@ func TestStudioV1ShaderNoiseBlendAndTrails(t *testing.T) {
 	after := v.applyTrailFeedback("", 4, 2, 0.7, Themes[2])
 	if !strings.Contains(after, "█") {
 		t.Fatalf("expected decaying trail to persist glyph on blank frame, got %q", after)
+	}
+}
+
+func TestVisStudioCancelFromPickerDoesNotLeakCustomPreset(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	visDir := filepath.Join(dir, "ciel", "visualizers")
+	if err := config.WriteExampleVisualizer(visDir); err != nil {
+		t.Fatalf("WriteExampleVisualizer: %v", err)
+	}
+
+	cfg := config.Default()
+	cfg.Visualizer.Mode = "rooftop"
+	app := NewApp(Options{Config: cfg, Player: newMockPlayer(), StartVis: VisRooftop})
+	app.width = 100
+	app.height = 30
+
+	// 1) Open picker ('w'), scroll down onto custom preset (Synth Mirror), open new studio ('n'), cancel ('Esc').
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyDown}) // Move from VisRooftop (index 6) to Synth Mirror (index 7).
+	if app.vis.CustomIdx != 0 {
+		t.Fatalf("expected picker preview on custom preset 0, got CustomIdx=%d", app.vis.CustomIdx)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if app.overlay != OverlayVisStudio {
+		t.Fatalf("expected OverlayVisStudio after 'n', got %v", app.overlay)
+	}
+	studioView := app.View()
+	if !strings.Contains(studioView, "[Studio: ") {
+		t.Fatalf("expected Studio badge in header instead of [Rooftop], got:\n%s", studioView)
+	}
+	if strings.Contains(studioView, "[Rooftop]") {
+		t.Fatalf("header must not display [Rooftop] while inside Studio")
+	}
+
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.overlay != OverlayNone || app.vis.Mode != VisRooftop || app.vis.CustomIdx != -1 {
+		t.Fatalf("expected Esc to restore Rooftop without leaking custom preset, got overlay=%v mode=%v customIdx=%d",
+			app.overlay, app.vis.Mode, app.vis.CustomIdx)
+	}
+
+	// 2) Same flow via edit ('e') on custom preset -> Esc must still restore Rooftop.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyDown})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	if app.overlay != OverlayVisStudio {
+		t.Fatalf("expected OverlayVisStudio after 'e', got %v", app.overlay)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if app.overlay != OverlayNone || app.vis.Mode != VisRooftop || app.vis.CustomIdx != -1 {
+		t.Fatalf("expected Esc after edit to restore Rooftop, got overlay=%v mode=%v customIdx=%d",
+			app.overlay, app.vis.Mode, app.vis.CustomIdx)
+	}
+}
+
+func TestVisConfigOnCustomPresetOpensStudioAndFullscreenExits(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	visDir := filepath.Join(dir, "ciel", "visualizers")
+	if err := config.WriteExampleVisualizer(visDir); err != nil {
+		t.Fatalf("WriteExampleVisualizer: %v", err)
+	}
+
+	cfg := config.Default()
+	cfg.Visualizer.Mode = "rooftop"
+	app := NewApp(Options{Config: cfg, Player: newMockPlayer(), StartVis: VisRooftop})
+	app.width = 100
+	app.height = 30
+
+	// Advance from Rooftop into CustomIdx=0 (leaving vis.Mode == VisRooftop).
+	app.vis.NextMode()
+	if app.vis.CustomIdx != 0 {
+		t.Fatalf("expected CustomIdx=0 after NextMode from Rooftop, got %d", app.vis.CustomIdx)
+	}
+
+	// Pressing 'c' on a custom preset opens Studio editing that preset, not Rooftop config.
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if app.overlay != OverlayVisStudio {
+		t.Fatalf("expected 'c' on custom preset to open OverlayVisStudio, got %v", app.overlay)
+	}
+	if app.studioCfg.Slug != "synth-mirror" {
+		t.Fatalf("expected Studio editing synth-mirror, got %q", app.studioCfg.Slug)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	// Fullscreen 'c' and 'W' must exit fullscreen so overlays are visible.
+	app.vis.CustomIdx = -1
+	app.fullscreen = true
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if app.fullscreen || app.overlay != OverlayVisConfig {
+		t.Fatalf("expected fullscreen 'c' to exit fullscreen and open OverlayVisConfig, fullscreen=%v overlay=%v", app.fullscreen, app.overlay)
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	app.fullscreen = true
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'W'}})
+	if app.fullscreen || app.overlay != OverlayVisStudio {
+		t.Fatalf("expected fullscreen 'W' to exit fullscreen and open OverlayVisStudio, fullscreen=%v overlay=%v", app.fullscreen, app.overlay)
+	}
+}
+
+func TestVisPickerDeleteCustomPreset(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	visDir := filepath.Join(dir, "ciel", "visualizers")
+	if err := config.WriteExampleVisualizer(visDir); err != nil {
+		t.Fatalf("WriteExampleVisualizer: %v", err)
+	}
+	presetPath := filepath.Join(visDir, "synth-mirror.toml")
+
+	cfg := config.Default()
+	cfg.Visualizer.Mode = "rooftop"
+	app := NewApp(Options{Config: cfg, Player: newMockPlayer(), StartVis: VisRooftop})
+	app.width = 100
+	app.height = 30
+
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	app.Update(tea.KeyMsg{Type: tea.KeyDown}) // Synth Mirror
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+
+	if _, err := os.Stat(presetPath); !os.IsNotExist(err) {
+		t.Fatalf("expected %s to be deleted, stat err=%v", presetPath, err)
+	}
+	if len(app.vis.CustomPresets) != 0 {
+		t.Fatalf("expected CustomPresets reloaded empty, got %d", len(app.vis.CustomPresets))
+	}
+	if app.vis.CustomIdx != -1 {
+		t.Fatalf("expected CustomIdx=-1 after deleting only custom preset, got %d", app.vis.CustomIdx)
 	}
 }

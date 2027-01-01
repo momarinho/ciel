@@ -206,7 +206,11 @@ func (a *App) renderHeader(w int) string {
 	if a.layout == LayoutCockpit {
 		modeTag = "cockpit"
 	}
-	rightTop := muted.Render(fmt.Sprintf("[%s] · %s · %s", a.vis.ModeLabel(), modeTag, a.theme.Name))
+	visBadge := a.vis.ModeLabel()
+	if a.overlay == OverlayVisStudio {
+		visBadge = "Studio: " + a.studioCfg.Name
+	}
+	rightTop := muted.Render(fmt.Sprintf("[%s] · %s · %s", visBadge, modeTag, a.theme.Name))
 	line1 := joinLR(accent.Render("C I E L"), rightTop, w)
 
 	var trackText string
@@ -505,7 +509,7 @@ func (a *App) renderFooter(w int) string {
 	case OverlayVisConfig:
 		hints = joinH(h("↑↓", "field"), h("←→", "adjust"), h("Enter", "save"), h("Esc", "revert"))
 	case OverlayVisPicker:
-		hints = joinH(h("↑↓", "preview"), h("n", "new studio"), h("e", "edit"), h("/", "filter"), h("Enter", "save"), h("Esc", "cancel"))
+		hints = joinH(h("↑↓", "preview"), h("n", "new"), h("e", "edit"), h("d", "del"), h("/", "filter"), h("Enter", "save"), h("Esc", "cancel"))
 	case OverlayVisStudio:
 		hints = joinH(h("Tab/1-3", "layer"), h("↑↓", "field"), h("←→", "adjust"), h("Enter", "edit"), h("r", "random"), h("c/i", "share"), h("s", "save"), h("Esc", "revert"))
 	case OverlayAddURL:

@@ -499,9 +499,15 @@ func (a *App) activeVisConfigFields() []visConfigField {
 }
 
 func (a *App) openVisConfig() {
+	if cur := a.vis.ActiveCustom(); cur != nil {
+		cp := *cur
+		a.openVisStudio(&cp)
+		return
+	}
 	a.cfg.Visualizer.Normalize()
 	a.prevVisCfg = a.cfg.Visualizer
 	a.prevVisMode = a.vis.Mode
+	a.prevVisCustomIdx = a.vis.CustomIdx
 	a.visCursor = 0
 	a.overlay = OverlayVisConfig
 }
@@ -526,10 +532,12 @@ func (a *App) handleVisConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc", "c":
 		a.cfg.Visualizer = a.prevVisCfg
 		a.vis.Mode = a.prevVisMode
+		a.vis.CustomIdx = a.prevVisCustomIdx
 		a.applyVisConfig()
 		a.overlay = OverlayNone
 		return a, nil
 	case "enter":
+		a.vis.CustomIdx = -1
 		a.cfg.Visualizer.Mode = a.vis.Mode.Slug()
 		a.applyVisConfig()
 		if a.opts.ConfigPath != "" {
@@ -549,10 +557,16 @@ func (a *App) handleVisConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	case "left", "h":
+		if a.visCursor == 0 {
+			a.vis.CustomIdx = -1
+		}
 		fields[a.visCursor].step(&a.cfg.Visualizer, &a.vis.Mode, -1)
 		a.applyVisConfig()
 		return a, nil
 	case "right", "l", " ":
+		if a.visCursor == 0 {
+			a.vis.CustomIdx = -1
+		}
 		fields[a.visCursor].step(&a.cfg.Visualizer, &a.vis.Mode, 1)
 		a.applyVisConfig()
 		return a, nil

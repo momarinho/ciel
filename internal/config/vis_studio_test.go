@@ -77,3 +77,24 @@ func TestVisualizerStudioExampleAndLoad(t *testing.T) {
 		t.Fatalf("unexpected decoded share code: %+v", decoded)
 	}
 }
+
+func TestVisualizerConfigNormalizePreservesCustomSlug(t *testing.T) {
+	vc := DefaultVisualizer()
+	vc.Mode = "custom:my-vis"
+	vc.Normalize()
+	if vc.Mode != "custom:my-vis" {
+		t.Fatalf("expected custom:my-vis preserved, got %q", vc.Mode)
+	}
+
+	vc.Mode = "  CUSTOM:My Vis!  "
+	vc.Normalize()
+	if vc.Mode != "custom:my-vis" {
+		t.Fatalf("expected sanitized custom:my-vis, got %q", vc.Mode)
+	}
+
+	vc.Mode = "custom:"
+	vc.Normalize()
+	if vc.Mode != "arc-en-ciel" {
+		t.Fatalf("expected empty custom: to fall back to arc-en-ciel, got %q", vc.Mode)
+	}
+}

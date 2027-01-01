@@ -81,9 +81,10 @@ type App struct {
 	themeTyping bool
 
 	// Visualizer config overlay state
-	visCursor   int
-	prevVisCfg  config.VisualizerConfig
-	prevVisMode VisMode
+	visCursor        int
+	prevVisCfg       config.VisualizerConfig
+	prevVisMode      VisMode
+	prevVisCustomIdx int
 
 	// Live visualizer picker state ('w')
 	visPickerCursor  int

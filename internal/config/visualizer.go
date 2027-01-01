@@ -393,9 +393,12 @@ func DefaultVisualizer() VisualizerConfig {
 }
 
 func (v *VisualizerConfig) Normalize() {
-	switch strings.ToLower(strings.TrimSpace(v.Mode)) {
-	case "arc-en-ciel", "bebop", "cava", "hyperspace", "drivers-high", "scope", "rooftop":
-		v.Mode = strings.ToLower(strings.TrimSpace(v.Mode))
+	m := strings.ToLower(strings.TrimSpace(v.Mode))
+	switch {
+	case m == "arc-en-ciel" || m == "bebop" || m == "cava" || m == "hyperspace" || m == "drivers-high" || m == "scope" || m == "rooftop":
+		v.Mode = m
+	case strings.HasPrefix(m, "custom:") && len(m) > len("custom:"):
+		v.Mode = "custom:" + SanitizeVisSlug(strings.TrimPrefix(m, "custom:"))
 	default:
 		v.Mode = "arc-en-ciel"
 	}
