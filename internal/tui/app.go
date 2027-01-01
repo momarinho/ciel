@@ -10,7 +10,6 @@ import (
 	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 	"github.com/momarinho/ciel/internal/db"
-	"github.com/momarinho/ciel/internal/mpris"
 	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/sidecar"
 	"github.com/momarinho/ciel/internal/tui/modals"
@@ -381,86 +380,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, tea.Batch(cmds...)
 
-	case MPRISMsg:
-		var cmds []tea.Cmd
-		if a.opts.Events != nil {
-			cmds = append(cmds, waitForEvent(a.opts.Events))
-		}
-		switch msg.Action {
-		case mpris.ActionPlayPause:
-			a.togglePlayPause()
-		case mpris.ActionPlay:
-			if a.opts.Player != nil && a.opts.Player.Status().State == audio.StatePaused {
-				a.togglePlayPause()
-			}
-		case mpris.ActionPause:
-			if a.opts.Player != nil && a.opts.Player.Status().State == audio.StatePlaying {
-				a.togglePlayPause()
-			}
-		case mpris.ActionNext:
-			if cmd := a.playNextTrack(); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-		case mpris.ActionPrev:
-			if cmd := a.playPrevTrack(); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-		case mpris.ActionStop:
-			a.stopPlaybackWithEvent()
-		case mpris.ActionQuit:
-			a.shutdown()
-			return a, tea.Quit
-		}
-		return a, tea.Batch(cmds...)
-
-	case MPRISSeekMsg:
-		var cmds []tea.Cmd
-		if a.opts.Events != nil {
-			cmds = append(cmds, waitForEvent(a.opts.Events))
-		}
-		a.seekRelative(msg.DeltaSec)
-		return a, tea.Batch(cmds...)
-
-	case MPRISSetPosMsg:
-		var cmds []tea.Cmd
-		if a.opts.Events != nil {
-			cmds = append(cmds, waitForEvent(a.opts.Events))
-		}
-		a.seekAbsolute(msg.PosSec)
-		return a, tea.Batch(cmds...)
-
-	case MPRISSetVolumeMsg:
-		var cmds []tea.Cmd
-		if a.opts.Events != nil {
-			cmds = append(cmds, waitForEvent(a.opts.Events))
-		}
-		if a.opts.Player != nil {
-			a.muted = msg.Volume == 0
-			a.opts.Player.SetVolume(msg.Volume)
-			a.cfg.Player.Volume = msg.Volume
-			a.syncMPRISCurrent()
-		}
-		return a, tea.Batch(cmds...)
-
-	case MPRISSetShuffleMsg:
-		var cmds []tea.Cmd
-		if a.opts.Events != nil {
-			cmds = append(cmds, waitForEvent(a.opts.Events))
-		}
-		a.setShuffle(msg.Shuffle)
-		a.persistPlayerState()
-		a.syncMPRISCurrent()
-		return a, tea.Batch(cmds...)
-
-	case MPRISSetLoopMsg:
-		var cmds []tea.Cmd
-		if a.opts.Events != nil {
-			cmds = append(cmds, waitForEvent(a.opts.Events))
-		}
-		a.repeat = msg.Repeat
-		a.cfg.Player.Repeat = a.repeat
-		a.syncMPRISCurrent()
-		return a, tea.Batch(cmds...)
+	case MPRISMsg, MPRISSeekMsg, MPRISSetPosMsg, MPRISSetVolumeMsg, MPRISSetShuffleMsg, MPRISSetLoopMsg:
+		return a, a.handleMPRISMsg(msg)
 
 	case IPCCommandMsg:
 		var cmds []tea.Cmd

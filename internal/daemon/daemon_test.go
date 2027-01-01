@@ -93,3 +93,30 @@ func TestDaemonSubscribeAndCommands(t *testing.T) {
 		t.Fatalf("daemon did not shut down cleanly")
 	}
 }
+
+func TestAttachAudioSnapshotStates(t *testing.T) {
+	snap := &ipc.AudioSnapshot{
+		Bars:  []float64{0.2, 0.8, 0.4, 0.6},
+		Wave:  []float64{-0.5, 0.5, -0.2, 0.2},
+		Bass:  0.7,
+		Mid:   0.5,
+		High:  0.3,
+		RMS:   0.45,
+		Phase: 1.25,
+	}
+	req := ipc.Request{IncludeFFT: true, IncludeWave: true, FFTBands: 4, WaveSamples: 4}
+
+	for _, state := range []string{"playing", "monitor"} {
+		st := ipc.StatusInfo{State: state}
+		attachAudioSnapshot(&st, snap, req)
+		if len(st.FFT) == 0 || len(st.Wave) == 0 || st.Bass != 0.7 || st.VisPhase != 1.25 {
+			t.Fatalf("state=%q expected FFT/Wave attached, got %+v", state, st)
+		}
+	}
+
+	paused := ipc.StatusInfo{State: "paused"}
+	attachAudioSnapshot(&paused, snap, req)
+	if len(paused.FFT) != 0 || len(paused.Wave) != 0 {
+		t.Fatalf("expected paused state to omit FFT/Wave, got %+v", paused)
+	}
+}

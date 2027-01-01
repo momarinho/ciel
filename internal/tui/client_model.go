@@ -82,6 +82,8 @@ func (r *remotePlayerView) Status() audio.Status {
 		ps = audio.StatePlaying
 	case "paused":
 		ps = audio.StatePaused
+	case "monitor":
+		ps = audio.StateMonitor
 	}
 	speed := st.Speed
 	if speed <= 0 {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/momarinho/ciel/internal/audio"
 	"github.com/momarinho/ciel/internal/config"
 	"github.com/momarinho/ciel/internal/ipc"
 )
@@ -70,5 +71,32 @@ func TestClientModelRendersRemoteStateAndDetaches(t *testing.T) {
 	_, quitCmd := cm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
 	if quitCmd == nil || lastCmd == "shutdown:" {
 		t.Fatalf("expected q to detach without shutdown, lastCmd=%q", lastCmd)
+	}
+}
+
+func TestClientModelMonitorState(t *testing.T) {
+	cfg := config.Config{}
+	cfg.Player.Volume = 0.8
+	cm := NewClientModel(filepath.Join(t.TempDir(), "unused.sock"), cfg, "", true)
+	cm.app.width = 76
+	cm.app.height = 14
+
+	cm.applyStatus(ipc.StatusInfo{
+		State:   "monitor",
+		Volume:  0.8,
+		VisMode: "cava",
+		FFT:     []float64{0.3, 0.7, 0.4, 0.8},
+		Wave:    []float64{-0.2, 0.5, -0.4, 0.3},
+		Bass:    0.6, Mid: 0.4, High: 0.5,
+	})
+
+	if got := cm.app.opts.Player.Status().State; got != audio.StateMonitor {
+		t.Fatalf("expected StateMonitor, got %v", got)
+	}
+	view := cm.View()
+	for _, want := range []string{"◉", "PC AUDIO", "system output", "LIVE"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected monitor view to contain %q, got:\n%s", want, view)
+		}
 	}
 }

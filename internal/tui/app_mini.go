@@ -23,6 +23,7 @@ func (a *App) renderMini(w, h int) string {
 	danger := lipgloss.NewStyle().Foreground(a.theme.Peak).Bold(true)
 
 	stateStr := "■"
+	isMonitor := false
 	posSec := 0
 	vol := a.cfg.Player.Volume
 	speed := 1.0
@@ -38,6 +39,9 @@ func (a *App) renderMini(w, h int) string {
 			stateStr = "▶"
 		case audio.StatePaused:
 			stateStr = "❚❚"
+		case audio.StateMonitor:
+			stateStr = "◉"
+			isMonitor = true
 		}
 	}
 
@@ -47,7 +51,11 @@ func (a *App) renderMini(w, h int) string {
 	favGlyph := ""
 	durSec := 0
 	isLive := false
-	if a.playingItem != nil {
+	if isMonitor {
+		title = "PC AUDIO"
+		artist = "system output"
+		isLive = true
+	} else if a.playingItem != nil {
 		title = a.playingItem.Title
 		artist = a.playingItem.Artist
 		sourceTag = strings.ToUpper(a.playingItem.SourceType)
@@ -59,7 +67,9 @@ func (a *App) renderMini(w, h int) string {
 	}
 
 	timeStr := fmt.Sprintf("%s / %s", miniFmtTime(posSec), miniFmtTime(durSec))
-	if isLive {
+	if isMonitor {
+		timeStr = "LIVE"
+	} else if isLive {
 		timeStr = miniFmtTime(posSec) + " / LIVE"
 	}
 
