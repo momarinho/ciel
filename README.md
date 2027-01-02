@@ -11,19 +11,27 @@ A **zero-CGo 60 FPS terminal audio DSP engine** and **local-first Applied AI wor
 
 <sub>Recorded with <a href="docs/demo.tape">vhs</a> using synthetic audio &amp; an isolated config. Static preview: <a href="docs/screenshot.png">screenshot.png</a>.</sub>
 
-## Applied AI & Observability Showcase
+## Feature & Applied AI Showcase
 
-Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidecar isolated behind HTTP + SSE so search, transcription, and agentic action planning never stall the audio core:
+Beyond playback and 60 FPS visualizers, Ciel pairs an offline multi-turn doc assistant with an optional process-isolated FastAPI sidecar so indexing, transcription, and grounded LLM actions never stall the audio core:
 
-| **Cockpit Layout (`o`) — Index Coverage & Sparkline** | **Hybrid Search (`Ctrl+F`) — RRF Fusion** |
+| **Cockpit Layout (`o`) — Index Coverage & Sparkline** | **Ask Ciel (`Ctrl+F`) — Local Multi-Turn RAG** |
 | :---: | :---: |
-| ![Cockpit layout](docs/cockpit.png) | ![Hybrid search](docs/rag-search.png) |
+| ![Cockpit layout](docs/cockpit.png) | ![Ask Ciel local RAG chat](docs/ask-ciel.png) |
 
-| **Grounded AI Copilot (`a`) — `[MM:SS]` Citations & Guardrails** |
-| :---: |
-| ![AI Copilot with grounded citations](docs/copilot-telemetry.png) |
+| **AI Copilot (`a`) — Lyrics Analysis & `[MM:SS]` Citations** | **Visualizer Studio (`W`) — Layers & Live Preview** |
+| :---: | :---: |
+| ![AI Copilot with grounded citations](docs/copilot-telemetry.png) | ![Visualizer Studio](docs/studio.png) |
 
-<sub>Recorded with <a href="docs/ai-showcase.tape">docs/ai-showcase.tape</a> against an isolated synthetic corpus and local sidecar.</sub>
+| **Interactive Setup (`ciel setup`)** | **Mini Player (`Z`) — Hyprland `640×270` Float** |
+| :---: | :---: |
+| ![Interactive setup wizard](docs/setup.png) | ![Mini player](docs/mini.png) |
+
+| **10-Band Equalizer (`e` + `p` Presets)** | **Synced Karaoke Lyrics (`l`)** |
+| :---: | :---: |
+| ![10-band equalizer](docs/eq.png) | ![Synced karaoke lyrics](docs/lyrics.png) |
+
+<sub>Captured against an isolated config and library using CC BY 2.5 audio (<i>"Persephone"</i> — Snowflake).</sub>
 
 ## Engineering Highlights
 
