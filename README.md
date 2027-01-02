@@ -63,7 +63,9 @@ flowchart TB
 ## Key Features
 
 - **Standalone Resilience:** The Go player stays at 60 FPS and 100% functional even if the Python sidecar or Ollama is offline.
-- **7 Built-in Visualizers + Community Mini-Studio (`w` picker, `v` cycle, `V` fullscreen, `i` HUD toggle, `c` live config):** **`Arc-en-Ciel`** (3D wireframe city flyover in Braille with `glass`/`wireframe`/`neon` towers and `canyon`/`cruise`/`orbit` cameras), **`Bebop`** (smooth Braille waves modulated by live FFT), **`Cava`** (full stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, **`Driver's High`** (retro circular sun, occluding mountains/EQ skyline, and perspective highway), `Podcast Scope`, and **`Rooftop`** (high-contrast monochrome rooftop scene with audio-reactive sky clouds, animated smoke, and optional local `image_path` — supporting `auto` and `braille`). Drop any declarative `*.toml` preset into `~/.config/ciel/visualizers/` (`bars`, `mirror`, `wave`, `dots`, `blocks`, `braille` with custom glyph ramps & hex gradients) to **hot-reload** community visualizers live in `w` without recompiling.
+- **7 Built-in Visualizers + Embedded Visualizer Studio v1 (`w` picker, `W` Studio, `v` cycle, `V` fullscreen, `i` HUD toggle, `c` live config):** **`Arc-en-Ciel`** (3D wireframe city flyover in Braille with `glass`/`wireframe`/`neon` towers and `canyon`/`cruise`/`orbit` cameras), **`Bebop`** (smooth Braille waves modulated by live FFT), **`Cava`** (full stereo 8-level Unicode `▁..█`, `led`, `block`, `dot`, Monstercat smoothing, theme/custom gradients), `Hyperspace`, **`Driver's High`** (retro circular sun, occluding mountains/EQ skyline, and perspective highway), `Podcast Scope`, and **`Rooftop`** (high-contrast monochrome rooftop scene with audio-reactive sky clouds, animated smoke, and optional local `image_path` — supporting `auto` and `braille`). Open **Visualizer Studio (`W`)** to build 2-layer hot-reloadable `*.toml` presets in `~/.config/ciel/visualizers/` with `overlay` (`over`/`add`/`xor` blend), `split-v`/`split-h` layouts, sandboxed AST shaders (8 built-in presets), MilkDrop-style decaying RGB trails, idle demo preview, `r` randomize, and `cielvis1:...` share codes (`c`/`i`). Delete custom presets right inside `w` with `d`.
+- **Interactive Setup (`ciel setup`) & Categorized Settings (`,`):** Run `ciel setup` for a 2-column onboarding wizard covering theme, music folders, and tool detection (`ffmpeg`, `ffprobe`, `yt-dlp`, `parec`, `ollama`, `uv`). Inside the TUI, `,` opens 4 categorized tabs (`Player`, `Audio`, `Sources`, `AI`) with snapshot and revert on `Esc`.
+- **Mini Player (`Z` / `--mini`) & Hyprland Auto-Resize:** Compact controller with live visualizer (`cava`/`bebop`/`scope`), synced `♪` lyric line, clickable seek bar, clickable control pills (`VOL`/`EQ`/`SPD`/`SHF`/`RPT`), and `Up Next`. On Hyprland 0.57+, `Z` (or `--mini`) automatically shrinks the window to a centered floating `640×270` panel and restores the previous floating/tiled geometry on exit (`[player] mini_resize_window = true`).
 - **10-Band Real-Time Equalizer (`e`), Normalization & Crossfade:** Pure-Go biquad EQ bank with **15 presets** (including `power-metal`, `metal`, `rock`, `jazz`, `classical`, `hip-hop`, `acoustic`, `podcast`, `v-shape`, `lofi-warm`, `bass-boost`) and an auto-hiding selectable preset list (`p`), optional ReplayGain normalization (`track`/`album`) with RMS AGC fallback (`rms` mode), gapless pre-buffering, and optional 0–5s equal-power crossfade.
 - **Radio Browser, Playlists & Favorites (`g`, `p`, `f`, `Tab`):** Open **Radio Browser API** categories, direct HTTP and `.m3u`/`.m3u8`/`.pls` import (URL or local file; export writes `.m3u`), optional self-hosted `[radio].custom_servers`, persistent SQLite playlists (`p` — create, rename, save queue, bulk-add, reorder, import, `.m3u` export, delete with confirmation; imported YouTube playlists are saved automatically as separate playlists), Favorites (`f`), and `Recent` history tabs.
 - **Built-in + External Themes (`t`, `T`):** 32 built-in themes starting with `default` (ANSI terminal colors) plus any `*.toml` placed in `~/.config/ciel/themes/`.
@@ -114,6 +116,7 @@ Ciel targets **Linux** today. The core engine (audio via `oto/v3`, SQLite via `m
 cd sidecar && uv sync && cd ..
 make test-all
 make build
+./bin/ciel setup      # interactive onboarding wizard (theme, dirs, tool checks)
 ./bin/ciel --scan
 ```
 
@@ -178,7 +181,8 @@ make release VERSION=0.2.0
 | `s` (or `z`) / `r` | Toggle visible Fisher-Yates shuffle / Cycle repeat (`off` → `all` → `one`) |
 | `A` / `f` / `x` | Queue Play-Next / Toggle Favorite (`♥`) / Remove track |
 | `p` / `/` / `?` | Saved Playlists (rename, save queue, reorder, import/export) / Live queue filter / Shortcuts help |
-| `v` / `w` / `V` / `c` | Cycle visualizer / Live-preview visualizer picker / Toggle fullscreen visualizer / Per-mode live `[visualizer]` config |
+| `v` / `w` / `W` / `V` / `c` | Cycle visualizer / Live-preview picker (`d` deletes custom) / Visualizer Studio / Fullscreen / Live config |
+| `Z` | Toggle Mini Player (auto-resizes window to `640×270` float on Hyprland) |
 | `g` / `Tab` | Open Radio Browser (`/` filter, `Enter` load/play) / Cycle source tabs (`All` · `Local` · `YouTube` · `Podcasts` · `Radio` · `Favorites` · `Recent` · `Music`) |
 | `,` / `y` | Settings overlay / Sync all configured self-hosted servers |
 | `K` / `J` / `H` / `G` | Move track up / down / to #1 (top) / to end inside a saved playlist (`Esc` returns to library) |
@@ -238,7 +242,8 @@ IPC v3 also supports opt-in real-time `include_fft` (`fft_bands`), `include_wave
 - **Radio Browser (`g`):** `↑`/`↓` navigate categories/stations/tracks, `/` search (categories) or live filter (stations/tracks), `Enter` load playlist or play live stream, `o` peek playlist tracks, `s` save to library (or save a playlist station's tracks to Saved Playlists, accessible with `p`), `Esc` go back/close.
 - **Equalizer (`e`):** `←`/`→` select band, `↑`/`↓` adjust `±1 dB`, `p`/`Tab` cycle presets, `Space` toggle on/off, `r` reset flat, `Enter` save to `config.toml`, `Esc` revert.
 - **Playlists (`p`):** `Enter` open, `a` add selected/playing track, `A` add the whole active queue, `s` save the active queue as a new playlist, `r` rename, `n` new playlist, `i` import local `.m3u`/`.m3u8`/`.pls`, `w` export active list to `.m3u`, `d`/`x` delete (press `y` to confirm), `Esc` close. Inside a saved playlist, `K`/`J` move up/down, `H` moves to #1 (top), `G` moves to end, `x` removes, and `Esc` returns to the library.
-- **Settings (`,`):** `↑`/`↓` select field, `←`/`→` adjust or toggle, `Enter` edit/commit text fields, `s` save and validate providers, `Esc` cancel. Provider credentials remain environment references and are never stored in plaintext.
+- **Visualizer Studio (`W`):** `Tab`/`1-3` switch `General`/`Layer 1`/`Layer 2`, `↑`/`↓` select field, `←`/`→` adjust, `Enter` edit text/shader, `r` randomize, `c`/`i` copy/import `cielvis1:...` share code, `s` save to `~/.config/ciel/visualizers/`, `Esc` revert cleanly.
+- **Settings (`,`):** `Tab`/`1-4` switch `Player`/`Audio`/`Sources`/`AI`, `↑`/`↓` select field, `←`/`→` adjust or toggle, `Enter` edit/commit text fields, `s` save and validate providers, `Esc` revert snapshot. Provider credentials remain environment references and are never stored in plaintext.
 
 ## Configuration
 
@@ -254,6 +259,7 @@ Ciel auto-generates `~/.config/ciel/config.toml` on first run:
   volume = 1.0
   mouse = true
   auto_monitor = true
+  mini_resize_window = true
   default_tab = "all" # all | music | local | youtube | podcasts | radio | favorites | recent
 
 [audio]
