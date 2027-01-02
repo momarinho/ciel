@@ -26,6 +26,9 @@ type SearchModal struct {
 	DocResults   []DocEntry
 	Results      []sidecar.SearchResult
 	RetrievalMS  int
+	Answer       string
+	AnswerMeta   string
+	AnswerErr    string
 	Cursor       int
 	Scroll       int
 	ScrollLines  int
@@ -44,16 +47,43 @@ func (m *SearchModal) Reset() {
 	m.RunDocSearch()
 }
 
-// RunDocSearch searches Ciel's built-in documentation synchronously (offline, <1ms).
+// RunDocSearch retrieves matching Ciel docs synchronously (offline, <1ms).
 func (m *SearchModal) RunDocSearch() {
 	m.Loading = false
 	m.Err = ""
 	m.LastQuery = m.Query
+	// If the user edits the query after receiving an answer, keep retrieval live.
+	if m.Query == "" {
+		m.Answer = ""
+		m.AnswerMeta = ""
+		m.AnswerErr = ""
+	}
 	m.DocResults = SearchCielDocs(m.Query, m.Category)
 	m.Cursor = 0
 	m.Scroll = 0
 	m.ScrollLines = 0
 	m.followCursor = false
+}
+
+// SetDocAnswer stores the LLM-generated RAG answer grounded in retrieved Ciel docs.
+func (m *SearchModal) SetDocAnswer(question string, resp sidecar.DocsAskResponse, err error) {
+	m.Loading = false
+	m.LastQuery = question
+	m.ScrollLines = 0
+	m.followCursor = false
+	if err != nil {
+		m.Answer = ""
+		m.AnswerMeta = ""
+		m.AnswerErr = err.Error()
+		return
+	}
+	m.AnswerErr = ""
+	m.Answer = strings.TrimSpace(resp.Answer)
+	if resp.RouteTier != "" && resp.ModelName != "" {
+		m.AnswerMeta = fmt.Sprintf("%s · %s · %dms", resp.RouteTier, resp.ModelName, resp.LLMMS)
+	} else {
+		m.AnswerMeta = fmt.Sprintf("%dms", resp.LLMMS)
+	}
 }
 
 func (m *SearchModal) SetResults(query string, resp sidecar.SearchResponse, err error) {
@@ -106,7 +136,7 @@ func (m *SearchModal) HandleKey(msg tea.KeyMsg) SearchAction {
 		}
 		m.Category = docCategories[(idx+1)%len(docCategories)]
 		m.RunDocSearch()
-		return SearchActionRun
+		return SearchActionNone
 	case "up", "ctrl+p":
 		if m.Cursor > 0 {
 			m.Cursor--
@@ -135,18 +165,28 @@ func (m *SearchModal) HandleKey(msg tea.KeyMsg) SearchAction {
 		if len(m.Query) > 0 {
 			r := []rune(m.Query)
 			m.Query = string(r[:len(r)-1])
+			m.Answer = ""
+			m.AnswerMeta = ""
+			m.AnswerErr = ""
 			m.RunDocSearch()
 		}
 		return SearchActionNone
 	case "enter":
-		if m.Query != m.LastQuery {
-			m.RunDocSearch()
-			return SearchActionRun
+		if strings.TrimSpace(m.Query) == "" {
+			return SearchActionNone
 		}
-		return SearchActionSelect
+		m.Loading = true
+		m.Answer = ""
+		m.AnswerErr = ""
+		m.AnswerMeta = ""
+		m.DocResults = SearchCielDocs(m.Query, m.Category)
+		return SearchActionRun
 	default:
 		if len(msg.Runes) > 0 {
 			m.Query += string(msg.Runes)
+			m.Answer = ""
+			m.AnswerMeta = ""
+			m.AnswerErr = ""
 			m.RunDocSearch()
 		}
 		return SearchActionNone
@@ -163,27 +203,31 @@ func (m *SearchModal) View(w, h int, p Palette) string {
 	if m.Category != "" {
 		catLabel = m.Category
 	}
-	right := muted.Render(fmt.Sprintf("cat:%s · %d docs · offline", catLabel, len(m.DocResults)))
-	if len(m.Results) > 0 && len(m.DocResults) == 0 {
+	right := muted.Render(fmt.Sprintf("cat:%s · %d src", catLabel, len(m.DocResults)))
+	if m.AnswerMeta != "" && !m.Loading {
+		right = muted.Render(m.AnswerMeta)
+	} else if m.Loading {
+		right = muted.Render("generating answer...")
+	} else if len(m.Results) > 0 && len(m.DocResults) == 0 {
 		right = muted.Render(fmt.Sprintf("%d hits · %dms", len(m.Results), m.RetrievalMS))
 	}
 
 	lines := make([]string, 0, h)
-	lines = append(lines, joinLR(accent.Render("CIEL DOCS SEARCH"), right, w))
+	lines = append(lines, joinLR(accent.Render("CIEL DOCS RAG"), right, w))
 	lines = append(lines, fg.Render("> "+truncate(m.Query, max(8, w-4))+"█"))
 
 	if h > 2 {
 		switch {
 		case m.Loading:
-			lines = append(lines, muted.Render("Searching Ciel docs..."))
+			lines = append(lines, muted.Render("Retrieving Ciel docs + generating answer..."))
 		case m.Err != "":
 			lines = append(lines, peak.Render("error: "+truncate(m.Err, max(8, w-8))))
-		case len(m.DocResults) > 0:
-			m.appendDocLines(&lines, w, h, accent, fg, muted)
+		case m.Answer != "" || m.AnswerErr != "" || len(m.DocResults) > 0:
+			m.appendDocLines(&lines, w, h, accent, fg, muted, peak)
 		case len(m.Results) > 0:
 			m.appendMediaLines(&lines, w, h, accent, fg, muted)
 		default:
-			lines = append(lines, muted.Render("No matching Ciel docs found. Try: eq, studio, keys, daemon, lyrics, copilot."))
+			lines = append(lines, muted.Render("Ask anything about Ciel (PT or EN) and press Enter."))
 		}
 	}
 
@@ -193,9 +237,21 @@ func (m *SearchModal) View(w, h int, p Palette) string {
 	return strings.Join(lines[:h], "\n")
 }
 
-func (m *SearchModal) appendDocLines(lines *[]string, w, h int, accent, fg, muted lipgloss.Style) {
+func (m *SearchModal) appendDocLines(lines *[]string, w, h int, accent, fg, muted, peak lipgloss.Style) {
 	availRows := max(1, h-2)
 	var bodyLines []string
+	if m.Answer != "" {
+		bodyLines = append(bodyLines, accent.Render("◆ AI ANSWER"))
+		for _, wl := range wrapText(m.Answer, max(16, w-2)) {
+			bodyLines = append(bodyLines, fg.Render(wl))
+		}
+		if len(m.DocResults) > 0 {
+			bodyLines = append(bodyLines, "")
+			bodyLines = append(bodyLines, muted.Render("Sources:"))
+		}
+	} else if m.AnswerErr != "" {
+		bodyLines = append(bodyLines, peak.Render("! "+truncate(m.AnswerErr, max(12, w-4))))
+	}
 	selStart, selEnd := 0, 0
 	for idx, d := range m.DocResults {
 		badge := "[" + d.Category + "]"
@@ -205,6 +261,19 @@ func (m *SearchModal) appendDocLines(lines *[]string, w, h int, accent, fg, mute
 			selStart = len(bodyLines)
 		}
 		left := prefix + truncate(d.Title, max(8, w-len(badge)-6))
+		if m.Answer != "" {
+			// Compact cited source cards underneath the AI answer.
+			if idx == m.Cursor {
+				bodyLines = append(bodyLines, joinLR(accent.Render(left), muted.Render(badge), w))
+				for _, wl := range wrapText(d.Summary, max(12, w-4)) {
+					bodyLines = append(bodyLines, muted.Render("  "+wl))
+				}
+				selEnd = len(bodyLines)
+			} else {
+				bodyLines = append(bodyLines, joinLR(muted.Render(left), muted.Render(badge), w))
+			}
+			continue
+		}
 		if idx == m.Cursor {
 			bodyLines = append(bodyLines, joinLR(accent.Render(left), muted.Render(badge), w))
 			for _, wl := range wrapText(d.Summary, max(12, w-4)) {

@@ -98,6 +98,24 @@ class SearchResponseModel(BaseModel):
     results: list[SearchResultModel]
 
 
+class DocContextModel(BaseModel):
+    category: str
+    title: str
+    summary: str
+
+
+class DocsAskRequest(BaseModel):
+    question: str = Field(min_length=1)
+    docs: list[DocContextModel] = Field(default_factory=list)
+
+
+class DocsAskResponse(BaseModel):
+    answer: str
+    route_tier: str
+    model_name: str
+    llm_ms: int
+
+
 async def check_ollama_reachable(base_url: str) -> bool:
     # Convert ".../v1" -> ".../api/tags" or fall back to "/models"
     root = base_url.rstrip("/")
@@ -239,6 +257,56 @@ def create_app(
             return await app.state.router.run(req.prompt, req.current_media_id)
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @app.post("/docs/ask", response_model=DocsAskResponse)
+    async def docs_ask(req: DocsAskRequest) -> DocsAskResponse:
+        import time as _time
+
+        from openai import OpenAIError
+
+        context_blocks = [
+            f"[{d.category}] {d.title}\n{d.summary}"
+            for d in req.docs[:6]
+        ]
+        context_text = "\n\n".join(context_blocks) if context_blocks else "(no matching doc sections provided)"
+        system_prompt = (
+            "You are Ciel's built-in documentation assistant. "
+            "Answer the user's question concisely in the SAME language the user wrote (Portuguese or English). "
+            "Use ONLY facts from the provided Ciel documentation context below — include exact shortcuts, "
+            "CLI flags, or config keys when relevant. Never invent features that are not in the context. "
+            'Respond ONLY with a valid JSON object: {"answer": "<clear concise answer>"}.'
+        )
+        user_prompt = f"Question: {req.question}\n\nDocumentation context:\n{context_text}"
+
+        router = app.state.router
+        attempts: list[tuple[str, object]] = [("local", router.local_client)]
+        if router.cloud_client is not None:
+            attempts.append(("cloud", router.cloud_client))
+
+        last_err = "no reachable LLM"
+        for tier, client in attempts:
+            t0 = _time.perf_counter()
+            try:
+                reply = await client.complete(system_prompt, user_prompt)
+                llm_ms = int((_time.perf_counter() - t0) * 1000)
+                raw = (reply.text or "").strip()
+                answer = ""
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict) and isinstance(parsed.get("answer"), str):
+                        answer = parsed["answer"].strip()
+                except json.JSONDecodeError:
+                    answer = raw
+                if answer:
+                    return DocsAskResponse(
+                        answer=answer,
+                        route_tier=tier,
+                        model_name=getattr(client, "model", ""),
+                        llm_ms=reply.latency_ms or llm_ms,
+                    )
+            except (OpenAIError, OSError, ValueError) as exc:
+                last_err = f"{tier} llm error: {exc}"
+        raise HTTPException(status_code=503, detail=last_err)
 
     return app
 

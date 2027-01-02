@@ -190,8 +190,8 @@ func TestSearchJumpLyricsAndSSE(t *testing.T) {
 	for _, r := range "biquad" {
 		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
-	if out := app.View(); !strings.Contains(out, "CIEL DOCS SEARCH") || !strings.Contains(out, "Equalizer") {
-		t.Fatalf("expected offline Ciel docs hit for biquad, got:\n%s", out)
+	if out := app.View(); !strings.Contains(out, "CIEL DOCS RAG") || !strings.Contains(out, "Equalizer") {
+		t.Fatalf("expected Ciel docs RAG hit for biquad, got:\n%s", out)
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
@@ -1802,7 +1802,7 @@ func TestHelpOverlayDocumentsNewViewsAndLegend(t *testing.T) {
 		"Live-preview visualizer picker",
 		"Settings & Up Next",
 		"Index & Telemetry (Cockpit)",
-		"Search Ciel docs",
+		"Ciel Docs RAG",
 		"Track & Queue Icons Legend",
 		"[IDX]",
 		"◑",

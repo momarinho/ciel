@@ -9,6 +9,7 @@ import (
 	"github.com/momarinho/ciel/internal/db"
 	"github.com/momarinho/ciel/internal/provider"
 	"github.com/momarinho/ciel/internal/sidecar"
+	"github.com/momarinho/ciel/internal/tui/modals"
 )
 
 func (a *App) enqueueIngestCmd(item db.MediaItem) tea.Cmd {
@@ -41,6 +42,29 @@ func (a *App) enqueueIngestCmd(item db.MediaItem) tea.Cmd {
 			return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title, queued: 1}
 		}
 		return ingestEnqueuedMsg{mediaID: item.ID, title: item.Title}
+	}
+}
+
+func (a *App) askDocsCmd(question string, docs []modals.DocEntry) tea.Cmd {
+	return func() tea.Msg {
+		asker, ok := a.opts.Sidecar.(interface {
+			AskDocs(ctx context.Context, question string, docs []sidecar.DocContext) (sidecar.DocsAskResponse, error)
+		})
+		if !ok || a.opts.Sidecar == nil {
+			return docsAskMsg{question: question, err: fmt.Errorf("sidecar offline — showing matched docs")}
+		}
+		ctxDocs := make([]sidecar.DocContext, 0, min(6, len(docs)))
+		for _, d := range docs[:min(6, len(docs))] {
+			ctxDocs = append(ctxDocs, sidecar.DocContext{
+				Category: d.Category,
+				Title:    d.Title,
+				Summary:  d.Summary,
+			})
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		resp, err := asker.AskDocs(ctx, question, ctxDocs)
+		return docsAskMsg{question: question, resp: resp, err: err}
 	}
 }
 

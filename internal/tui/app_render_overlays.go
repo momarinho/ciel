@@ -152,7 +152,7 @@ func (a *App) helpLines() []string {
 		row("M", "Toggle PipeWire/PulseAudio system audio monitor (● PC AUDIO)"),
 		"",
 		accent.Render("Applied AI (Python Sidecar)"),
-		row("Ctrl+F", "Search Ciel docs, shortcuts, EQ, Studio, config & CLI (instant, offline)"),
+		row("Ctrl+F", "Ciel Docs RAG (ask in PT/EN — LLM grounded in Ciel docs, offline fallback)"),
 		row("l", "Synced karaoke lyrics / captions (auto-indexed for AI Copilot)"),
 		row("a", "AI Copilot (analyzes your lyrics & podcasts with [MM:SS] citations)"),
 		row("i", "Enqueue selected track for transcript/lyric indexing (live SSE progress)"),

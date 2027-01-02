@@ -152,6 +152,12 @@ type searchResultMsg struct {
 	err   error
 }
 
+type docsAskMsg struct {
+	question string
+	resp     sidecar.DocsAskResponse
+	err      error
+}
+
 type chunksLoadedMsg struct {
 	mediaID string
 	chunks  []sidecar.Chunk

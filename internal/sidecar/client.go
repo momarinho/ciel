@@ -111,6 +111,19 @@ type TelemetryLog struct {
 	TopRRFScore float64 `json:"top_rrf_score"`
 }
 
+type DocContext struct {
+	Category string `json:"category"`
+	Title    string `json:"title"`
+	Summary  string `json:"summary"`
+}
+
+type DocsAskResponse struct {
+	Answer    string `json:"answer"`
+	RouteTier string `json:"route_tier"`
+	ModelName string `json:"model_name"`
+	LLMMS     int    `json:"llm_ms"`
+}
+
 type Client struct {
 	BaseURL string
 	HTTP    *http.Client
@@ -312,4 +325,31 @@ func (c *Client) RecentTelemetry(ctx context.Context, limit int) ([]TelemetryLog
 		return nil, err
 	}
 	return payload.Logs, nil
+}
+
+func (c *Client) AskDocs(ctx context.Context, question string, docs []DocContext) (DocsAskResponse, error) {
+	body, err := json.Marshal(map[string]any{
+		"question": question,
+		"docs":     docs,
+	})
+	if err != nil {
+		return DocsAskResponse{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/docs/ask", bytes.NewReader(body))
+	if err != nil {
+		return DocsAskResponse{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return DocsAskResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		return DocsAskResponse{}, fmt.Errorf("sidecar /docs/ask HTTP %d", resp.StatusCode)
+	}
+	var out DocsAskResponse
+	return out, json.NewDecoder(resp.Body).Decode(&out)
 }

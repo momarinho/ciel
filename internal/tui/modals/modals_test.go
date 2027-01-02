@@ -29,20 +29,22 @@ func TestSearchModalQueryFilterAndSelect(t *testing.T) {
 			t.Fatalf("unexpected action while typing: %v", act)
 		}
 	}
-	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != SearchActionSelect {
-		t.Fatalf("expected SearchActionSelect for live doc results, got %v", act)
+	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != SearchActionRun {
+		t.Fatalf("expected SearchActionRun on Enter to ask Docs RAG, got %v", act)
 	}
-	sel, ok := m.SelectedDoc()
-	if !ok || !strings.Contains(strings.ToLower(sel.Title), "equalizer") {
-		t.Fatalf("expected equalizer doc selected, got %+v (ok=%v)", sel, ok)
-	}
+	m.SetDocAnswer("equalizer", sidecar.DocsAskResponse{
+		Answer:    "Press e to open the 10-band EQ and p to choose power-metal.",
+		RouteTier: "cloud",
+		ModelName: "deepseek-chat",
+		LLMMS:     320,
+	}, nil)
 
 	out := m.View(80, 12, testPalette())
-	if !strings.Contains(out, "CIEL DOCS SEARCH") || !strings.Contains(out, "power-metal") {
-		t.Fatalf("expected docs search view to render equalizer doc, got:\n%s", out)
+	if !strings.Contains(out, "CIEL DOCS RAG") || !strings.Contains(out, "AI ANSWER") || !strings.Contains(out, "deepseek-chat") {
+		t.Fatalf("expected Docs RAG view to render AI ANSWER and route badge, got:\n%s", out)
 	}
 
-	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyTab}); act != SearchActionRun || m.Category != "KEYS" {
+	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyTab}); act != SearchActionNone || m.Category != "KEYS" {
 		t.Fatalf("expected Tab to cycle category to KEYS, got act=%v cat=%q", act, m.Category)
 	}
 }
@@ -282,8 +284,8 @@ func TestSearchModalExpandsSelectedSnippetAndScrolls(t *testing.T) {
 	m.RunDocSearch()
 
 	out := m.View(64, 10, testPalette())
-	if !strings.Contains(out, "CIEL DOCS SEARCH") {
-		t.Fatalf("expected CIEL DOCS SEARCH title, got:\n%s", out)
+	if !strings.Contains(out, "CIEL DOCS RAG") {
+		t.Fatalf("expected CIEL DOCS RAG title, got:\n%s", out)
 	}
 	if !strings.Contains(out, "power-metal") {
 		t.Fatalf("expected full wrapped doc summary for selected hit without ellipsis, got:\n%s", out)
