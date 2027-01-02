@@ -24,28 +24,39 @@ func testPalette() Palette {
 
 func TestSearchModalQueryFilterAndSelect(t *testing.T) {
 	m := NewSearchModal()
-	for _, r := range "equalizer" {
+	// Opens clean without a wall of docs.
+	empty := m.View(80, 12, testPalette())
+	if !strings.Contains(empty, "ASK CIEL") || strings.Contains(empty, "10-Band Biquad Equalizer") {
+		t.Fatalf("expected clean ASK CIEL opening view, got:\n%s", empty)
+	}
+
+	for _, r := range "como configuro o equalizador power-metal?" {
 		if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}); act != SearchActionNone {
 			t.Fatalf("unexpected action while typing: %v", act)
 		}
 	}
 	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != SearchActionRun {
-		t.Fatalf("expected SearchActionRun on Enter to ask Docs RAG, got %v", act)
+		t.Fatalf("expected SearchActionRun on Enter, got %v", act)
 	}
-	m.SetDocAnswer("equalizer", sidecar.DocsAskResponse{
-		Answer:    "Press e to open the 10-band EQ and p to choose power-metal.",
-		RouteTier: "cloud",
-		ModelName: "deepseek-chat",
-		LLMMS:     320,
-	}, nil)
+	m.SubmitLocalRAG(SessionSnapshot{Theme: "gruvbox", Visualizer: "Arc-en-Ciel", EQEnabled: true, EQPreset: "power-metal", VolumePct: 85, Speed: 1.0})
 
-	out := m.View(80, 12, testPalette())
-	if !strings.Contains(out, "CIEL DOCS RAG") || !strings.Contains(out, "AI ANSWER") || !strings.Contains(out, "deepseek-chat") {
-		t.Fatalf("expected Docs RAG view to render AI ANSWER and route badge, got:\n%s", out)
+	out := m.View(80, 14, testPalette())
+	if !strings.Contains(out, "você >") || !strings.Contains(out, "ciel >") || !strings.Contains(out, "power-metal") || !strings.Contains(out, "fontes:") {
+		t.Fatalf("expected multi-turn PT RAG answer with sources, got:\n%s", out)
 	}
 
-	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyTab}); act != SearchActionNone || m.Category != "KEYS" {
-		t.Fatalf("expected Tab to cycle category to KEYS, got act=%v cat=%q", act, m.Category)
+	// Follow-up live session question answers directly with active state.
+	m.Query = "qual tema estou usando agora?"
+	m.SubmitLocalRAG(SessionSnapshot{Theme: "gruvbox", Visualizer: "Arc-en-Ciel", EQEnabled: true, EQPreset: "power-metal", VolumePct: 85, Speed: 1.0})
+	out2 := m.View(80, 18, testPalette())
+	if !strings.Contains(out2, "gruvbox") || len(m.Turns) != 2 {
+		t.Fatalf("expected 2-turn chat with live theme gruvbox, got:\n%s", out2)
+	}
+
+	// Ctrl+L clears conversation history cleanly.
+	m.HandleKey(tea.KeyMsg{Type: tea.KeyCtrlL})
+	if len(m.Turns) != 0 {
+		t.Fatalf("expected Ctrl+L to clear chat history")
 	}
 }
 
@@ -280,29 +291,23 @@ func TestPlaylistsModalRenameQueueAndConfirmedDelete(t *testing.T) {
 
 func TestSearchModalExpandsSelectedSnippetAndScrolls(t *testing.T) {
 	m := NewSearchModal()
-	m.Query = "biquad"
-	m.RunDocSearch()
+	m.Query = "how does Visualizer Studio work?"
+	m.SubmitLocalRAG(SessionSnapshot{Theme: "gruvbox"})
+	m.Query = "how does the daemon work?"
+	m.SubmitLocalRAG(SessionSnapshot{Theme: "gruvbox"})
 
-	out := m.View(64, 10, testPalette())
-	if !strings.Contains(out, "CIEL DOCS RAG") {
-		t.Fatalf("expected CIEL DOCS RAG title, got:\n%s", out)
-	}
-	if !strings.Contains(out, "power-metal") {
-		t.Fatalf("expected full wrapped doc summary for selected hit without ellipsis, got:\n%s", out)
+	// Ctrl+S toggles full source passages underneath latest answer.
+	m.HandleKey(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if !m.ShowSources {
+		t.Fatalf("expected Ctrl+S to toggle ShowSources on")
 	}
 
-	// Compact viewport with PgDown scrolls down cleanly.
-	m.Query = ""
-	m.RunDocSearch()
-	small := m.View(48, 5, testPalette())
-	m.HandleKey(tea.KeyMsg{Type: tea.KeyPgDown})
-	scrolled := m.View(48, 5, testPalette())
-	if scrolled == small {
-		t.Fatalf("expected PgDown to scroll search viewport")
-	}
+	// Short viewport scrolls with PgUp / PgDown.
+	bot := m.View(56, 6, testPalette())
 	m.HandleKey(tea.KeyMsg{Type: tea.KeyPgUp})
-	if m.ScrollLines != 0 {
-		t.Fatalf("expected PgUp to return ScrollLines to 0, got %d", m.ScrollLines)
+	top := m.View(56, 6, testPalette())
+	if top == bot {
+		t.Fatalf("expected PgUp to scroll ASK CIEL chat history")
 	}
 }
 

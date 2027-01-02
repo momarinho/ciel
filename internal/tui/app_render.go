@@ -515,7 +515,7 @@ func (a *App) renderFooter(w int) string {
 	case OverlayAddURL:
 		hints = joinH(h("Enter", "import"), h("Esc", "cancel"))
 	case OverlaySearch:
-		hints = joinH(h("Enter", "ask"), h("Tab", "cat"), h("↑↓", "src"), h("PgUp/Dn", "scroll"), h("Esc", "close"))
+		hints = joinH(h("Enter", "ask"), h("Ctrl+S", "sources"), h("↑↓/PgUp", "scroll"), h("Ctrl+L", "clear"), h("Esc", "close"))
 	case OverlayLyrics:
 		hints = joinH(h("↑↓", "scroll"), h("Enter", "seek"), h("r", "refresh"), h("Tab", "chunks"), h("f", "follow"), h("l/Esc", "close"))
 	case OverlayCopilot:

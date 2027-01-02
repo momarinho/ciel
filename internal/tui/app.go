@@ -480,10 +480,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.searchModal.SetResults(msg.query, msg.resp, msg.err)
 		return a, nil
 
-	case docsAskMsg:
-		a.searchModal.SetDocAnswer(msg.question, msg.resp, msg.err)
-		return a, nil
-
 	case chunksLoadedMsg:
 		a.lyricsModal.SetChunks(msg.mediaID, msg.chunks, msg.err)
 		return a, nil

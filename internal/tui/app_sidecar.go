@@ -45,6 +45,41 @@ func (a *App) enqueueIngestCmd(item db.MediaItem) tea.Cmd {
 	}
 }
 
+func (a *App) sessionSnapshot() modals.SessionSnapshot {
+	snap := modals.SessionSnapshot{
+		Theme:         a.theme.Name,
+		Visualizer:    a.vis.ModeLabel(),
+		EQEnabled:     a.cfg.Audio.EQ.Enabled,
+		EQPreset:      a.cfg.Audio.EQ.Preset,
+		VolumePct:     int(a.cfg.Player.Volume*100 + 0.5),
+		Speed:         1.0,
+		Shuffle:       a.shuffle,
+		Repeat:        a.repeat,
+		TotalTracks:   len(a.library),
+		SidecarOnline: a.sidecarOnline,
+		OllamaOnline:  a.ollamaOnline,
+	}
+	if a.opts.Player != nil {
+		st := a.opts.Player.Status()
+		snap.VolumePct = int(st.Volume*100 + 0.5)
+		if st.Speed > 0 {
+			snap.Speed = st.Speed
+		}
+	}
+	if a.playingItem != nil {
+		snap.Playing = a.playingItem.Title
+		if a.playingItem.Artist != "" {
+			snap.Playing = a.playingItem.Artist + " — " + a.playingItem.Title
+		}
+	}
+	for _, it := range a.library {
+		if it.IndexedAt.Valid && it.IndexedAt.String != "" {
+			snap.IndexedTracks++
+		}
+	}
+	return snap
+}
+
 func (a *App) askDocsCmd(question string, docs []modals.DocEntry) tea.Cmd {
 	return func() tea.Msg {
 		asker, ok := a.opts.Sidecar.(interface {

@@ -182,16 +182,17 @@ func TestSearchJumpLyricsAndSSE(t *testing.T) {
 		},
 	})
 
-	// Open Ciel Docs Search (Ctrl+F), type query, confirm instant offline match.
+	// Open ASK CIEL (Ctrl+F), verify clean opening, submit question, verify grounded answer.
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlF})
 	if app.overlay != OverlaySearch {
 		t.Fatalf("expected OverlaySearch after Ctrl+F")
 	}
-	for _, r := range "biquad" {
+	for _, r := range "biquad equalizer" {
 		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
-	if out := app.View(); !strings.Contains(out, "CIEL DOCS RAG") || !strings.Contains(out, "Equalizer") {
-		t.Fatalf("expected Ciel docs RAG hit for biquad, got:\n%s", out)
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if out := app.View(); !strings.Contains(out, "ASK CIEL") || !strings.Contains(out, "power-metal") {
+		t.Fatalf("expected ASK CIEL local RAG answer for biquad equalizer, got:\n%s", out)
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
@@ -1802,7 +1803,7 @@ func TestHelpOverlayDocumentsNewViewsAndLegend(t *testing.T) {
 		"Live-preview visualizer picker",
 		"Settings & Up Next",
 		"Index & Telemetry (Cockpit)",
-		"Ciel Docs RAG",
+		"Ask Ciel — local multi-turn RAG chat",
 		"Track & Queue Icons Legend",
 		"[IDX]",
 		"◑",

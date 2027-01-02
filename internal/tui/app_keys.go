@@ -45,11 +45,7 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case modals.SearchActionClose:
 			a.overlay = OverlayNone
 		case modals.SearchActionRun:
-			return a, a.askDocsCmd(a.searchModal.Query, a.searchModal.DocResults)
-		case modals.SearchActionSelect:
-			if d, ok := a.searchModal.SelectedDoc(); ok {
-				a.statusNotice = d.Title
-			}
+			a.searchModal.SubmitLocalRAG(a.sessionSnapshot())
 		}
 		return a, nil
 	case OverlayLyrics:
