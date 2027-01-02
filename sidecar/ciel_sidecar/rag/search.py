@@ -17,7 +17,7 @@ def build_fts_query(query: str) -> str:
     return " OR ".join(f'"{tok}"' for tok in tokens)
 
 
-def make_snippet(content: str, max_len: int = 220) -> str:
+def make_snippet(content: str, max_len: int = 600) -> str:
     collapsed = " ".join(content.split())
     if len(collapsed) <= max_len:
         return collapsed

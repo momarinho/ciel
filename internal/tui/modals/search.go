@@ -19,15 +19,17 @@ const (
 )
 
 type SearchModal struct {
-	Query       string
-	LastQuery   string
-	MediaKind   string // "" | "music" | "spoken"
-	Results     []sidecar.SearchResult
-	RetrievalMS int
-	Cursor      int
-	Scroll      int
-	Loading     bool
-	Err         string
+	Query        string
+	LastQuery    string
+	MediaKind    string // "" | "music" | "spoken"
+	Results      []sidecar.SearchResult
+	RetrievalMS  int
+	Cursor       int
+	Scroll       int
+	ScrollLines  int
+	manualScroll bool
+	Loading      bool
+	Err          string
 }
 
 func NewSearchModal() *SearchModal {
@@ -48,6 +50,8 @@ func (m *SearchModal) SetResults(query string, resp sidecar.SearchResponse, err 
 		m.RetrievalMS = 0
 		m.Cursor = 0
 		m.Scroll = 0
+		m.ScrollLines = 0
+		m.manualScroll = false
 		return
 	}
 	m.Err = ""
@@ -55,6 +59,8 @@ func (m *SearchModal) SetResults(query string, resp sidecar.SearchResponse, err 
 	m.RetrievalMS = resp.RetrievalMS
 	m.Cursor = 0
 	m.Scroll = 0
+	m.ScrollLines = 0
+	m.manualScroll = false
 }
 
 func (m *SearchModal) Selected() (sidecar.SearchResult, bool) {
@@ -85,12 +91,22 @@ func (m *SearchModal) HandleKey(msg tea.KeyMsg) SearchAction {
 	case "up", "ctrl+p":
 		if m.Cursor > 0 {
 			m.Cursor--
+			m.manualScroll = false
 		}
 		return SearchActionNone
 	case "down", "ctrl+n":
 		if m.Cursor < len(m.Results)-1 {
 			m.Cursor++
+			m.manualScroll = false
 		}
+		return SearchActionNone
+	case "pgup":
+		m.manualScroll = true
+		m.ScrollLines = max(0, m.ScrollLines-4)
+		return SearchActionNone
+	case "pgdown":
+		m.manualScroll = true
+		m.ScrollLines += 4
 		return SearchActionNone
 	case "backspace":
 		if len(m.Query) > 0 {
@@ -131,7 +147,7 @@ func (m *SearchModal) View(w, h int, p Palette) string {
 	}
 
 	lines := make([]string, 0, h)
-	lines = append(lines, joinLR(accent.Render("HYBRID RAG SEARCH"), right, w))
+	lines = append(lines, joinLR(accent.Render("HYBRID SEARCH"), right, w))
 	lines = append(lines, fg.Render("> "+truncate(m.Query, max(8, w-4))+"█"))
 
 	if h > 2 {
@@ -145,24 +161,14 @@ func (m *SearchModal) View(w, h int, p Palette) string {
 		case len(m.Results) == 0:
 			lines = append(lines, muted.Render("Type a query and press Enter. Tab cycles ALL/MUSIC/SPOKEN."))
 		default:
-			availRows := max(2, h-2)
-			perCard := 2
-			maxCards := max(1, availRows/perCard)
-			if m.Cursor < m.Scroll {
-				m.Scroll = m.Cursor
-			}
-			if m.Cursor >= m.Scroll+maxCards {
-				m.Scroll = m.Cursor - maxCards + 1
-			}
-			for i := 0; i < maxCards; i++ {
-				idx := m.Scroll + i
-				if idx >= len(m.Results) {
-					break
-				}
-				r := m.Results[idx]
+			availRows := max(1, h-2)
+			var bodyLines []string
+			selStart, selEnd := 0, 0
+			for idx, r := range m.Results {
 				prefix := "  "
 				if idx == m.Cursor {
 					prefix = "> "
+					selStart = len(bodyLines)
 				}
 				label := r.Title
 				if r.Artist != "" {
@@ -171,12 +177,39 @@ func (m *SearchModal) View(w, h int, p Palette) string {
 				score := fmt.Sprintf("RRF:%.4f B#%d V#%d", r.RRFScore, r.BM25Rank, r.VecRank)
 				left := fmt.Sprintf("%s[%s] %s", prefix, formatMMSS(r.StartSec), truncate(label, max(8, w-len(score)-12)))
 				if idx == m.Cursor {
-					lines = append(lines, joinLR(accent.Render(left), muted.Render(score), w))
+					bodyLines = append(bodyLines, joinLR(accent.Render(left), muted.Render(score), w))
+					wrapped := wrapText(r.Snippet, max(12, w-4))
+					if len(wrapped) == 0 {
+						bodyLines = append(bodyLines, muted.Render("  "))
+					} else {
+						for _, wl := range wrapped {
+							bodyLines = append(bodyLines, fg.Render("  "+wl))
+						}
+					}
+					selEnd = len(bodyLines)
 				} else {
-					lines = append(lines, joinLR(fg.Render(left), muted.Render(score), w))
+					bodyLines = append(bodyLines, joinLR(fg.Render(left), muted.Render(score), w))
+					bodyLines = append(bodyLines, muted.Render("  "+truncate(r.Snippet, max(8, w-4))))
 				}
-				lines = append(lines, muted.Render("  "+truncate(r.Snippet, max(8, w-4))))
 			}
+
+			maxScroll := max(0, len(bodyLines)-availRows)
+			if !m.manualScroll {
+				if selStart < m.ScrollLines {
+					m.ScrollLines = selStart
+				}
+				if selEnd > m.ScrollLines+availRows {
+					m.ScrollLines = selEnd - availRows
+				}
+			}
+			if m.ScrollLines < 0 {
+				m.ScrollLines = 0
+			}
+			if m.ScrollLines > maxScroll {
+				m.ScrollLines = maxScroll
+			}
+			end := min(len(bodyLines), m.ScrollLines+availRows)
+			lines = append(lines, bodyLines[m.ScrollLines:end]...)
 		}
 	}
 

@@ -236,11 +236,11 @@ func (a *App) settingsFieldsForTab(tab int) []settingsField {
 		}
 	case 3: // AI
 		return []settingsField{
-			boolField("Sidecar enabled", "Python RAG/Copilot sidecar (takes effect on restart)", func(a *App) *bool { return &a.cfg.Sidecar.Enabled }),
+			boolField("Sidecar enabled", "Python Search/Copilot sidecar (takes effect on restart)", func(a *App) *bool { return &a.cfg.Sidecar.Enabled }),
 			choiceField("Whisper model", "transcription model for podcasts/audio", func(a *App) *string { return &a.cfg.Sidecar.WhisperModel }, []string{"tiny", "base", "small", "medium"}, ""),
 			textField("Local LLM URL", "OpenAI-compatible endpoint, e.g. Ollama", func(a *App) *string { return &a.cfg.LLM.Local.BaseURL }),
 			textField("Local chat model", "local model used by AI Copilot", func(a *App) *string { return &a.cfg.LLM.Local.ChatModel }),
-			textField("Local embed model", "local embedding model for hybrid RAG", func(a *App) *string { return &a.cfg.LLM.Local.EmbedModel }),
+			textField("Local embed model", "local embedding model for hybrid search", func(a *App) *string { return &a.cfg.LLM.Local.EmbedModel }),
 			boolField("Cloud LLM enabled", "fallback to cloud LLM when local is unavailable", func(a *App) *bool { return &a.cfg.LLM.Cloud.Enabled }),
 			textField("Cloud LLM URL", "OpenAI-compatible cloud API endpoint", func(a *App) *string { return &a.cfg.LLM.Cloud.BaseURL }),
 			textField("Cloud chat model", "cloud model name for Copilot fallback", func(a *App) *string { return &a.cfg.LLM.Cloud.ChatModel }),

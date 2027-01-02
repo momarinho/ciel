@@ -11,8 +11,8 @@ flowchart LR
   end
   subgraph Py["Optional Python AI Sidecar (FastAPI + uv)"]
     Ingest["Ingestion Worker<br/>LRCLIB · VTT · faster-whisper (int8)"]
-    RAG["Hybrid RAG<br/>FTS5 BM25 + sqlite-vec → RRF (k=60)"]
-    Agent["Agentic Copilot<br/>Pydantic Tools · 1-shot Repair · Guardrails"]
+    Search["Hybrid Search<br/>FTS5 BM25 + sqlite-vec → RRF (k=60)"]
+    Agent["Grounded AI Copilot<br/>Pydantic JSON Actions · 1-shot Repair · Guardrails"]
   end
   DB[("SQLite WAL<br/>library.db")]
   Go -- "HTTP + SSE (127.0.0.1:8421)" --> Py
@@ -32,7 +32,7 @@ flowchart LR
 - **Why:** Applied AI workloads (`faster-whisper`, `sqlite-vec`, Ollama/OpenAI HTTP clients) belong in Python's ecosystem and can allocate hundreds of MBs of RAM or stall for seconds on inference.
 - **Trade-off:** Adds a local loopback hop and a lightweight supervisor (`internal/sidecar/supervisor.go`) instead of embedding an interpreter. In return, the Go player degrades gracefully: if the sidecar or Ollama is offline or crashes, playback, visualizers, radio, EQ, playlists, MPRIS, and Unix-socket IPC keep running uninterrupted at 60 FPS.
 
-### 3. Hybrid RAG (FTS5 BM25 + `sqlite-vec` → Reciprocal Rank Fusion `k=60`)
+### 3. Hybrid Search (FTS5 BM25 + `sqlite-vec` → Reciprocal Rank Fusion `k=60`)
 - **Why:** Pure vector search misses exact technical terms, library names, and lyric phrases; pure BM25 misses paraphrased questions. Fusing ranked lists with RRF (`1 / (60 + rank)`) requires no score calibration between unbounded BM25 scores and cosine distances.
 - **Trade-off:** Requires maintaining both FTS5 and `sqlite-vec` tables in SQLite during ingestion. If the local embedder (`nomic-embed-text` via Ollama) is unavailable, search degrades cleanly to BM25-only instead of failing.
 

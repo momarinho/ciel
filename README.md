@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)](sidecar/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A **zero-CGo 60 FPS terminal audio DSP engine** and **local-first Applied AI workstation** written in Go with an optional process-isolated Python sidecar. Unifies local libraries, YouTube playlists/tech talks, RSS podcasts, online radio, and Navidrome/Subsonic servers behind real-time FFT visualizers, hybrid RAG (`FTS5` BM25 + `sqlite-vec` → RRF), deterministic guardrails grounded in SQLite, and live observability.
+A **zero-CGo 60 FPS terminal audio DSP engine** and **local-first Applied AI workstation** written in Go with an optional process-isolated Python sidecar. Unifies local libraries, YouTube playlists/tech talks, RSS podcasts, online radio, and Navidrome/Subsonic servers behind real-time FFT visualizers, hybrid search (`FTS5` BM25 + `sqlite-vec` → RRF), a retrieval-grounded AI Copilot with deterministic SQLite guardrails, and live observability.
 
 ![Ciel terminal audio player demo](docs/demo.gif)
 
@@ -15,9 +15,9 @@ A **zero-CGo 60 FPS terminal audio DSP engine** and **local-first Applied AI wor
 
 Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidecar isolated behind HTTP + SSE so search, transcription, and agentic action planning never stall the audio core:
 
-| **Cockpit Layout (`o`) — RAG Coverage & Sparkline** | **Hybrid RAG Search (`Ctrl+F`) — RRF Fusion** |
+| **Cockpit Layout (`o`) — Index Coverage & Sparkline** | **Hybrid Search (`Ctrl+F`) — RRF Fusion** |
 | :---: | :---: |
-| ![Cockpit layout](docs/cockpit.png) | ![Hybrid RAG search](docs/rag-search.png) |
+| ![Cockpit layout](docs/cockpit.png) | ![Hybrid search](docs/rag-search.png) |
 
 | **Grounded AI Copilot (`a`) — `[MM:SS]` Citations & Guardrails** |
 | :---: |
@@ -28,7 +28,7 @@ Beyond playback and 60 FPS visualizers, Ciel embeds an optional FastAPI AI sidec
 ## Engineering Highlights
 
 - **Zero-CGo Audio Pipeline (`internal/audio/`):** Thread-safe ring buffer (`~82 ns/op`, `0 allocs`), 60 FPS stereo radix-2 FFT (`~53–55 µs/op`, `0.32%` of frame budget), 10-band biquad EQ (`~100 µs/op`, `0 allocs`, `~231×` real-time), ReplayGain (`track`/`album`) with RMS AGC fallback (`rms` mode), gapless pre-buffering, and equal-power crossfade.
-- **Modular TUI (`internal/tui/`):** Built with Bubble Tea & Lipgloss; borderless, responsive 2-column wide layout (aligned queue + live `Settings`/`EQ`/`Up Next` or `RAG`/`TELEMETRY` sidebar) with full-width `━●─` scrub bar, smooth title marquee, and every production Go file across `cmd/` and `internal/` under **650 lines**.
+- **Modular TUI (`internal/tui/`):** Built with Bubble Tea & Lipgloss; borderless, responsive 2-column wide layout (aligned queue + live `Settings`/`EQ`/`Up Next` or `INDEX`/`TELEMETRY` sidebar) with full-width `━●─` scrub bar, smooth title marquee, and every production Go file across `cmd/` and `internal/` under **650 lines**.
 - **Graceful Offline Degradation:** Full playback, visualizers, radio, EQ, playlists, MPRIS, and IPC keep running at 60 FPS even when the Python AI sidecar or Ollama is offline.
 - **Credential Hygiene & Stream Recovery:** Subsonic tokens are resolved only in memory at playback time (SQLite and `.m3u` exports store canonical `subsonic://` URIs); YouTube stream URLs use TTL caching with automatic stall recovery and retry.
 - **Quality & Release:** Go race detector (90 tests), `go vet`, `gofmt`, `pytest` + `ruff` (18 unit tests & Applied AI evals), DSP micro-benchmarks, comment-preserving TOML writer, and cross-compiled `linux/amd64` + `linux/arm64` releases.
@@ -49,8 +49,8 @@ flowchart TB
 
   subgraph Py["Optional Python AI Sidecar (FastAPI + uv)"]
     Ingest["Ingestion Worker<br/>LRCLIB · VTT · faster-whisper (int8)"]
-    RAG["Hybrid RAG<br/>FTS5 (BM25) + sqlite-vec → RRF (k=60)"]
-    Copilot["Agentic Copilot<br/>Pydantic-validated JSON actions · 1-shot repair · Guardrails"]
+    Search["Hybrid Search<br/>FTS5 (BM25) + sqlite-vec → RRF (k=60)"]
+    Copilot["Grounded AI Copilot<br/>Pydantic-validated JSON actions · 1-shot repair · Guardrails"]
   end
 
   DB[("SQLite WAL<br/>~/.local/share/ciel/library.db")]
@@ -70,9 +70,9 @@ flowchart TB
 - **Auto System-Audio Monitor (`auto_monitor = true`):** Opens right into live PC audio (`● PC AUDIO`) so the visualizer reacts to system output when idle or paused, switching seamlessly to track audio on play.
 - **Dynamic Controls, Mouse & MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and MPRIS playback controls (`Play`, `Pause`, `PlayPause`, `Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
 - **Source Tabs & Playlists (`Tab`, `p`, `f`):** `All`, `Local`, and `Music` always visible, while optional tabs (`YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`) appear automatically once populated (configurable via `default_tab`). Inside `[YouTube]`, imported playlists are browsed separately (`Enter` to open, `Esc` to return, `/` to filter) alongside ungrouped tracks and `All YouTube`.
-- **Compact & Cockpit Layouts (`o`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `RAG / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
-- **Hybrid RAG Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); `Enter` plays and seeks directly to `start_sec`.
-- **Pure-Go Auto-Synced Karaoke Lyrics & Captions (`l`):** Automatically fetches timestamped lyrics from **LRCLIB** (music) or **YouTube VTT captions** via `yt-dlp` and caches them in SQLite — zero Python dependency required. Highlights the active line centered in `l` (`Enter` seeks to that line, `r` refreshes, `Tab` toggles RAG transcript chunks), and shows the current lyric line live in the fullscreen HUD (`V`).
+- **Compact & Cockpit Layouts (`o`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `INDEX / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
+- **Hybrid Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); expands the selected chunk snippet in full with `PgUp`/`PgDn` scrolling, and `Enter` plays and seeks directly to `start_sec`.
+- **Pure-Go Auto-Synced Karaoke Lyrics & Captions (`l`):** Automatically fetches timestamped lyrics from **LRCLIB** (music) or **YouTube VTT captions** via `yt-dlp` and caches them in SQLite — zero Python dependency required. Highlights the active line centered in `l` (`Enter` seeks to that line, `r` refreshes, `Tab` toggles indexed transcript chunks), and shows the current lyric line live in the fullscreen HUD (`V`).
 - **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with jumpable `[MM:SS]` citations) through deterministic Python guardrails grounded in the SQLite catalog, with live observability in `d` and Cockpit.
 - **Self-Hosted Server Sync (`--subsonic-sync`, `y`, or `[sync] on_start`):** Idempotently mirrors Navidrome/Subsonic playlists into SQLite, reports per-playlist errors, and resolves authenticated stream URLs at playback time without persisting tokens.
 - **Settings, Sync & Plugin Events (`,`, `y`):** In-TUI settings for providers, scrobble, normalization, crossfade, plugins, and sync-on-start; plugins receive `on_track_change`, `on_play`, `on_pause`, and `on_stop`.
@@ -186,8 +186,8 @@ make release VERSION=0.2.0
 | `o` | Toggle Compact / Cockpit layout |
 | `t` / `T` | Live-preview Theme Picker / Cycle theme |
 | `R` / `u` | Scan local `music_dirs` / Import YouTube, RSS, `.m3u`/`.pls`, or stream URL |
-| `i` | Enqueue selected track for RAG ingestion (live SSE progress) |
-| `Ctrl+F` | Hybrid RAG Search |
+| `i` | Enqueue selected track for transcript/lyric indexing (live SSE progress) |
+| `Ctrl+F` | Hybrid Search (BM25 + vector RRF) |
 | `l` | Live Synced Lyrics / Transcript follower |
 | `a` / `d` | AI Copilot / Telemetry & Guardrails |
 | `q` / `Ctrl+C` | Quit |
@@ -374,7 +374,7 @@ Measured via `go test -bench=. -benchmem -benchtime=1s ./internal/audio/...` on 
 
 - **Targets:** `make build`, `make run`, `make test` (`go test -v -race ./...`), `make test-py`, `make lint-py`, `make test-all`.
 - **YouTube private playlists:** Set `cookies_from = "firefox"` (or `"chromium"`) in `config.toml`; public videos/playlists work with `cookies_from = ""` and automatically fall back if cookie extraction fails.
-- **Ollama offline:** Search gracefully degrades to FTS5 BM25, and Copilot falls back to deterministic RAG matches (or cloud escalation if `CIEL_CLOUD_API_KEY` is set).
+- **Ollama offline:** Search gracefully degrades to FTS5 BM25, and Copilot falls back to deterministic retrieval matches (or cloud escalation if `CIEL_CLOUD_API_KEY` is set).
 
 ## Content & Third-Party Notice
 

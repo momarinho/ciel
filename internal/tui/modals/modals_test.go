@@ -286,3 +286,69 @@ func TestPlaylistsModalRenameQueueAndConfirmedDelete(t *testing.T) {
 		t.Fatalf("expected confirmed PlaylistActionDelete, got %v", act)
 	}
 }
+
+func TestSearchModalExpandsSelectedSnippetAndScrolls(t *testing.T) {
+	m := NewSearchModal()
+	longSnippet := "The 10-band biquad equalizer runs in 100 microseconds per 4 KB stereo PCM frame with zero allocations and fifteen classic presets including power-metal."
+	m.SetResults("biquad", sidecar.SearchResponse{
+		RetrievalMS: 9,
+		Results: []sidecar.SearchResult{
+			{MediaID: "t1", Title: "DSP Talk", Artist: "Systems", StartSec: 42, Snippet: longSnippet, RRFScore: 0.032, BM25Rank: 1, VecRank: 0},
+			{MediaID: "t2", Title: "Second Talk", Artist: "Systems", StartSec: 90, Snippet: "Second result tail token UNIQUE_SECOND_LINE.", RRFScore: 0.015, BM25Rank: 2, VecRank: 0},
+		},
+	}, nil)
+
+	out := m.View(64, 10, testPalette())
+	if !strings.Contains(out, "HYBRID SEARCH") || strings.Contains(out, "HYBRID RAG SEARCH") {
+		t.Fatalf("expected HYBRID SEARCH title, got:\n%s", out)
+	}
+	if !strings.Contains(out, "power-metal.") {
+		t.Fatalf("expected full wrapped snippet for selected hit without ellipsis, got:\n%s", out)
+	}
+
+	// Compact viewport with PgDown scrolls down cleanly.
+	small := m.View(48, 5, testPalette())
+	m.HandleKey(tea.KeyMsg{Type: tea.KeyPgDown})
+	scrolled := m.View(48, 5, testPalette())
+	if scrolled == small {
+		t.Fatalf("expected PgDown to scroll search viewport")
+	}
+	m.HandleKey(tea.KeyMsg{Type: tea.KeyPgUp})
+	if m.ScrollLines != 0 {
+		t.Fatalf("expected PgUp to return ScrollLines to 0, got %d", m.ScrollLines)
+	}
+}
+
+func TestCopilotModalWrapsSelectedCitationAndScrolls(t *testing.T) {
+	c := NewCopilotModal()
+	longQuote := "Her soul in hiding, of power afraid, a galaxy turning, stardust remade across the dark realm of winter until dawn arrives."
+	c.SetResult("summarize", sidecar.AgentCommandResponse{
+		Action: sidecar.AgentAction{
+			Type:     "summarize_segment",
+			MediaID:  "demo-1",
+			StartSec: 0,
+			EndSec:   60,
+			Summary:  "Line one summary explaining the entire poetic structure and contrast across multiple sentences so the response wraps nicely across narrow viewports.",
+			Citations: []sidecar.Citation{
+				{MediaID: "demo-1", StartSec: 20, EndSec: 44, Quote: longQuote},
+			},
+		},
+	}, "summary [00:00-01:00] (1 citations)", nil)
+
+	out := c.View(64, 14, testPalette())
+	if !strings.Contains(out, "dawn arrives.") {
+		t.Fatalf("expected full selected citation wrapped without ellipsis, got:\n%s", out)
+	}
+
+	// Tall response in a short viewport scrolls with PgDown/PgUp.
+	top := c.View(48, 6, testPalette())
+	c.HandleKey(tea.KeyMsg{Type: tea.KeyPgDown})
+	bot := c.View(48, 6, testPalette())
+	if bot == top {
+		t.Fatalf("expected PgDown to scroll copilot response")
+	}
+	c.HandleKey(tea.KeyMsg{Type: tea.KeyPgUp})
+	if c.Scroll != 0 {
+		t.Fatalf("expected PgUp to return Scroll to 0, got %d", c.Scroll)
+	}
+}

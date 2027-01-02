@@ -302,7 +302,7 @@ func (a *App) renderSidePanels(w, h int) string {
 
 	barW := max(8, w-14)
 	lines := []string{
-		sectionHeader("RAG / INGEST", "", w, accent, muted, line),
+		sectionHeader("INDEX / INGEST", "", w, accent, muted, line),
 		fmt.Sprintf("%s %s %d/%d", muted.Render("Music "), miniBar(musicIdx, musicTotal, barW, a.theme), musicIdx, musicTotal),
 		fmt.Sprintf("%s %s %d/%d", muted.Render("Spoken"), miniBar(spokenIdx, spokenTotal, barW, a.theme), spokenIdx, spokenTotal),
 		muted.Render(truncate(workerLine, w)),

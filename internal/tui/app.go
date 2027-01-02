@@ -472,7 +472,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.queued == 0 {
 			a.statusNotice = "already queued: " + truncate(msg.title, 28)
 		} else {
-			a.statusNotice = "queued for RAG ingest: " + truncate(msg.title, 28)
+			a.statusNotice = "queued for indexing: " + truncate(msg.title, 28)
 		}
 		return a, nil
 

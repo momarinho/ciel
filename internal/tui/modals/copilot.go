@@ -26,6 +26,8 @@ type CopilotModal struct {
 	LastResponse   *sidecar.AgentCommandResponse
 	ExecutionNote  string
 	CitationCursor int
+	Scroll         int
+	followCitation bool
 }
 
 func NewCopilotModal() *CopilotModal {
@@ -41,6 +43,8 @@ func (m *CopilotModal) SetResult(prompt string, resp sidecar.AgentCommandRespons
 	m.Loading = false
 	m.LastPrompt = prompt
 	m.CitationCursor = 0
+	m.Scroll = 0
+	m.followCitation = false
 	if err != nil {
 		m.Err = err.Error()
 		m.LastResponse = nil
@@ -71,11 +75,21 @@ func (m *CopilotModal) HandleKey(msg tea.KeyMsg) CopilotAction {
 		if m.CitationCursor > 0 {
 			m.CitationCursor--
 		}
+		m.followCitation = true
 		return CopilotActionNone
 	case "down", "ctrl+n":
 		if m.LastResponse != nil && m.CitationCursor < len(m.LastResponse.Action.Citations)-1 {
 			m.CitationCursor++
 		}
+		m.followCitation = true
+		return CopilotActionNone
+	case "pgup":
+		m.followCitation = false
+		m.Scroll = max(0, m.Scroll-4)
+		return CopilotActionNone
+	case "pgdown":
+		m.followCitation = false
+		m.Scroll += 4
 		return CopilotActionNone
 	case "backspace":
 		if len(m.Input) > 0 {
@@ -127,42 +141,62 @@ func (m *CopilotModal) View(w, h int, p Palette) string {
 	if h > 2 {
 		switch {
 		case m.Loading:
-			lines = append(lines, muted.Render("Thinking with Hybrid RAG + guardrails..."))
+			lines = append(lines, muted.Render("Thinking with Hybrid Search + guardrails..."))
 		case m.Err != "":
 			lines = append(lines, peak.Render("error: "+truncate(m.Err, max(8, w-8))))
 		case m.LastResponse == nil:
 			lines = append(lines, muted.Render("Ask to queue tracks, jump to a topic/timestamp, or summarize a segment."))
 		default:
+			availRows := max(1, h-2)
+			var bodyLines []string
 			if m.ExecutionNote != "" {
-				lines = append(lines, accent.Render("✓ "+truncate(m.ExecutionNote, max(8, w-4))))
+				bodyLines = append(bodyLines, accent.Render("✓ "+truncate(m.ExecutionNote, max(8, w-4))))
 			}
 			if m.LastResponse.Error != "" {
-				lines = append(lines, peak.Render("! "+truncate(m.LastResponse.Error, max(8, w-4))))
+				bodyLines = append(bodyLines, peak.Render("! "+truncate(m.LastResponse.Error, max(8, w-4))))
 			}
 			act := m.LastResponse.Action
 			if act.Summary != "" {
 				for _, wl := range wrapText(act.Summary, max(16, w-2)) {
-					if len(lines) >= h {
-						break
-					}
-					lines = append(lines, fg.Render(wl))
+					bodyLines = append(bodyLines, fg.Render(wl))
 				}
 			}
+			selStart, selEnd := 0, 0
 			for i, cit := range act.Citations {
-				if len(lines) >= h {
-					break
-				}
-				prefix := "  "
 				if i == m.CitationCursor {
-					prefix = "> "
-				}
-				line := fmt.Sprintf("%s[%s-%s] %s", prefix, formatMMSS(cit.StartSec), formatMMSS(cit.EndSec), cit.Quote)
-				if i == m.CitationCursor {
-					lines = append(lines, accent.Render(truncate(line, w)))
+					selStart = len(bodyLines)
+					full := fmt.Sprintf("> [%s-%s] %s", formatMMSS(cit.StartSec), formatMMSS(cit.EndSec), cit.Quote)
+					wrapped := wrapText(full, max(16, w-2))
+					for wi, wl := range wrapped {
+						if wi > 0 {
+							wl = "  " + wl
+						}
+						bodyLines = append(bodyLines, accent.Render(wl))
+					}
+					selEnd = len(bodyLines)
 				} else {
-					lines = append(lines, muted.Render(truncate(line, w)))
+					line := fmt.Sprintf("  [%s-%s] %s", formatMMSS(cit.StartSec), formatMMSS(cit.EndSec), cit.Quote)
+					bodyLines = append(bodyLines, muted.Render(truncate(line, w)))
 				}
 			}
+
+			maxScroll := max(0, len(bodyLines)-availRows)
+			if m.followCitation && selEnd > selStart {
+				if selStart < m.Scroll {
+					m.Scroll = selStart
+				}
+				if selEnd > m.Scroll+availRows {
+					m.Scroll = selEnd - availRows
+				}
+			}
+			if m.Scroll < 0 {
+				m.Scroll = 0
+			}
+			if m.Scroll > maxScroll {
+				m.Scroll = maxScroll
+			}
+			end := min(len(bodyLines), m.Scroll+availRows)
+			lines = append(lines, bodyLines[m.Scroll:end]...)
 		}
 	}
 

@@ -31,7 +31,7 @@ func (a *App) View() string {
 	}
 
 	// Compact standalone mini-player mode (`ciel --mini` or `z`).
-	// Modals (EQ, Copilot, RAG search, themes) temporarily use the full overlay.
+	// Modals (EQ, Copilot, Hybrid search, themes) temporarily use the full overlay.
 	if a.mini && a.overlay == OverlayNone {
 		return a.renderMini(w, h)
 	}
@@ -430,9 +430,9 @@ func (a *App) renderQueue(w, h int) string {
 			favMark = "♥\uFE0E "
 		}
 
-		ragBadge := "[---]"
+		idxBadge := "[---]"
 		if it.IndexedAt.Valid && it.IndexedAt.String != "" {
-			ragBadge = "[RAG]"
+			idxBadge = "[IDX]"
 		}
 		src := strings.ToUpper(it.SourceType)
 		if len(src) > 3 {
@@ -444,7 +444,7 @@ func (a *App) renderQueue(w, h int) string {
 		} else if it.SourceType == "radio" && it.DurationSec == 0 {
 			dur = " TRK "
 		}
-		rightMeta := fmt.Sprintf(" %s %s %s", src, ragBadge, dur)
+		rightMeta := fmt.Sprintf(" %s %s %s", src, idxBadge, dur)
 
 		var leftText string
 		numStr := fmt.Sprintf(numFmt, idx+1)
@@ -515,11 +515,11 @@ func (a *App) renderFooter(w int) string {
 	case OverlayAddURL:
 		hints = joinH(h("Enter", "import"), h("Esc", "cancel"))
 	case OverlaySearch:
-		hints = joinH(h("Enter", "search/play"), h("Tab", "filter"), h("↑↓", "select"), h("Esc", "close"))
+		hints = joinH(h("Enter", "search/play"), h("Tab", "filter"), h("↑↓", "select"), h("PgUp/Dn", "scroll"), h("Esc", "close"))
 	case OverlayLyrics:
-		hints = joinH(h("↑↓", "scroll"), h("Enter", "seek"), h("r", "refresh"), h("Tab", "RAG"), h("f", "follow"), h("l/Esc", "close"))
+		hints = joinH(h("↑↓", "scroll"), h("Enter", "seek"), h("r", "refresh"), h("Tab", "chunks"), h("f", "follow"), h("l/Esc", "close"))
 	case OverlayCopilot:
-		hints = joinH(h("Enter", "ask/jump"), h("↑↓", "cite"), h("Esc", "close"))
+		hints = joinH(h("Enter", "ask/jump"), h("↑↓", "cite"), h("PgUp/Dn", "scroll"), h("Esc", "close"))
 	case OverlayTelemetry:
 		hints = joinH(h("r", "refresh"), h("↑↓", "scroll"), h("d/Esc", "close"))
 	case OverlayRadio:

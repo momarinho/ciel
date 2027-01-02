@@ -87,8 +87,8 @@ func TestAppModesAndThemeRevert(t *testing.T) {
 	if app.layout != LayoutCockpit {
 		t.Fatalf("expected LayoutCockpit after pressing o")
 	}
-	if out := app.View(); !strings.Contains(out, "RAG / INGEST") {
-		t.Fatalf("expected Cockpit view to render RAG / INGEST panel")
+	if out := app.View(); !strings.Contains(out, "INDEX / INGEST") {
+		t.Fatalf("expected Cockpit view to render INDEX / INGEST panel")
 	}
 
 	// Open Theme picker, preview next theme, then Esc to revert.
@@ -1738,11 +1738,11 @@ func TestWideTwoColumnLayoutAndControlsPane(t *testing.T) {
 		}
 	}
 
-	// 'o' switches the right column to RAG / INGEST and TELEMETRY.
+	// 'o' switches the right column to INDEX / INGEST and TELEMETRY.
 	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
 	cockpit := app.View()
-	if !strings.Contains(cockpit, "RAG / INGEST") || !strings.Contains(cockpit, "TELEMETRY") {
-		t.Fatalf("expected wide cockpit view to show RAG/TELEMETRY panels, got:\n%s", cockpit)
+	if !strings.Contains(cockpit, "INDEX / INGEST") || !strings.Contains(cockpit, "TELEMETRY") {
+		t.Fatalf("expected wide cockpit view to show INDEX/TELEMETRY panels, got:\n%s", cockpit)
 	}
 }
 
@@ -1802,10 +1802,10 @@ func TestHelpOverlayDocumentsNewViewsAndLegend(t *testing.T) {
 	for _, want := range []string{
 		"Live-preview visualizer picker",
 		"Settings & Up Next",
-		"RAG & Telemetry (Cockpit)",
-		"Hybrid RAG search",
+		"Index & Telemetry (Cockpit)",
+		"Hybrid search",
 		"Track & Queue Icons Legend",
-		"[RAG]",
+		"[IDX]",
 		"◑",
 		"✓",
 		"♥",
@@ -2030,7 +2030,7 @@ func TestSettingsOverlayTabsRevertAndPlayerPreferences(t *testing.T) {
 		t.Fatalf("expected right panel hidden in compact mode when show_right_panel=false")
 	}
 	app.layout = LayoutCockpit
-	if view := app.View(); !strings.Contains(view, "RAG / INGEST") {
+	if view := app.View(); !strings.Contains(view, "INDEX / INGEST") {
 		t.Fatalf("expected cockpit layout to still render side panels when show_right_panel=false")
 	}
 }

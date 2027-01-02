@@ -200,7 +200,7 @@ func (m *LyricsModal) ViewPrecise(w, h int, posSec float64, p Palette) string {
 
 	var badges []string
 	if m.ShowChunks && len(m.Chunks) > 0 {
-		badges = append(badges, "RAG")
+		badges = append(badges, "INDEX")
 	} else if m.Source != "" {
 		if m.Synced {
 			badges = append(badges, m.Source+"·sync")
