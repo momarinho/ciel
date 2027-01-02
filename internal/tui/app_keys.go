@@ -45,10 +45,10 @@ func (a *App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case modals.SearchActionClose:
 			a.overlay = OverlayNone
 		case modals.SearchActionRun:
-			return a, a.runSearchCmd(a.searchModal.Query, a.searchModal.MediaKind)
+			// Ciel Docs search runs synchronously in pure Go (no sidecar required).
 		case modals.SearchActionSelect:
-			if res, ok := a.searchModal.Selected(); ok {
-				return a, a.jumpToSearchResult(res)
+			if d, ok := a.searchModal.SelectedDoc(); ok {
+				a.statusNotice = d.Title
 			}
 		}
 		return a, nil

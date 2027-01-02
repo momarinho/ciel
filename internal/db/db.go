@@ -114,6 +114,7 @@ func (s *Store) migrate() error {
 			}
 		}
 	}
+	_, _ = s.BackfillLyricsChunks(context.Background())
 	return nil
 }
 

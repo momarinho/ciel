@@ -152,9 +152,9 @@ func (a *App) helpLines() []string {
 		row("M", "Toggle PipeWire/PulseAudio system audio monitor (● PC AUDIO)"),
 		"",
 		accent.Render("Applied AI (Python Sidecar)"),
-		row("Ctrl+F", "Hybrid search (BM25 + vector RRF, Enter jumps to timestamp)"),
-		row("l", "Synced karaoke lyrics / captions (LRCLIB + YT VTT · Enter seek · r refresh)"),
-		row("a", "AI Copilot (ask, summarize, or jump to [MM:SS] citation)"),
+		row("Ctrl+F", "Search Ciel docs, shortcuts, EQ, Studio, config & CLI (instant, offline)"),
+		row("l", "Synced karaoke lyrics / captions (auto-indexed for AI Copilot)"),
+		row("a", "AI Copilot (analyzes your lyrics & podcasts with [MM:SS] citations)"),
 		row("i", "Enqueue selected track for transcript/lyric indexing (live SSE progress)"),
 		row("d", "AI telemetry, latency sparkline & guardrail pass rate"),
 		"",
@@ -170,7 +170,7 @@ func (a *App) helpLines() []string {
 		row("◑", "Partially played (Enter resumes, 0 restarts from 00:00)"),
 		row("✓", "Played"),
 		row("♥\uFE0E", "Favorite track"),
-		row("[IDX]", "Indexed for Hybrid Search & AI Copilot"),
+		row("[IDX]", "Indexed for AI Copilot (auto-populated from cached lyrics or press i)"),
 		row("[---]", "Not indexed yet (press i to ingest)"),
 	}
 }

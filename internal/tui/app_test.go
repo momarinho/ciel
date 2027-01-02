@@ -182,28 +182,27 @@ func TestSearchJumpLyricsAndSSE(t *testing.T) {
 		},
 	})
 
-	// Open Search (Ctrl+F), type query, run, and select result to seek to 95s.
+	// Open Ciel Docs Search (Ctrl+F), type query, confirm instant offline match.
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlF})
 	if app.overlay != OverlaySearch {
 		t.Fatalf("expected OverlaySearch after Ctrl+F")
 	}
-	for _, r := range "wal" {
+	for _, r := range "biquad" {
 		app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
-	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if cmd == nil {
-		t.Fatalf("expected search command")
+	if out := app.View(); !strings.Contains(out, "CIEL DOCS SEARCH") || !strings.Contains(out, "Equalizer") {
+		t.Fatalf("expected offline Ciel docs hit for biquad, got:\n%s", out)
 	}
-	app.Update(cmd())
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
-	_, jumpCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if jumpCmd == nil {
-		t.Fatalf("expected stream resolve command on result select")
+	// Play track before checking Lyrics chunks & SSE ingest.
+	_, playCmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if playCmd == nil {
+		t.Fatalf("expected stream resolve command on Enter")
 	}
-	resolved := jumpCmd()
-	app.Update(resolved)
+	app.Update(playCmd())
 	if mp.status.State != audio.StatePlaying {
-		t.Fatalf("expected player to start playing after search jump")
+		t.Fatalf("expected player to start playing on Enter")
 	}
 
 	// Open Lyrics (l) and load chunks.
@@ -1803,7 +1802,7 @@ func TestHelpOverlayDocumentsNewViewsAndLegend(t *testing.T) {
 		"Live-preview visualizer picker",
 		"Settings & Up Next",
 		"Index & Telemetry (Cockpit)",
-		"Hybrid search",
+		"Search Ciel docs",
 		"Track & Queue Icons Legend",
 		"[IDX]",
 		"◑",

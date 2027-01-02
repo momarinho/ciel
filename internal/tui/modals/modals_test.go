@@ -24,37 +24,26 @@ func testPalette() Palette {
 
 func TestSearchModalQueryFilterAndSelect(t *testing.T) {
 	m := NewSearchModal()
-	for _, r := range "sqlite" {
+	for _, r := range "equalizer" {
 		if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}); act != SearchActionNone {
 			t.Fatalf("unexpected action while typing: %v", act)
 		}
 	}
-	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != SearchActionRun {
-		t.Fatalf("expected SearchActionRun on first Enter, got %v", act)
-	}
-
-	m.SetResults("sqlite", sidecar.SearchResponse{
-		RetrievalMS: 7,
-		Results: []sidecar.SearchResult{
-			{MediaID: "yt_1", Title: "WAL Internals", Artist: "Systems", StartSec: 42, Snippet: "Readers never block writers.", RRFScore: 0.032, BM25Rank: 1, VecRank: 1},
-		},
-	}, nil)
-
 	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyEnter}); act != SearchActionSelect {
-		t.Fatalf("expected SearchActionSelect on second Enter, got %v", act)
+		t.Fatalf("expected SearchActionSelect for live doc results, got %v", act)
 	}
-	sel, ok := m.Selected()
-	if !ok || sel.StartSec != 42 {
-		t.Fatalf("expected selected result at 42s, got %+v (ok=%v)", sel, ok)
+	sel, ok := m.SelectedDoc()
+	if !ok || !strings.Contains(strings.ToLower(sel.Title), "equalizer") {
+		t.Fatalf("expected equalizer doc selected, got %+v (ok=%v)", sel, ok)
 	}
 
 	out := m.View(80, 12, testPalette())
-	if !strings.Contains(out, "WAL Internals") || !strings.Contains(out, "[00:42]") {
-		t.Fatalf("expected search view to render hit card, got:\n%s", out)
+	if !strings.Contains(out, "CIEL DOCS SEARCH") || !strings.Contains(out, "power-metal") {
+		t.Fatalf("expected docs search view to render equalizer doc, got:\n%s", out)
 	}
 
-	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyTab}); act != SearchActionRun || m.MediaKind != "music" {
-		t.Fatalf("expected Tab to cycle filter to music and re-run, got act=%v kind=%q", act, m.MediaKind)
+	if act := m.HandleKey(tea.KeyMsg{Type: tea.KeyTab}); act != SearchActionRun || m.Category != "KEYS" {
+		t.Fatalf("expected Tab to cycle category to KEYS, got act=%v cat=%q", act, m.Category)
 	}
 }
 
@@ -289,24 +278,20 @@ func TestPlaylistsModalRenameQueueAndConfirmedDelete(t *testing.T) {
 
 func TestSearchModalExpandsSelectedSnippetAndScrolls(t *testing.T) {
 	m := NewSearchModal()
-	longSnippet := "The 10-band biquad equalizer runs in 100 microseconds per 4 KB stereo PCM frame with zero allocations and fifteen classic presets including power-metal."
-	m.SetResults("biquad", sidecar.SearchResponse{
-		RetrievalMS: 9,
-		Results: []sidecar.SearchResult{
-			{MediaID: "t1", Title: "DSP Talk", Artist: "Systems", StartSec: 42, Snippet: longSnippet, RRFScore: 0.032, BM25Rank: 1, VecRank: 0},
-			{MediaID: "t2", Title: "Second Talk", Artist: "Systems", StartSec: 90, Snippet: "Second result tail token UNIQUE_SECOND_LINE.", RRFScore: 0.015, BM25Rank: 2, VecRank: 0},
-		},
-	}, nil)
+	m.Query = "biquad"
+	m.RunDocSearch()
 
 	out := m.View(64, 10, testPalette())
-	if !strings.Contains(out, "HYBRID SEARCH") || strings.Contains(out, "HYBRID RAG SEARCH") {
-		t.Fatalf("expected HYBRID SEARCH title, got:\n%s", out)
+	if !strings.Contains(out, "CIEL DOCS SEARCH") {
+		t.Fatalf("expected CIEL DOCS SEARCH title, got:\n%s", out)
 	}
-	if !strings.Contains(out, "power-metal.") {
-		t.Fatalf("expected full wrapped snippet for selected hit without ellipsis, got:\n%s", out)
+	if !strings.Contains(out, "power-metal") {
+		t.Fatalf("expected full wrapped doc summary for selected hit without ellipsis, got:\n%s", out)
 	}
 
 	// Compact viewport with PgDown scrolls down cleanly.
+	m.Query = ""
+	m.RunDocSearch()
 	small := m.View(48, 5, testPalette())
 	m.HandleKey(tea.KeyMsg{Type: tea.KeyPgDown})
 	scrolled := m.View(48, 5, testPalette())

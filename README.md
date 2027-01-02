@@ -71,8 +71,8 @@ flowchart TB
 - **Dynamic Controls, Mouse & MPRIS:** Context-aware playback footer, full shortcuts help (`?`/`F1`), live queue filter (`/`), visible Fisher-Yates shuffle (`s`/`z`), Mute (`m`), Sleep Timer (`S`), click-to-seek/scroll mouse support, persisted player state, and MPRIS playback controls (`Play`, `Pause`, `PlayPause`, `Seek`, `Position`, `Volume`, `Shuffle`, `LoopStatus`).
 - **Source Tabs & Playlists (`Tab`, `p`, `f`):** `All`, `Local`, and `Music` always visible, while optional tabs (`YouTube`, `Podcasts`, `Radio`, `Favorites`, `Recent`) appear automatically once populated (configurable via `default_tab`). Inside `[YouTube]`, imported playlists are browsed separately (`Enter` to open, `Esc` to return, `/` to filter) alongside ungrouped tracks and `All YouTube`.
 - **Compact & Cockpit Layouts (`o`):** Switch between a minimal queue view and a `btop`-inspired Cockpit with live `INDEX / INGEST` coverage bars and `TELEMETRY` Braille latency sparklines.
-- **Hybrid Search (`Ctrl+F`):** Fuses SQLite FTS5 BM25 and `sqlite-vec` cosine similarity via Reciprocal Rank Fusion (`k=60`); expands the selected chunk snippet in full with `PgUp`/`PgDn` scrolling, and `Enter` plays and seeks directly to `start_sec`.
-- **Pure-Go Auto-Synced Karaoke Lyrics & Captions (`l`):** Automatically fetches timestamped lyrics from **LRCLIB** (music) or **YouTube VTT captions** via `yt-dlp` and caches them in SQLite — zero Python dependency required. Highlights the active line centered in `l` (`Enter` seeks to that line, `r` refreshes, `Tab` toggles indexed transcript chunks), and shows the current lyric line live in the fullscreen HUD (`V`).
+- **Ciel Docs Search (`Ctrl+F`):** Instant, offline pure-Go search across Ciel's built-in documentation, keybindings, EQ presets, visualizers, Studio, config keys, daemon/IPC commands, and CLI flags (`Tab` filters categories, selected entry wraps in full, `PgUp`/`PgDn` scrolls).
+- **Pure-Go Auto-Synced Karaoke Lyrics & Captions (`l`):** Automatically fetches timestamped lyrics from **LRCLIB** (music) or **YouTube VTT captions** via `yt-dlp` and caches them in SQLite (`lyrics_cache`), automatically indexing lyric chunks into `chunks`/`chunks_fts` so the AI Copilot (`a`) can analyze your music immediately without manual ingestion. Highlights the active line centered in `l` (`Enter` seeks to that line, `r` refreshes, `Tab` toggles indexed chunks), and shows the current lyric line live in the fullscreen HUD (`V`) and mini player (`Z`).
 - **Grounded AI Copilot (`a`) & Telemetry (`d`):** Executes `queue_tracks`, `seek_to`, and `summarize_segment` (with jumpable `[MM:SS]` citations) through deterministic Python guardrails grounded in the SQLite catalog, with live observability in `d` and Cockpit.
 - **Self-Hosted Server Sync (`--subsonic-sync`, `y`, or `[sync] on_start`):** Idempotently mirrors Navidrome/Subsonic playlists into SQLite, reports per-playlist errors, and resolves authenticated stream URLs at playback time without persisting tokens.
 - **Settings, Sync & Plugin Events (`,`, `y`):** In-TUI settings for providers, scrobble, normalization, crossfade, plugins, and sync-on-start; plugins receive `on_track_change`, `on_play`, `on_pause`, and `on_stop`.
@@ -187,7 +187,7 @@ make release VERSION=0.2.0
 | `t` / `T` | Live-preview Theme Picker / Cycle theme |
 | `R` / `u` | Scan local `music_dirs` / Import YouTube, RSS, `.m3u`/`.pls`, or stream URL |
 | `i` | Enqueue selected track for transcript/lyric indexing (live SSE progress) |
-| `Ctrl+F` | Hybrid Search (BM25 + vector RRF) |
+| `Ctrl+F` | Instant offline Ciel Docs Search (shortcuts, EQ, Studio, config, CLI) |
 | `l` | Live Synced Lyrics / Transcript follower |
 | `a` / `d` | AI Copilot / Telemetry & Guardrails |
 | `q` / `Ctrl+C` | Quit |
@@ -229,7 +229,7 @@ IPC v3 also supports opt-in real-time `include_fft` (`fft_bands`), `include_wave
 
 ### Overlays
 
-- **Hybrid Search (`Ctrl+F`):** Type query, `Enter` to search, `Tab` to cycle `ALL`/`MUSIC`/`SPOKEN`, `↑`/`↓` to select hit, `Enter` to play & seek to `start_sec`, `Esc` to close.
+- **Ciel Docs Search (`Ctrl+F`):** Type query for instant offline matches across Ciel's docs, `Tab` to cycle `ALL`/`KEYS`/`AUDIO`/`VISUAL`/`CFG`/`AI`/`CLI`, `↑`/`↓` to select & expand full summary, `PgUp`/`PgDn` to scroll, `Esc` to close.
 - **Lyrics / Transcript (`l`):** `↑`/`↓` or `j`/`k` for manual scroll, `f` or `g` to resume `[FOLLOW]`, `l`/`Esc` to close.
 - **AI Copilot (`a`):** Type prompt, `Enter` to run, `↑`/`↓` to select citation, `Enter` on a citation to jump & seek, `Esc` to close.
 - **Telemetry (`d`):** `r` to refresh, `↑`/`↓` to scroll, `d`/`Esc` to close.
